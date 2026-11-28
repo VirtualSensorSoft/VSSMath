@@ -7,7 +7,9 @@
 #include <initializer_list>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <span>
+#include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Interpolation.hpp>
 #include <vss/math/Limits.hpp>
@@ -220,7 +222,7 @@ void alignSeriesSupportsExtrapolationAndEmptySources() {
   VSS_CHECK(empty && empty.value().sources().size() == 1U &&
             empty.value().sources()[0U].rows().columns() == 2U &&
             empty.value().sources()[0U].valid().size() == target.size());
-  for (std::uint8_t valid : empty.value().sources()[0U].valid()) {
+  for (const std::uint8_t valid : empty.value().sources()[0U].valid()) {
     VSS_CHECK(valid == 0U);
   }
   const std::span<const SeriesView> noInputs;
