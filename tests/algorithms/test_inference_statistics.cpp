@@ -463,6 +463,119 @@ void goodnessCalibrationRefitsObservedAndEveryReplicate() {
   VSS_CHECK(failedCalls == 1U);
 }
 
+void stationarityAdfMatchesIndependentRegressionReferences() {
+  const SolvePolicy policy{.iteration = {},
+                           .rank_abs = 0.0,
+                           .rank_rel = 1.0e-12,
+                           .reciprocal_condition_floor = 0.0,
+                           .rank = RankPolicy::reject,
+                           .restart = 0U};
+  const Limits limits{.elements = 4096U, .bytes = 32768U, .evaluations = 4096U};
+
+  const Vector noDeterministic{std::array<Scalar, 4U>{1.0, 2.0, 1.0, 2.0}};
+  const auto none = stationarityADF(noDeterministic.view(), 0U,
+                                    ADFDeterministic::none, policy, limits);
+  VSS_CHECK(none.hasValue());
+  if (none.hasValue()) {
+    VSS_CHECK(std::abs(none.value().statistic) <= 1.0e-12);
+    VSS_CHECK(none.value().effective_df == 2.0);
+    VSS_CHECK(!none.value().p_value.has_value());
+    VSS_CHECK(!none.value().sampling_error.has_value());
+  }
+
+  const Vector intercept{std::array<Scalar, 6U>{1.0, 2.0, 1.0, 2.0, 1.0, 3.0}};
+  const auto withIntercept = stationarityADF(
+      intercept.view(), 0U, ADFDeterministic::intercept, policy, limits);
+  VSS_CHECK(withIntercept.hasValue());
+  if (withIntercept.hasValue()) {
+    VSS_CHECK(std::abs(withIntercept.value().statistic +
+                       std::sqrt(147.0 / 5.0)) <= 1.0e-12);
+    VSS_CHECK(withIntercept.value().effective_df == 3.0);
+    VSS_CHECK(!withIntercept.value().p_value.has_value());
+  }
+
+  const Vector trend{
+      std::array<Scalar, 8U>{1.0, 2.0, 1.0, 4.0, 3.0, 2.0, 5.0, 1.0}};
+  const auto withLaggedTrend = stationarityADF(
+      trend.view(), 1U, ADFDeterministic::intercept_trend, policy, limits);
+  VSS_CHECK(withLaggedTrend.hasValue());
+  if (withLaggedTrend.hasValue()) {
+    VSS_CHECK(std::abs(withLaggedTrend.value().statistic +
+                       std::sqrt(77618.0 / 24947.0)) <= 1.0e-12);
+    VSS_CHECK(withLaggedTrend.value().effective_df == 2.0);
+    VSS_CHECK(!withLaggedTrend.value().p_value.has_value());
+  }
+}
+
+void stationarityAdfRejectsInsufficientRankAndInvalidResults() {
+  const SolvePolicy policy{.iteration = {},
+                           .rank_abs = 0.0,
+                           .rank_rel = 1.0e-12,
+                           .reciprocal_condition_floor = 0.0,
+                           .rank = RankPolicy::reject,
+                           .restart = 0U};
+  const Limits limits{.elements = 4096U, .bytes = 32768U, .evaluations = 4096U};
+  const Vector shortSeries{std::array<Scalar, 2U>{1.0, 2.0}};
+  const auto insufficient = stationarityADF(
+      shortSeries.view(), 0U, ADFDeterministic::none, policy, limits);
+  VSS_CHECK(!insufficient.hasValue());
+  if (!insufficient.hasValue()) {
+    VSS_CHECK(insufficient.status().code() == ErrorCode::InsufficientSamples);
+  }
+
+  const Vector constant{std::array<Scalar, 6U>{3.0, 3.0, 3.0, 3.0, 3.0, 3.0}};
+  const auto rankDeficient = stationarityADF(
+      constant.view(), 0U, ADFDeterministic::intercept, policy, limits);
+  VSS_CHECK(!rankDeficient.hasValue());
+  if (!rankDeficient.hasValue()) {
+    VSS_CHECK(rankDeficient.status().code() == ErrorCode::RankDeficient);
+  }
+
+  const Vector exactFit{std::array<Scalar, 5U>{1.0, 2.0, 4.0, 8.0, 16.0}};
+  const auto undefined = stationarityADF(
+      exactFit.view(), 0U, ADFDeterministic::none, policy, limits);
+  VSS_CHECK(!undefined.hasValue());
+  if (!undefined.hasValue()) {
+    VSS_CHECK(undefined.status().code() == ErrorCode::InvalidDomain);
+  }
+
+  const auto invalidTag = stationarityADF(
+      exactFit.view(), 0U, static_cast<ADFDeterministic>(255U), policy, limits);
+  VSS_CHECK(!invalidTag.hasValue());
+  if (!invalidTag.hasValue()) {
+    VSS_CHECK(invalidTag.status().code() == ErrorCode::InvalidDomain);
+  }
+
+  const Limits denied{.elements = 0U, .bytes = 0U, .evaluations = 0U};
+  const auto resourceLimited = stationarityADF(
+      exactFit.view(), 0U, ADFDeterministic::none, policy, denied);
+  VSS_CHECK(!resourceLimited.hasValue());
+  if (!resourceLimited.hasValue()) {
+    VSS_CHECK(resourceLimited.status().code() == ErrorCode::ResourceLimit);
+  }
+
+  SolvePolicy invalidPolicy = policy;
+  invalidPolicy.iteration.rel = -1.0;
+  const auto invalidTolerance = stationarityADF(
+      exactFit.view(), 0U, ADFDeterministic::none, invalidPolicy, limits);
+  VSS_CHECK(!invalidTolerance.hasValue());
+  if (!invalidTolerance.hasValue()) {
+    VSS_CHECK(invalidTolerance.status().code() == ErrorCode::InvalidTolerance);
+  }
+
+  SolvePolicy strictCondition = policy;
+  strictCondition.reciprocal_condition_floor = 1.0;
+  const Vector conditionedSeries{
+      std::array<Scalar, 6U>{1.0, 2.0, 1.0, 2.0, 1.0, 3.0}};
+  const auto illConditioned =
+      stationarityADF(conditionedSeries.view(), 0U, ADFDeterministic::intercept,
+                      strictCondition, limits);
+  VSS_CHECK(!illConditioned.hasValue());
+  if (!illConditioned.hasValue()) {
+    VSS_CHECK(illConditioned.status().code() == ErrorCode::IllConditioned);
+  }
+}
+
 } // namespace
 
 int main() {
@@ -475,4 +588,6 @@ int main() {
   covarianceBootstrapResamplesWholeRows();
   informationCriteriaAndGoodnessStatisticsMatchReferences();
   goodnessCalibrationRefitsObservedAndEveryReplicate();
+  stationarityAdfMatchesIndependentRegressionReferences();
+  stationarityAdfRejectsInsufficientRankAndInvalidResults();
 }
