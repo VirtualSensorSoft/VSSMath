@@ -856,7 +856,7 @@ Result<TestResult> stationarityADF(ConstVectorView series, Index lags,
   for (const long double value : inverseTransposeColumn) {
     inverseDiagonal += value * value;
   }
-  const long double degrees = static_cast<long double>(rows - columns);
+  const auto degrees = static_cast<long double>(rows - columns);
   const long double varianceFactor =
       static_cast<long double>(rss) / degrees * inverseDiagonal;
   const auto coefficient =
