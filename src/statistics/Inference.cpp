@@ -1,10 +1,12 @@
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <detail/CompensatedSum.hpp>
 #include <limits>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
@@ -843,7 +845,9 @@ Result<TestResult> stationarityADF(ConstVectorView series, Index lags,
   for (Index row = 0U; row < columns; ++row) {
     long double rhs = row == levelPivot ? 1.0L : 0.0L;
     for (Index previous = 0U; previous < row; ++previous) {
-      rhs -= static_cast<long double>(upper.at(previous, row)) *
+      const Index transposeRow = previous;
+      const Index transposeColumn = row;
+      rhs -= static_cast<long double>(upper.at(transposeRow, transposeColumn)) *
              inverseTransposeColumn[previous];
     }
     inverseTransposeColumn[row] = rhs / upper.at(row, row);
@@ -855,9 +859,9 @@ Result<TestResult> stationarityADF(ConstVectorView series, Index lags,
   const long double degrees = static_cast<long double>(rows - columns);
   const long double varianceFactor =
       static_cast<long double>(rss) / degrees * inverseDiagonal;
-  const long double coefficient =
+  const auto coefficient =
       static_cast<long double>(solved.value().solution().at(0U));
-  const long double statistic = coefficient / std::sqrt(varianceFactor);
+  const auto statistic = coefficient / std::sqrt(varianceFactor);
   if (!std::isfinite(statistic) ||
       std::abs(statistic) > std::numeric_limits<Scalar>::max()) {
     return Result<TestResult>::failure(ErrorCode::NonFiniteResult,
