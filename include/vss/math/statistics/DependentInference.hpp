@@ -48,6 +48,28 @@ namespace vss::math::statistics {
 neweyWest(const SampleView& scores, Index lag, CenterRule center,
           Limits limits);
 
+/// @brief Corrects weighted empirical scatter for a known correlated error
+///        model across observations and coordinates.
+/// @details For normalized deterministic weights a_i and observed rows x_i,
+///          subtracts sum_i a_i R_ii - sum_ij a_i a_j R_ij from the empirical
+///          weighted scatter. The supplied joint error covariance is ordered
+///          by (observation, flattened coordinate) and must be finite,
+///          symmetric and positive semidefinite. The caller asserts zero-mean
+///          errors independent of true values and weights fixed independently
+///          of errors. The signed result is classified under default C014 and
+///          is never projected to PSD. Work is O((nd)^3+n^2d^2), with O((nd)^2
+///          +d^2) peak extra storage, bounded by `limits`.
+/// @param values Complete N by d observations and valid coordinate shape.
+/// @param normalized_weights N finite nonnegative weights whose sum is within
+///          32 epsilon max(1,N) of one; they are renormalized by their sum.
+/// @param known_joint_error (Nd) by (Nd) covariance in observation-major order.
+/// @param limits Per-call output and peak-workspace limits.
+/// @return Signed corrected empirical covariance and C014 diagnostics.
+[[nodiscard]] Result<covariance::CovarianceResult>
+centeredKnownErrorCorrection(const SampleView& values,
+                             ConstVectorView normalized_weights,
+                             ConstMatrixView known_joint_error, Limits limits);
+
 /// @brief Computes a statistic's conditional distribution using dependent
 ///        whole-row block resampling.
 /// @details Admits only moving-block and circular-block policies. It delegates

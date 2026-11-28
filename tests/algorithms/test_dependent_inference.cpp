@@ -648,6 +648,107 @@ void neweyWestValidatesFiniteValuesAndPreservesTensorCoordinateShape() {
   }
 }
 
+void centeredKnownErrorCorrectionMatchesIndependentAndSharedErrors() {
+  const Matrix observations = matrix({{-2.0}, {2.0}});
+  const SampleView values = sample(observations);
+  const Vector weights{std::array<Scalar, 2U>{0.5, 0.5}};
+  Matrix independent(2U, 2U);
+  independent.at(0U, 0U) = 4.0;
+  independent.at(1U, 1U) = 4.0;
+  const auto correctedIndependent = centeredKnownErrorCorrection(
+      values, weights.view(), independent.view(), ample());
+  VSS_CHECK(correctedIndependent.hasValue());
+  if (correctedIndependent.hasValue()) {
+    checkNear(correctedIndependent.value().covariance.at(0U, 0U), 2.0);
+    VSS_CHECK(correctedIndependent.value().classification ==
+              covariance::CovarianceKind::positive_definite);
+  }
+
+  const Matrix common = matrix({{4.0, 4.0}, {4.0, 4.0}});
+  const auto correctedCommon = centeredKnownErrorCorrection(
+      values, weights.view(), common.view(), ample());
+  VSS_CHECK(correctedCommon.hasValue());
+  if (correctedCommon.hasValue()) {
+    checkNear(correctedCommon.value().covariance.at(0U, 0U), 4.0);
+    VSS_CHECK(correctedCommon.value().classification ==
+              covariance::CovarianceKind::positive_definite);
+  }
+}
+
+void centeredKnownErrorCorrectionSupportsUnequalWeightsAndSignedResults() {
+  const Matrix observations = matrix({{-2.0, -3.0}, {2.0, 3.0}});
+  const std::array<Index, 1U> shape{2U};
+  const SampleView values{
+      .rows = observations.view(), .observation_shape = shape, .valid = {}};
+  const Vector weights{std::array<Scalar, 2U>{0.25, 0.75}};
+  Matrix independent(4U, 4U);
+  for (Index index = 0U; index < independent.rows(); ++index) {
+    independent.at(index, index) = 2.0;
+  }
+
+  const auto corrected = centeredKnownErrorCorrection(
+      values, weights.view(), independent.view(), ample());
+  VSS_CHECK(corrected.hasValue());
+  if (corrected.hasValue()) {
+    checkNear(corrected.value().covariance.at(0U, 0U), 2.25);
+    checkNear(corrected.value().covariance.at(0U, 1U), 4.5);
+    checkNear(corrected.value().covariance.at(1U, 0U), 4.5);
+    checkNear(corrected.value().covariance.at(1U, 1U), 6.0);
+    VSS_CHECK(corrected.value().classification ==
+              covariance::CovarianceKind::indefinite);
+  }
+}
+
+void centeredKnownErrorCorrectionRejectsInvalidInputsAndLimits() {
+  const Matrix observations = matrix({{-2.0}, {2.0}});
+  const SampleView values = sample(observations);
+  const Vector weights{std::array<Scalar, 2U>{0.2, 0.2}};
+  Matrix error(2U, 2U);
+  const auto invalidWeights = centeredKnownErrorCorrection(
+      values, weights.view(), error.view(), ample());
+  VSS_CHECK(!invalidWeights.hasValue());
+  if (!invalidWeights.hasValue()) {
+    VSS_CHECK(invalidWeights.status().code() == ErrorCode::InvalidDomain);
+  }
+
+  const std::array<std::uint8_t, 2U> incompleteMask{1U, 0U};
+  const SampleView incomplete{.rows = observations.view(),
+                              .observation_shape = {},
+                              .valid = incompleteMask};
+  const auto masked = centeredKnownErrorCorrection(
+      incomplete, weights.view(), Matrix(2U, 2U).view(), ample());
+  VSS_CHECK(!masked.hasValue());
+  if (!masked.hasValue()) {
+    VSS_CHECK(masked.status().code() == ErrorCode::InvalidDomain);
+  }
+
+  const Vector unitWeights{std::array<Scalar, 2U>{0.5, 0.5}};
+  const Matrix wrongShape(1U, 1U);
+  const auto dimensionMismatch = centeredKnownErrorCorrection(
+      values, unitWeights.view(), wrongShape.view(), ample());
+  VSS_CHECK(!dimensionMismatch.hasValue());
+  if (!dimensionMismatch.hasValue()) {
+    VSS_CHECK(dimensionMismatch.status().code() ==
+              ErrorCode::DimensionMismatch);
+  }
+  const Matrix indefiniteError = matrix({{1.0, 2.0}, {2.0, 1.0}});
+  const auto invalidCovariance = centeredKnownErrorCorrection(
+      values, unitWeights.view(), indefiniteError.view(), ample());
+  VSS_CHECK(!invalidCovariance.hasValue());
+  if (!invalidCovariance.hasValue()) {
+    VSS_CHECK(invalidCovariance.status().code() ==
+              ErrorCode::NotPositiveSemidefinite);
+  }
+
+  const Limits tiny{.elements = 0U, .bytes = 0U, .evaluations = 0U};
+  const auto limited = centeredKnownErrorCorrection(values, unitWeights.view(),
+                                                    error.view(), tiny);
+  VSS_CHECK(!limited.hasValue());
+  if (!limited.hasValue()) {
+    VSS_CHECK(limited.status().code() == ErrorCode::ResourceLimit);
+  }
+}
+
 } // namespace
 
 int main() {
@@ -663,4 +764,7 @@ int main() {
   neweyWestDistinguishesKnownAndEstimatedCentersAndAcceptsShiftArithmetic();
   neweyWestRejectsInvalidLagMaskAndInsufficientLimits();
   neweyWestValidatesFiniteValuesAndPreservesTensorCoordinateShape();
+  centeredKnownErrorCorrectionMatchesIndependentAndSharedErrors();
+  centeredKnownErrorCorrectionSupportsUnequalWeightsAndSignedResults();
+  centeredKnownErrorCorrectionRejectsInvalidInputsAndLimits();
 }
