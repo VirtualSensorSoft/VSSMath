@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <random>
 #include <vss/math/Core.hpp>
@@ -539,8 +540,12 @@ void stationarityAdfRejectsInsufficientRankAndInvalidResults() {
     VSS_CHECK(undefined.status().code() == ErrorCode::InvalidDomain);
   }
 
+  volatile const std::uint8_t invalidTagValue = 255U;
   const auto invalidTag = stationarityADF(
-      exactFit.view(), 0U, static_cast<ADFDeterministic>(255U), policy, limits);
+      exactFit.view(), 0U,
+      // Deliberately form an invalid enumerator to exercise API validation.
+      // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+      static_cast<ADFDeterministic>(invalidTagValue), policy, limits);
   VSS_CHECK(!invalidTag.hasValue());
   if (!invalidTag.hasValue()) {
     VSS_CHECK(invalidTag.status().code() == ErrorCode::InvalidDomain);
