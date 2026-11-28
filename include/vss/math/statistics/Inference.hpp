@@ -30,9 +30,12 @@ namespace vss::math::statistics {
 /// @brief Declares which asymptotic Ljung–Box reference law is applicable.
 enum class LjungBoxReference : std::uint8_t { white_noise, fitted_arma };
 
+/// @brief Selects deterministic regressors in an augmented Dickey–Fuller fit.
+enum class ADFDeterministic : std::uint8_t { none, intercept, intercept_trend };
+
 /// @brief Statistic and only those inferential fields justified by its model.
 struct TestResult final {
-  /// @brief Non-negative test statistic.
+  /// @brief Finite test statistic; its sign depends on the test definition.
   Scalar statistic{};
   /// @brief Upper-tail probability when an applicable reference was declared.
   std::optional<Scalar> p_value;
@@ -108,6 +111,29 @@ struct CovarianceUncertaintySpec final {
                                           Index fittedDegrees,
                                           LjungBoxReference reference,
                                           Limits limits);
+
+/// @brief Computes the uncalibrated augmented Dickey–Fuller regression
+///        statistic for a complete ordered scalar series.
+/// @details Fits Δy_t on y_(t-1), `lags` lagged differences, and the selected
+///          deterministic regressors for t=lags+1,...,N-1. The level
+///          coefficient is divided by its OLS standard error, with residual
+///          degrees of freedom reported as `effective_df`. No unit-root
+///          reference law is assumed, so `p_value` and `sampling_error` are
+///          disengaged. Rank-deficient and zero-residual-variance designs are
+///          rejected. Work is O(m p²), where m=N-lags-1 and p is the design
+///          width; peak storage is O(mp+p²), bounded by `limits`.
+/// @param series Complete finite observations in chronological order.
+/// @param lags Number of lagged differences; no automatic selection occurs.
+/// @param deterministic Explicit deterministic-regressor choice.
+/// @param policy Rank and reciprocal-condition thresholds from C008.
+/// @param limits Output and peak-workspace limits.
+/// @return The ADF regression statistic with residual degrees of freedom, or
+///         a precise validation/numerical failure.
+[[nodiscard]] Result<TestResult> stationarityADF(ConstVectorView series,
+                                                 Index lags,
+                                                 ADFDeterministic deterministic,
+                                                 SolvePolicy policy,
+                                                 Limits limits);
 
 /// @brief Computes covariance among selected sample-covariance entries.
 /// @details For unknown mean and N Gaussian-IID rows, uses Wick's identity

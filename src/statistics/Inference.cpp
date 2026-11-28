@@ -1,9 +1,12 @@
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <detail/CompensatedSum.hpp>
 #include <limits>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
@@ -17,6 +20,7 @@
 #include <vss/math/linear/Cholesky.hpp>
 #include <vss/math/linear/FactorizationOptions.hpp>
 #include <vss/math/linear/LinearSolve.hpp>
+#include <vss/math/linear/QR.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
 #include <vss/math/linear/SymmetricEigen.hpp>
 #include <vss/math/probability/Distribution.hpp>
@@ -544,6 +548,331 @@ bootstrapCovarianceUncertainty(const SampleView& sample,
     return Result<Vector>::success(std::move(flattened));
   };
   return bootstrapEstimate(sample, covarianceStatistic, policy, rng, limits);
+}
+
+Result<TestResult> stationarityADF(ConstVectorView series, Index lags,
+                                   ADFDeterministic deterministic,
+                                   SolvePolicy policy, Limits limits) {
+  if (deterministic != ADFDeterministic::none &&
+      deterministic != ADFDeterministic::intercept &&
+      deterministic != ADFDeterministic::intercept_trend) {
+    return Result<TestResult>::failure(ErrorCode::InvalidDomain,
+                                       "ADF deterministic choice is invalid");
+  }
+  const bool addIntercept = deterministic != ADFDeterministic::none;
+  const bool addTrend = deterministic == ADFDeterministic::intercept_trend;
+  const bool validRank = policy.rank == RankPolicy::reject ||
+                         policy.rank == RankPolicy::supported_subspace ||
+                         policy.rank == RankPolicy::minimum_norm;
+  if (!validRank || !std::isfinite(policy.rank_abs) || policy.rank_abs < 0.0 ||
+      !std::isfinite(policy.rank_rel) || policy.rank_rel < 0.0 ||
+      policy.rank_rel >= 1.0 || !std::isfinite(policy.iteration.abs) ||
+      policy.iteration.abs < 0.0 || !std::isfinite(policy.iteration.rel) ||
+      policy.iteration.rel < 0.0 ||
+      !std::isfinite(policy.reciprocal_condition_floor) ||
+      policy.reciprocal_condition_floor < 0.0 ||
+      policy.reciprocal_condition_floor > 1.0) {
+    return Result<TestResult>::failure(ErrorCode::InvalidTolerance,
+                                       "ADF solve policy is invalid");
+  }
+  const std::size_t count = series.size();
+  if (count == 0U) {
+    return Result<TestResult>::failure(ErrorCode::InsufficientSamples,
+                                       "ADF requires a nonempty series");
+  }
+  for (Index index = 0U; index < count; ++index) {
+    if (!std::isfinite(series.at(index))) {
+      return Result<TestResult>::failure(
+          ErrorCode::NonFiniteInput, "ADF series contains a non-finite value");
+    }
+  }
+  if (lags >= count - 1U) {
+    return Result<TestResult>::failure(
+        ErrorCode::InsufficientSamples,
+        "ADF lags leave no usable regression observations");
+  }
+  const std::size_t rows = count - static_cast<std::size_t>(lags) - 1U;
+  std::size_t columns = 1U;
+  if (static_cast<std::size_t>(lags) >
+      std::numeric_limits<std::size_t>::max() - columns) {
+    return Result<TestResult>::failure(ErrorCode::SizeOverflow,
+                                       "ADF design width overflows");
+  }
+  columns += static_cast<std::size_t>(lags);
+  if (addIntercept) {
+    if (columns == std::numeric_limits<std::size_t>::max()) {
+      return Result<TestResult>::failure(ErrorCode::SizeOverflow,
+                                         "ADF design width overflows");
+    }
+    ++columns;
+  }
+  if (addTrend) {
+    if (columns == std::numeric_limits<std::size_t>::max()) {
+      return Result<TestResult>::failure(ErrorCode::SizeOverflow,
+                                         "ADF design width overflows");
+    }
+    ++columns;
+  }
+  if (rows <= columns) {
+    return Result<TestResult>::failure(
+        ErrorCode::InsufficientSamples,
+        "ADF requires positive residual degrees of freedom");
+  }
+  std::size_t designElements = 0U;
+  std::size_t squareElements = 0U;
+  std::size_t workspaceElements = 0U;
+  std::size_t workspaceBytes = 0U;
+  std::size_t designWorkspace = 0U;
+  std::size_t squareWorkspace = 0U;
+  std::size_t vectorWorkspace = 0U;
+  std::size_t wideWorkspaceBytes = 0U;
+  if (columns > static_cast<std::size_t>(std::numeric_limits<Index>::max()) ||
+      rows > static_cast<std::size_t>(std::numeric_limits<Index>::max()) ||
+      columns > std::numeric_limits<std::size_t>::max() / columns ||
+      rows > std::numeric_limits<std::size_t>::max() / columns) {
+    return Result<TestResult>::failure(ErrorCode::SizeOverflow,
+                                       "ADF design extent overflows");
+  }
+  designElements = rows * columns;
+  squareElements = columns * columns;
+  if (designElements > std::numeric_limits<std::size_t>::max() / 3U ||
+      squareElements > std::numeric_limits<std::size_t>::max() / 8U ||
+      count > std::numeric_limits<std::size_t>::max() / 3U ||
+      columns > std::numeric_limits<std::size_t>::max() / 8U ||
+      columns > std::numeric_limits<std::size_t>::max() /
+                    (2U * sizeof(long double))) {
+    return Result<TestResult>::failure(ErrorCode::SizeOverflow,
+                                       "ADF workspace size overflows");
+  }
+  designWorkspace = designElements * 3U;
+  squareWorkspace = squareElements * 8U;
+  const std::size_t countWorkspace = count * 3U;
+  const std::size_t columnWorkspace = columns * 8U;
+  if (countWorkspace >
+      std::numeric_limits<std::size_t>::max() - columnWorkspace) {
+    return Result<TestResult>::failure(ErrorCode::SizeOverflow,
+                                       "ADF workspace size overflows");
+  }
+  vectorWorkspace = countWorkspace + columnWorkspace;
+  if (designWorkspace >
+          std::numeric_limits<std::size_t>::max() - squareWorkspace ||
+      designWorkspace + squareWorkspace >
+          std::numeric_limits<std::size_t>::max() - vectorWorkspace) {
+    return Result<TestResult>::failure(ErrorCode::SizeOverflow,
+                                       "ADF workspace size overflows");
+  }
+  workspaceElements = designWorkspace + squareWorkspace + vectorWorkspace;
+  if (workspaceElements >
+      std::numeric_limits<std::size_t>::max() / sizeof(Scalar)) {
+    return Result<TestResult>::failure(ErrorCode::SizeOverflow,
+                                       "ADF workspace bytes overflow");
+  }
+  workspaceBytes = workspaceElements * sizeof(Scalar);
+  wideWorkspaceBytes = columns * 2U * sizeof(long double);
+  if (wideWorkspaceBytes >
+      std::numeric_limits<std::size_t>::max() - workspaceBytes) {
+    return Result<TestResult>::failure(ErrorCode::SizeOverflow,
+                                       "ADF workspace bytes overflow");
+  }
+  workspaceBytes += wideWorkspaceBytes;
+  if (workspaceElements > limits.elements || workspaceBytes > limits.bytes) {
+    return Result<TestResult>::failure(
+        ErrorCode::ResourceLimit, "ADF exceeds configured workspace limits");
+  }
+
+  std::vector<Scalar> differences(count - 1U, 0.0);
+  Scalar responseScale = 0.0;
+  for (Index index = 1U; index < count; ++index) {
+    const long double difference =
+        static_cast<long double>(series.at(index)) -
+        static_cast<long double>(series.at(index - 1U));
+    if (!std::isfinite(difference) ||
+        std::abs(difference) > std::numeric_limits<Scalar>::max()) {
+      return Result<TestResult>::failure(
+          ErrorCode::NonFiniteResult,
+          "ADF first difference is not representable");
+    }
+    differences[index - 1U] = static_cast<Scalar>(difference);
+    responseScale = std::max(responseScale, std::abs(differences[index - 1U]));
+  }
+  if (responseScale == 0.0) {
+    responseScale = 1.0;
+  }
+
+  Matrix design(rows, columns, 0.0);
+  Vector response(rows, 0.0);
+  std::vector<Scalar> columnScales(columns, 0.0);
+  const long double firstTime = static_cast<long double>(lags) + 1.0L;
+  const long double lastTime = static_cast<long double>(count) - 1.0L;
+  const long double trendCenter = (firstTime + lastTime) * 0.5L;
+  for (Index row = 0U; row < rows; ++row) {
+    const Index time = lags + row + 1U;
+    design.at(row, 0U) = series.at(time - 1U);
+    response.at(row) = differences[time - 1U] / responseScale;
+    for (Index lag = 1U; lag <= lags; ++lag) {
+      design.at(row, lag) = differences[time - lag - 1U];
+    }
+    std::size_t column = 1U + static_cast<std::size_t>(lags);
+    if (addIntercept) {
+      design.at(row, column++) = 1.0;
+    }
+    if (addTrend) {
+      const long double centered = static_cast<long double>(time) - trendCenter;
+      design.at(row, column) = static_cast<Scalar>(centered);
+    }
+  }
+  for (Index column = 0U; column < columns; ++column) {
+    for (Index row = 0U; row < rows; ++row) {
+      columnScales[column] =
+          std::max(columnScales[column], std::abs(design.at(row, column)));
+    }
+    if (columnScales[column] == 0.0) {
+      return Result<TestResult>::failure(ErrorCode::RankDeficient,
+                                         "ADF design contains a zero column");
+    }
+    for (Index row = 0U; row < rows; ++row) {
+      design.at(row, column) /= columnScales[column];
+    }
+  }
+
+  const linear::FactorizationOptions factorOptions{
+      .rankTolerance = {.absolute = policy.rank_abs,
+                        .relative = policy.rank_rel},
+      .conditionLimit = std::numeric_limits<Scalar>::max()};
+  const auto factor = linear::factorizeQR(design.view(), factorOptions);
+  if (!factor) {
+    return propagateFailure<TestResult>(factor.status());
+  }
+  if (factor.value().rank() != columns) {
+    return Result<TestResult>::failure(ErrorCode::RankDeficient,
+                                       "ADF design is rank deficient");
+  }
+
+  const Matrix& upper = factor.value().upperFactor();
+  long double upperOneNorm = 0.0L;
+  for (Index column = 0U; column < columns; ++column) {
+    long double sum = 0.0L;
+    for (Index row = 0U; row <= column; ++row) {
+      sum += std::abs(static_cast<long double>(upper.at(row, column)));
+    }
+    upperOneNorm = std::max(upperOneNorm, sum);
+  }
+  long double inverseOneNorm = 0.0L;
+  std::vector<long double> inverseColumn(columns, 0.0L);
+  for (Index target = 0U; target < columns; ++target) {
+    std::fill(inverseColumn.begin(), inverseColumn.end(), 0.0L);
+    for (Index reverse = columns; reverse > 0U; --reverse) {
+      const Index row = reverse - 1U;
+      long double rhs = row == target ? 1.0L : 0.0L;
+      for (Index column = row + 1U; column < columns; ++column) {
+        rhs -= static_cast<long double>(upper.at(row, column)) *
+               inverseColumn[column];
+      }
+      const long double diagonal = upper.at(row, row);
+      if (diagonal == 0.0L || !std::isfinite(rhs / diagonal)) {
+        return Result<TestResult>::failure(ErrorCode::IllConditioned,
+                                           "ADF QR condition is unresolved");
+      }
+      inverseColumn[row] = rhs / diagonal;
+    }
+    long double columnNorm = 0.0L;
+    for (const long double value : inverseColumn) {
+      columnNorm += std::abs(value);
+    }
+    inverseOneNorm = std::max(inverseOneNorm, columnNorm);
+  }
+  const long double condition = upperOneNorm * inverseOneNorm;
+  const long double reciprocalCondition = 1.0L / condition;
+  if (!std::isfinite(condition) || !std::isfinite(reciprocalCondition) ||
+      reciprocalCondition < policy.reciprocal_condition_floor) {
+    return Result<TestResult>::failure(
+        ErrorCode::IllConditioned,
+        "ADF design is below the C008 condition floor");
+  }
+
+  const auto solved = factor.value().leastSquares(response.view());
+  if (!solved) {
+    return propagateFailure<TestResult>(solved.status());
+  }
+  const auto permutation = factor.value().permutation();
+  Index levelPivot = columns;
+  for (Index pivot = 0U; pivot < columns; ++pivot) {
+    if (permutation[pivot] == 0U) {
+      levelPivot = pivot;
+      break;
+    }
+  }
+  if (levelPivot == columns) {
+    return Result<TestResult>::failure(
+        ErrorCode::NoConvergence, "ADF level coefficient pivot is missing");
+  }
+
+  detail::CompensatedSum residualSquares;
+  detail::CompensatedSum responseSquares;
+  for (Index row = 0U; row < rows; ++row) {
+    long double fitted = 0.0L;
+    for (Index column = 0U; column < columns; ++column) {
+      fitted += static_cast<long double>(design.at(row, column)) *
+                solved.value().solution().at(column);
+    }
+    const long double residual = response.at(row) - fitted;
+    if (!std::isfinite(residual) ||
+        std::abs(residual) > std::numeric_limits<Scalar>::max()) {
+      return Result<TestResult>::failure(ErrorCode::NonFiniteResult,
+                                         "ADF residual is not finite");
+    }
+    residualSquares.add(static_cast<Scalar>(residual * residual));
+    responseSquares.add(response.at(row) * response.at(row));
+  }
+  const Scalar rss = residualSquares.total();
+  const Scalar zeroRssTolerance =
+      256.0 * std::numeric_limits<Scalar>::epsilon() *
+      std::numeric_limits<Scalar>::epsilon() * static_cast<Scalar>(rows) *
+      std::max(1.0, responseSquares.total());
+  if (!std::isfinite(rss)) {
+    return Result<TestResult>::failure(
+        ErrorCode::NonFiniteResult,
+        "ADF residual sum of squares is not finite");
+  }
+  if (rss <= zeroRssTolerance) {
+    return Result<TestResult>::failure(ErrorCode::InvalidDomain,
+                                       "ADF residual variance is zero");
+  }
+
+  // Solve R^T z=e_level in pivoted coordinates; ||z||² is the required
+  // diagonal element of (X^T X)^-1, without forming normal equations.
+  std::vector<long double> inverseTransposeColumn(columns, 0.0L);
+  for (Index row = 0U; row < columns; ++row) {
+    long double rhs = row == levelPivot ? 1.0L : 0.0L;
+    for (Index previous = 0U; previous < row; ++previous) {
+      const Index transposeRow = previous;
+      const Index transposeColumn = row;
+      rhs -= static_cast<long double>(upper.at(transposeRow, transposeColumn)) *
+             inverseTransposeColumn[previous];
+    }
+    inverseTransposeColumn[row] = rhs / upper.at(row, row);
+  }
+  long double inverseDiagonal = 0.0L;
+  for (const long double value : inverseTransposeColumn) {
+    inverseDiagonal += value * value;
+  }
+  const auto degrees = static_cast<long double>(rows - columns);
+  const long double varianceFactor =
+      static_cast<long double>(rss) / degrees * inverseDiagonal;
+  const auto coefficient =
+      static_cast<long double>(solved.value().solution().at(0U));
+  const auto statistic = coefficient / std::sqrt(varianceFactor);
+  if (!std::isfinite(statistic) ||
+      std::abs(statistic) > std::numeric_limits<Scalar>::max()) {
+    return Result<TestResult>::failure(ErrorCode::NonFiniteResult,
+                                       "ADF statistic is not representable");
+  }
+  return Result<TestResult>::success(
+      {.statistic = static_cast<Scalar>(statistic),
+       .p_value = std::nullopt,
+       .effective_df = static_cast<Scalar>(rows - columns),
+       .sampling_error = std::nullopt,
+       .calibration_method = "uncalibrated ADF regression statistic"});
 }
 
 } // namespace vss::math::statistics

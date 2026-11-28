@@ -14,9 +14,13 @@
 #include <vss/math/Matrix.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/SampleView.hpp>
+#include <vss/math/VectorView.hpp>
 #include <vss/math/covariance/Conditioning.hpp>
 #include <vss/math/covariance/Covariance.hpp>
+#include <vss/math/covariance/ErrorModels.hpp>
 #include <vss/math/covariance/PropagationResult.hpp>
+#include <vss/math/linear/SolvePolicy.hpp>
+#include <vss/math/linear/SymmetricEigen.hpp>
 #include <vss/math/probability/Distribution.hpp>
 #include <vss/math/statistics/Bootstrap.hpp>
 #include <vss/math/statistics/DependentInference.hpp>
@@ -364,6 +368,224 @@ Result<BootstrapResult> dependentBootstrap(const SampleView& x,
         "dependent bootstrap requires a moving- or circular-block policy");
   }
   return bootstrapEstimate(x, f, p, rng, limits);
+}
+
+Result<covariance::CovarianceResult>
+centeredKnownErrorCorrection(const SampleView& values,
+                             ConstVectorView normalized_weights,
+                             ConstMatrixView known_joint_error, Limits limits) {
+  const Status sampleStatus = validateSample(values);
+  if (!sampleStatus.ok()) {
+    return copyFailure<covariance::CovarianceResult>(sampleStatus);
+  }
+  const std::size_t count = values.rows.rows();
+  const std::size_t dimension = values.rows.columns();
+  if (normalized_weights.size() != count) {
+    return fail<covariance::CovarianceResult>(
+        ErrorCode::DimensionMismatch, "weights must match observation rows");
+  }
+  std::size_t jointDimension = 0U;
+  std::size_t jointSquare = 0U;
+  std::size_t outputSquare = 0U;
+  std::size_t jointWorkspace = 0U;
+  std::size_t outputWorkspace = 0U;
+  std::size_t vectorElements = 0U;
+  std::size_t totalElements = 0U;
+  std::size_t totalBytes = 0U;
+  std::size_t jointBytes = 0U;
+  std::size_t outputBytes = 0U;
+  std::size_t vectorBytes = 0U;
+  std::size_t coordinateVectors = 0U;
+  if (!checkedMultiply(count, dimension, jointDimension) ||
+      !checkedMultiply(jointDimension, jointDimension, jointSquare) ||
+      !checkedMultiply(dimension, dimension, outputSquare) ||
+      !checkedMultiply(jointSquare, 4U, jointWorkspace) ||
+      !checkedMultiply(outputSquare, 28U, outputWorkspace) ||
+      !checkedMultiply(dimension, 3U, coordinateVectors) ||
+      !checkedAdd(count, coordinateVectors, vectorElements) ||
+      !checkedAdd(jointWorkspace, outputWorkspace, totalElements) ||
+      !checkedAdd(totalElements, vectorElements, totalElements) ||
+      !checkedMultiply(jointWorkspace, sizeof(Scalar), jointBytes) ||
+      !checkedMultiply(outputSquare,
+                       2U * sizeof(ScaledAccumulator) + 20U * sizeof(Scalar),
+                       outputBytes) ||
+      !checkedMultiply(vectorElements, sizeof(Scalar), vectorBytes) ||
+      !checkedAdd(jointBytes, outputBytes, totalBytes) ||
+      !checkedAdd(totalBytes, vectorBytes, totalBytes)) {
+    return fail<covariance::CovarianceResult>(
+        ErrorCode::SizeOverflow, "known-error correction workspace overflows");
+  }
+  if (known_joint_error.rows() != jointDimension ||
+      known_joint_error.columns() != jointDimension) {
+    return fail<covariance::CovarianceResult>(
+        ErrorCode::DimensionMismatch,
+        "joint error covariance must have shape (N*d) by (N*d)");
+  }
+  if (totalElements > limits.elements || totalBytes > limits.bytes) {
+    return fail<covariance::CovarianceResult>(
+        ErrorCode::ResourceLimit,
+        "known-error correction exceeds configured workspace limits");
+  }
+
+  detail::CompensatedSum weightMass;
+  for (Index row = 0U; row < count; ++row) {
+    const Scalar weight = normalized_weights.at(row);
+    if (!std::isfinite(weight)) {
+      return fail<covariance::CovarianceResult>(ErrorCode::NonFiniteInput,
+                                                "weight is not finite");
+    }
+    if (weight < 0.0) {
+      return fail<covariance::CovarianceResult>(ErrorCode::InvalidDomain,
+                                                "weights must be nonnegative");
+    }
+    weightMass.add(weight);
+  }
+  const Scalar mass = weightMass.total();
+  const Scalar massTolerance =
+      32.0 * std::numeric_limits<Scalar>::epsilon() *
+      static_cast<Scalar>(std::max<std::size_t>(1U, count));
+  if (!std::isfinite(mass)) {
+    return fail<covariance::CovarianceResult>(ErrorCode::NonFiniteInput,
+                                              "weight mass is not finite");
+  }
+  if (mass <= 0.0 || std::abs(mass - 1.0) > massTolerance) {
+    return fail<covariance::CovarianceResult>(
+        ErrorCode::InvalidDomain,
+        "weight mass must be positive and within the unit-mass tolerance");
+  }
+  std::vector<Scalar> weights(count);
+  for (Index row = 0U; row < count; ++row) {
+    weights[row] = normalized_weights.at(row) / mass;
+  }
+
+  const linear::SymmetricEigenOptions eigenPolicy{
+      .rankTolerance = {.absolute = 0.0, .relative = 1.0e-12},
+      .symmetryTolerance = {.absolute = 1.0e-12, .relative = 1.0e-12},
+      .maximumSweeps = 64U};
+  const auto jointEigen =
+      linear::decomposeSymmetricEigen(known_joint_error, eigenPolicy);
+  if (!jointEigen) {
+    return copyFailure<covariance::CovarianceResult>(jointEigen.status());
+  }
+  if (jointEigen.value().definiteness() ==
+      linear::PositiveDefiniteness::NotPositiveSemidefinite) {
+    return fail<covariance::CovarianceResult>(
+        ErrorCode::NotPositiveSemidefinite,
+        "joint measurement-error covariance must be positive semidefinite");
+  }
+  const auto symmetricError = [&known_joint_error](Index row, Index column) {
+    const Index transposeRow = column;
+    const Index transposeColumn = row;
+    const long double average =
+        0.5L * (static_cast<long double>(known_joint_error.at(row, column)) +
+                static_cast<long double>(
+                    known_joint_error.at(transposeRow, transposeColumn)));
+    return static_cast<Scalar>(average);
+  };
+
+  std::vector<Scalar> scales(dimension, 0.0);
+  std::vector<Scalar> centers(dimension, 0.0);
+  for (Index column = 0U; column < dimension; ++column) {
+    for (Index row = 0U; row < count; ++row) {
+      scales[column] =
+          std::max(scales[column], std::abs(values.rows.at(row, column)));
+    }
+    if (scales[column] != 0.0) {
+      detail::CompensatedSum mean;
+      for (Index row = 0U; row < count; ++row) {
+        mean.add(weights[row] * values.rows.at(row, column) / scales[column]);
+      }
+      centers[column] = mean.total();
+    }
+  }
+
+  std::vector<ScaledAccumulator> observedAccumulators(outputSquare);
+  for (Index row = 0U; row < count; ++row) {
+    for (Index first = 0U; first < dimension; ++first) {
+      const Scalar xFirst =
+          scales[first] == 0.0
+              ? 0.0
+              : values.rows.at(row, first) / scales[first] - centers[first];
+      for (Index second = first; second < dimension; ++second) {
+        const Scalar xSecond =
+            scales[second] == 0.0
+                ? 0.0
+                : values.rows.at(row, second) / scales[second] -
+                      centers[second];
+        observedAccumulators[first * dimension + second].add(multiply(
+            scaled(weights[row]), multiply(scaled(xFirst), scaled(xSecond))));
+      }
+    }
+  }
+
+  std::vector<ScaledAccumulator> errorAccumulators(outputSquare);
+  for (Index observation = 0U; observation < count; ++observation) {
+    for (Index first = 0U; first < dimension; ++first) {
+      for (Index second = first; second < dimension; ++second) {
+        const Index firstCoordinate = observation * dimension + first;
+        const Index secondCoordinate = observation * dimension + second;
+        errorAccumulators[first * dimension + second].add(multiply(
+            scaled(weights[observation]),
+            scaled(symmetricError(firstCoordinate, secondCoordinate))));
+      }
+    }
+  }
+  for (Index firstObservation = 0U; firstObservation < count;
+       ++firstObservation) {
+    for (Index secondObservation = 0U; secondObservation < count;
+         ++secondObservation) {
+      const Scaled pairWeight = multiply(scaled(weights[firstObservation]),
+                                         scaled(weights[secondObservation]));
+      for (Index first = 0U; first < dimension; ++first) {
+        const Index firstCoordinate = firstObservation * dimension + first;
+        for (Index second = first; second < dimension; ++second) {
+          const Index secondCoordinate = secondObservation * dimension + second;
+          errorAccumulators[first * dimension + second].add(multiply(
+              pairWeight,
+              scaled(-symmetricError(firstCoordinate, secondCoordinate))));
+        }
+      }
+    }
+  }
+
+  Matrix observed(dimension, dimension, 0.0);
+  Matrix correction(dimension, dimension, 0.0);
+  for (Index first = 0U; first < dimension; ++first) {
+    for (Index second = first; second < dimension; ++second) {
+      Scaled observedValue =
+          observedAccumulators[first * dimension + second].value();
+      observedValue = multiply(observedValue, scaled(scales[first]));
+      observedValue = multiply(observedValue, scaled(scales[second]));
+      const Scalar observedCell =
+          std::scalbn(observedValue.fraction, observedValue.exponent);
+      const Scaled correctionValue =
+          errorAccumulators[first * dimension + second].value();
+      const Scalar correctionCell =
+          std::scalbn(correctionValue.fraction, correctionValue.exponent);
+      if (!std::isfinite(observedCell) || !std::isfinite(correctionCell)) {
+        return fail<covariance::CovarianceResult>(
+            ErrorCode::NonFiniteResult,
+            "known-error scatter is outside the finite result range");
+      }
+      observed.at(first, second) = observedCell;
+      observed.at(second, first) = observedCell;
+      correction.at(first, second) = correctionCell;
+      correction.at(second, first) = correctionCell;
+    }
+  }
+
+  SolvePolicy construction{};
+  construction.iteration = {.abs = 1.0e-12,
+                            .rel = 1.0e-12,
+                            .max_iterations = 64U,
+                            .max_evaluations = 0U,
+                            .bracket = std::nullopt};
+  construction.rank_abs = 0.0;
+  construction.rank_rel = 1.0e-12;
+  construction.reciprocal_condition_floor = 1.0e-10;
+  construction.rank = RankPolicy::minimum_norm;
+  return covariance::subtractKnownErrorCovariance(
+      observed.view(), correction.view(), construction, limits);
 }
 
 } // namespace vss::math::statistics
