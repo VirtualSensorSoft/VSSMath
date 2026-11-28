@@ -14,10 +14,12 @@
 #include <vss/math/Matrix.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/SampleView.hpp>
+#include <vss/math/VectorView.hpp>
 #include <vss/math/covariance/Conditioning.hpp>
 #include <vss/math/covariance/Covariance.hpp>
 #include <vss/math/covariance/ErrorModels.hpp>
 #include <vss/math/covariance/PropagationResult.hpp>
+#include <vss/math/linear/SolvePolicy.hpp>
 #include <vss/math/linear/SymmetricEigen.hpp>
 #include <vss/math/probability/Distribution.hpp>
 #include <vss/math/statistics/Bootstrap.hpp>
@@ -472,9 +474,12 @@ centeredKnownErrorCorrection(const SampleView& values,
         "joint measurement-error covariance must be positive semidefinite");
   }
   const auto symmetricError = [&known_joint_error](Index row, Index column) {
+    const Index transposeRow = column;
+    const Index transposeColumn = row;
     const long double average =
         0.5L * (static_cast<long double>(known_joint_error.at(row, column)) +
-                static_cast<long double>(known_joint_error.at(column, row)));
+                static_cast<long double>(
+                    known_joint_error.at(transposeRow, transposeColumn)));
     return static_cast<Scalar>(average);
   };
 
