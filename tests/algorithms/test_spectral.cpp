@@ -18,6 +18,8 @@ using vss::math::ErrorCode;
 using vss::math::Limits;
 using vss::math::Scalar;
 using vss::math::Vector;
+using vss::math::signal::coherence;
+using vss::math::signal::crossSpectrum;
 using vss::math::signal::Detrend;
 using vss::math::signal::periodogram;
 using vss::math::signal::SpectrumSide;
@@ -192,6 +194,169 @@ void welchMatchesOneSegmentAndAveragesOnlyCompleteSegments() {
   }
 }
 
+void crossSpectrumUsesConjugateFirstInputAndWelchNormalization() {
+  const Vector first{std::array<Scalar, 4U>{1.0, 0.0, -1.0, 0.0}};
+  const Vector delayed{std::array<Scalar, 4U>{0.0, 1.0, 0.0, -1.0}};
+  const Vector rectangular(4U, 1.0);
+  const WelchSpec policy{.window = rectangular.view(),
+                         .segment = 4U,
+                         .overlap = 0U,
+                         .transform = 4U,
+                         .side = SpectrumSide::one,
+                         .detrend = Detrend::none};
+  const auto result =
+      crossSpectrum(first.view(), delayed.view(), 4.0, policy, ample);
+  VSS_CHECK(result.hasValue());
+  if (!result) {
+    return;
+  }
+  VSS_CHECK(result.value().frequencies.size() == 3U);
+  VSS_CHECK(result.value().cross.view().size() == 3U);
+  close(result.value().frequencies.at(1U), 1.0);
+  close(result.value().step, 1.0);
+  close(result.value().xx.at(1U), 0.5);
+  close(result.value().yy.at(1U), 0.5);
+  close(result.value().cross.view()[1U].real(), 0.0);
+  close(result.value().cross.view()[1U].imag(), -0.5);
+
+  const auto firstPower = welchPSD(first.view(), 4.0, policy, ample);
+  const auto delayedPower = welchPSD(delayed.view(), 4.0, policy, ample);
+  VSS_CHECK(firstPower.hasValue());
+  VSS_CHECK(delayedPower.hasValue());
+  if (firstPower && delayedPower) {
+    for (std::size_t i = 0U; i < firstPower.value().power.size(); ++i) {
+      close(result.value().xx.at(i), firstPower.value().power.at(i));
+      close(result.value().yy.at(i), delayedPower.value().power.at(i));
+    }
+  }
+}
+
+void crossSpectrumAveragesCompleteSegmentsAndConjugatesNegativeBins() {
+  const Vector first{
+      std::array<Scalar, 7U>{1.0, 0.0, -1.0, 0.0, 1.0, 0.0, 100.0}};
+  const Vector delayed{
+      std::array<Scalar, 7U>{0.0, 1.0, 0.0, -1.0, 0.0, 1.0, -100.0}};
+  const Vector rectangular(4U, 1.0);
+  const WelchSpec policy{.window = rectangular.view(),
+                         .segment = 4U,
+                         .overlap = 2U,
+                         .transform = 4U,
+                         .side = SpectrumSide::two,
+                         .detrend = Detrend::none};
+  const auto result =
+      crossSpectrum(first.view(), delayed.view(), 4.0, policy, ample);
+  VSS_CHECK(result.hasValue());
+  if (!result) {
+    return;
+  }
+  VSS_CHECK(result.value().frequencies.size() == 4U);
+  close(result.value().frequencies.at(1U), 1.0);
+  close(result.value().frequencies.at(3U), -1.0);
+  close(result.value().cross.view()[1U].real(), 0.0);
+  close(result.value().cross.view()[1U].imag(), -0.25);
+  close(result.value().cross.view()[3U].real(), 0.0);
+  close(result.value().cross.view()[3U].imag(), 0.25);
+
+  auto inconsistent = result.value();
+  inconsistent.frequencies.at(1U) = 0.5;
+  VSS_CHECK(coherence(inconsistent, ample).status().code() ==
+            ErrorCode::InvalidDomain);
+}
+
+void coherenceIsBoundedAndRejectsUndefinedOrInconsistentBins() {
+  const Vector pulse{std::array<Scalar, 4U>{1.0, 0.0, 0.0, 0.0}};
+  const Vector rectangular(4U, 1.0);
+  const WelchSpec policy{.window = rectangular.view(),
+                         .segment = 4U,
+                         .overlap = 0U,
+                         .transform = 4U,
+                         .side = SpectrumSide::one,
+                         .detrend = Detrend::none};
+  auto spectrum = crossSpectrum(pulse.view(), pulse.view(), 4.0, policy, ample);
+  VSS_CHECK(spectrum.hasValue());
+  if (!spectrum) {
+    return;
+  }
+
+  const auto identical = coherence(spectrum.value(), ample);
+  VSS_CHECK(identical.hasValue());
+  if (identical) {
+    for (std::size_t i = 0U; i < identical.value().size(); ++i) {
+      close(identical.value().at(i), 1.0);
+    }
+  }
+
+  spectrum.value().xx.at(1U) *=
+      1.0 - (16.0 * std::numeric_limits<Scalar>::epsilon());
+  const auto roundoffBound = coherence(spectrum.value(), ample);
+  VSS_CHECK(roundoffBound.hasValue());
+  if (roundoffBound) {
+    close(roundoffBound.value().at(1U), 1.0);
+  }
+  spectrum.value().xx.at(1U) = 0.0;
+  VSS_CHECK(coherence(spectrum.value(), ample).status().code() ==
+            ErrorCode::InvalidDomain);
+  spectrum.value().xx.at(1U) = 0.0625;
+  VSS_CHECK(coherence(spectrum.value(), ample).status().code() ==
+            ErrorCode::InvalidDomain);
+  VSS_CHECK(coherence(spectrum.value(),
+                      Limits{.elements = 1U, .bytes = 8U, .evaluations = 0U})
+                .status()
+                .code() == ErrorCode::ResourceLimit);
+}
+
+void crossSpectrumRejectsMismatchedAndInvalidWelchInputs() {
+  const Vector four{std::array<Scalar, 4U>{1.0, 0.0, -1.0, 0.0}};
+  const Vector three{std::array<Scalar, 3U>{1.0, 0.0, -1.0}};
+  const Vector invalid{std::array<Scalar, 4U>{
+      1.0, 0.0, std::numeric_limits<Scalar>::quiet_NaN(), 0.0}};
+  const Vector rectangular(4U, 1.0);
+  const Vector shortWindow(3U, 1.0);
+  const WelchSpec policy{.window = rectangular.view(),
+                         .segment = 4U,
+                         .overlap = 0U,
+                         .transform = 4U,
+                         .side = SpectrumSide::one,
+                         .detrend = Detrend::none};
+  VSS_CHECK(crossSpectrum(four.view(), three.view(), 4.0, policy, ample)
+                .status()
+                .code() == ErrorCode::DimensionMismatch);
+  VSS_CHECK(crossSpectrum(four.view(), four.view(), 0.0, policy, ample)
+                .status()
+                .code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(crossSpectrum(four.view(), four.view(), 4.0,
+                          WelchSpec{.window = rectangular.view(),
+                                    .segment = 4U,
+                                    .overlap = 4U,
+                                    .transform = 4U,
+                                    .side = SpectrumSide::one,
+                                    .detrend = Detrend::none},
+                          ample)
+                .status()
+                .code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(
+      crossSpectrum(four.view(), four.view(), 4.0, policy,
+                    Limits{.elements = 4U, .bytes = 64U, .evaluations = 0U})
+          .status()
+          .code() == ErrorCode::ResourceLimit);
+  VSS_CHECK(crossSpectrum(three.view(), three.view(), 4.0, policy, ample)
+                .status()
+                .code() == ErrorCode::InsufficientSamples);
+  VSS_CHECK(crossSpectrum(invalid.view(), four.view(), 4.0, policy, ample)
+                .status()
+                .code() == ErrorCode::NonFiniteInput);
+  VSS_CHECK(crossSpectrum(four.view(), four.view(), 4.0,
+                          WelchSpec{.window = shortWindow.view(),
+                                    .segment = 4U,
+                                    .overlap = 0U,
+                                    .transform = 4U,
+                                    .side = SpectrumSide::one,
+                                    .detrend = Detrend::none},
+                          ample)
+                .status()
+                .code() == ErrorCode::DimensionMismatch);
+}
+
 void invalidDimensionsDomainsAndBudgetsReturnDiagnostics() {
   const Vector one{std::array<Scalar, 1U>{1.0}};
   const Vector empty;
@@ -264,5 +429,9 @@ int main() { // NOLINT(bugprone-exception-escape): test failures use exit
   periodogramPreservesConstantSignalPower();
   periodogramPreservesTwoSidedBinsAndDetrendingModes();
   welchMatchesOneSegmentAndAveragesOnlyCompleteSegments();
+  crossSpectrumUsesConjugateFirstInputAndWelchNormalization();
+  crossSpectrumAveragesCompleteSegmentsAndConjugatesNegativeBins();
+  coherenceIsBoundedAndRejectsUndefinedOrInconsistentBins();
+  crossSpectrumRejectsMismatchedAndInvalidWelchInputs();
   invalidDimensionsDomainsAndBudgetsReturnDiagnostics();
 }

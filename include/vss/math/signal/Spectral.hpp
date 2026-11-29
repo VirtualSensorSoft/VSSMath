@@ -8,6 +8,7 @@
 #include <vss/math/Result.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/VectorView.hpp>
+#include <vss/math/signal/Fourier.hpp>
 
 namespace vss::math::signal {
 
@@ -73,6 +74,32 @@ struct Spectrum final {
   SpectrumSide side;
 };
 
+/// @brief Owns Welch cross-spectral and matching auto-spectral densities.
+/// @details `frequencies`, `cross`, `xx`, and `yy` have equal extent and share
+///          the same bin order. The complex cross-density follows
+///          Pxy = E[conj(X) Y] / (fs * sum(window^2)); `xx` and `yy` use the
+///          matching power-density normalization. `step`, `gain`, `bandwidth`
+///          and `side` describe the shared Welch frequency grid and window.
+///          All arrays own their storage; no input view is retained.
+struct CrossSpectrum final {
+  /// @brief Frequency of each density bin in hertz.
+  Vector frequencies;
+  /// @brief Complex cross-spectral density with the first input conjugated.
+  ComplexVector cross;
+  /// @brief Power spectral density of the first input under the same policy.
+  Vector xx;
+  /// @brief Power spectral density of the second input under the same policy.
+  Vector yy;
+  /// @brief Positive spacing between adjacent frequency bins.
+  Scalar step;
+  /// @brief Arithmetic mean of the applied window coefficients.
+  Scalar gain;
+  /// @brief Equivalent noise bandwidth, absent for zero coherent gain.
+  std::optional<Scalar> bandwidth;
+  /// @brief Bin convention used for all four arrays.
+  SpectrumSide side;
+};
+
 /// @brief Computes a windowed power spectral density for one complete record.
 /// @details Detrending precedes windowing. The unscaled real DFT is normalized
 ///          by `fs * sum(window[j]^2)`. One-sided output doubles only bins
@@ -111,6 +138,40 @@ struct Spectrum final {
 [[nodiscard]] Result<Spectrum> welchPSD(ConstVectorView samples,
                                         Scalar samplingFrequency,
                                         const WelchSpec& policy, Limits limits);
+
+/// @brief Computes Welch cross-spectral and matching auto-spectral densities.
+/// @details Both records use the same complete segments, detrending, window,
+///          FFT extent, one- or two-sided bin convention and sample rate.
+///          For each segment Pxy uses `conj(X) * Y`; real-input one-sided
+///          interior bins are doubled, while DC and even Nyquist are not.
+///          Segment estimates are averaged in start order. This operation
+///          does not infer clock alignment between records. Work is
+///          O(K L log L) for K segments and transform extent L, with O(L)
+///          scratch plus owned output. The limits cover output, accumulators
+///          and transform scratch.
+/// @param x First finite real record, borrowed only for this call.
+/// @param y Second finite real record of equal extent, borrowed only for this
+///          call.
+/// @param samplingFrequency Positive finite sample rate in hertz.
+/// @param policy Shared Welch window, segment, overlap, transform and output
+///          policies.
+/// @param limits Simultaneous output, accumulator, FFT-workspace and scratch
+///          ceilings.
+/// @return Cross density, both auto densities and frequency metadata, or a
+///         diagnostic failure with no partial result.
+[[nodiscard]] Result<CrossSpectrum>
+crossSpectrum(ConstVectorView x, ConstVectorView y, Scalar samplingFrequency,
+              const WelchSpec& policy, Limits limits);
+
+/// @brief Computes magnitude-squared coherence for every cross-spectrum bin.
+/// @details Uses `abs(Pxy)^2 / (Pxx * Pyy)`. Every bin must have strictly
+///          positive auto-spectral powers. Roundoff within 64 binary64
+///          epsilons above one is clamped to one; a material violation of the
+///          Cauchy-Schwarz bound is rejected as InvalidDomain.
+/// @param xy Cross-spectrum with matching, finite arrays and positive powers.
+/// @param limits Output vector element and byte ceilings.
+/// @return Coherence values in the same bin order, or a diagnostic failure.
+[[nodiscard]] Result<Vector> coherence(const CrossSpectrum& xy, Limits limits);
 
 } // namespace vss::math::signal
 
