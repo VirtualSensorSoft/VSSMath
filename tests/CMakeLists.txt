@@ -69,6 +69,8 @@ vss_math_add_algorithm_test(test_complex_linear_algebra
                              math.complex_linear_algebra)
 vss_math_add_algorithm_test(test_fourier algorithms/test_fourier.cpp
                              math.signal.fourier)
+vss_math_add_algorithm_test(test_spectral algorithms/test_spectral.cpp
+                             math.signal.spectral)
 set_tests_properties(math.sensitivity PROPERTIES
                      LABELS "ci-once-per-full;ci-extended"
                      ENVIRONMENT "VSS_MATH_FULL_SENSITIVITY_ACCEPTANCE=1")

@@ -52,6 +52,7 @@
 #include <vss/math/signal/LaggedMoments.hpp>
 #include <vss/math/signal/Series.hpp>
 #include <vss/math/signal/Smoothing.hpp>
+#include <vss/math/signal/Spectral.hpp>
 #include <vss/math/signal/TemporalUtilities.hpp>
 #include <vss/math/statistics/Circular.hpp>
 #include <vss/math/statistics/Cumulants.hpp>
@@ -2125,6 +2126,17 @@ int main() {
                    std::abs(fourier.value().view()[0U] -
                             signal::Complex{6.0, 0.0}) < 1.0e-12,
                "installed C049 Fourier API failed")) {
+    return 1;
+  }
+
+  const Vector spectralInput{std::array<Scalar, 4U>{1.0, 0.0, -1.0, 0.0}};
+  const Vector spectralWindow(4U, 1.0);
+  const auto spectrum = signal::periodogram(
+      spectralInput.view(), 4.0, spectralWindow.view(),
+      signal::SpectrumSide::one, signal::Detrend::none, Limits{64U, 4096U, 0U});
+  if (!require(spectrum.hasValue() && spectrum.value().power.size() == 3U &&
+                   std::abs(spectrum.value().power.at(1U) - 0.5) < 1.0e-12,
+               "installed C050 periodogram API failed")) {
     return 1;
   }
 
