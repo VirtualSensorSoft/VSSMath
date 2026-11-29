@@ -533,9 +533,10 @@ void windowMetricsMeetTheC086Contract() {
                   SpectrumSide::one, Detrend::none, ample);
   VSS_CHECK(spectralMetadata.hasValue());
   if (spectralMetadata) {
-    VSS_CHECK(spectralMetadata.value().bandwidth.has_value());
-    if (spectralMetadata.value().bandwidth.has_value() && nearCancelledEnbw) {
-      close(*spectralMetadata.value().bandwidth, nearCancelledEnbw.value());
+    const auto measuredBandwidth = spectralMetadata.value().bandwidth;
+    VSS_CHECK(measuredBandwidth.has_value());
+    if (nearCancelledEnbw) {
+      close(measuredBandwidth.value_or(0.0), nearCancelledEnbw.value());
     }
   }
 }
