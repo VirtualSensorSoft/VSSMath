@@ -4,9 +4,14 @@
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <cstdint>
+#include <iostream>
+#include <iterator>
 #include <limits>
+#include <numbers>
 #include <span>
 #include <vector>
+#include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
 #include <vss/math/signal/Fourier.hpp>
@@ -22,11 +27,11 @@ using vss::math::signal::ifft;
 using vss::math::signal::irfft;
 using vss::math::signal::rfft;
 
-constexpr Scalar pi = 3.141592653589793238462643383279502884;
+constexpr Scalar pi = std::numbers::pi_v<Scalar>;
 
 Limits generousLimits() {
   return {.elements = 1'000'000U,
-          .bytes = 64U * 1024U * 1024U,
+          .bytes = std::size_t{64U} * 1024U * 1024U,
           .evaluations = std::numeric_limits<std::uint64_t>::max()};
 }
 
@@ -93,12 +98,13 @@ void realTransformsPreserveOddAndEvenPackedConventions() {
   if (packedOdd) {
     VSS_CHECK(packedOdd.value().view().size() == 2U);
     checkNear(packedOdd.value().view()[0U], {6.0, 0.0});
-    checkNear(packedOdd.value().view()[1U], {-1.5, std::sqrt(3.0) / 2.0});
+    checkNear(packedOdd.value().view()[1U],
+              {-1.5, std::numbers::sqrt3_v<Scalar> / 2.0});
     const auto restored = irfft(packedOdd.value().view(), 3U, generousLimits());
     VSS_CHECK(restored.hasValue());
     if (restored) {
       for (std::size_t i = 0; i < odd.size(); ++i) {
-        VSS_CHECK(std::abs(restored.value().data()[i] - odd[i]) < 1.0e-12);
+        VSS_CHECK(std::abs(restored.value().at(i) - odd.at(i)) < 1.0e-12);
       }
     }
   }
@@ -225,8 +231,12 @@ void bluesteinHandlesLongPrimeLengthAndHonorsPaddedExtentLimit() {
           impulseBound * (std::sqrt(5.0) + std::sqrt(10.0) + std::sqrt(20.0));
       const std::size_t offset = n == 65'536U ? 0U : 5U;
       for (std::size_t i = 0U; i < bins.size(); ++i) {
-        checkNear(mixedTransform.value().view()[bins[i]],
-                  highPrecisionReference[offset + i], envelope);
+        const auto actual = std::next(mixedTransform.value().view().begin(),
+                                      static_cast<std::ptrdiff_t>(bins.at(i)));
+        const auto reference =
+            std::next(highPrecisionReference.begin(),
+                      static_cast<std::ptrdiff_t>(offset + i));
+        checkNear(*actual, *reference, envelope);
       }
     }
 
