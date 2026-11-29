@@ -233,10 +233,8 @@ void bluesteinHandlesLongPrimeLengthAndHonorsPaddedExtentLimit() {
       for (std::size_t i = 0U; i < bins.size(); ++i) {
         const auto actual = std::next(mixedTransform.value().view().begin(),
                                       static_cast<std::ptrdiff_t>(bins.at(i)));
-        const auto reference =
-            std::next(highPrecisionReference.begin(),
-                      static_cast<std::ptrdiff_t>(offset + i));
-        checkNear(*actual, *reference, envelope);
+        const Complex& reference = highPrecisionReference.at(offset + i);
+        checkNear(*actual, reference, envelope);
       }
     }
 
