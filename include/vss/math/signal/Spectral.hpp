@@ -100,6 +100,32 @@ struct CrossSpectrum final {
   SpectrumSide side;
 };
 
+/// @brief Returns the arithmetic mean of finite window coefficients.
+/// @details The input is borrowed for this call. An empty view reports
+///          InsufficientSamples. Signed and all-zero windows are permitted.
+///          The exact dyadic sum is accumulated with fixed-size scratch so
+///          cancellation is not mistaken for a zero sum. Work is O(N),
+///          storage is O(1).
+/// @param window Finite window coefficients.
+/// @return The representable arithmetic mean or a diagnostic failure.
+[[nodiscard]] Result<Scalar> windowGain(ConstVectorView window);
+
+/// @brief Returns the equivalent noise bandwidth of finite window samples.
+/// @details Computes fs * sum(w_i^2) / sum(w_i)^2 without an arbitrary
+///          near-zero-gain cutoff. The exact window sum distinguishes true
+///          zero coherent gain from cancellation; the energy and final ratio
+///          are evaluated with scaling. Positive underflow rounds normally.
+///          Work is O(N), storage is O(1) except for a fixed-size exact
+///          accumulator bounded by the Scalar representation and Index range.
+/// @param window Finite window coefficients, borrowed only for this call.
+/// @param samplingFrequency Positive finite sample rate in hertz.
+/// @return Nonnegative bandwidth in hertz, or InvalidDomain for exact zero
+///         gain and nonpositive rates, NonFiniteInput for non-finite inputs,
+///         InsufficientSamples for an empty window, or NonFiniteResult when
+///         the positive result exceeds Scalar range.
+[[nodiscard]] Result<Scalar> equivalentNoiseBandwidth(ConstVectorView window,
+                                                      Scalar samplingFrequency);
+
 /// @brief Computes a windowed power spectral density for one complete record.
 /// @details Detrending precedes windowing. The unscaled real DFT is normalized
 ///          by `fs * sum(window[j]^2)`. One-sided output doubles only bins
