@@ -2140,6 +2140,30 @@ int main() {
     return 1;
   }
 
+  const signal::WelchSpec installedWelch{.window = spectralWindow.view(),
+                                         .segment = 4U,
+                                         .overlap = 0U,
+                                         .transform = 4U,
+                                         .side = signal::SpectrumSide::one,
+                                         .detrend = signal::Detrend::none};
+  const Vector spectralPulse{std::array<Scalar, 4U>{1.0, 0.0, 0.0, 0.0}};
+  const auto cross = signal::crossSpectrum(
+      spectralPulse.view(), spectralPulse.view(), 4.0, installedWelch,
+      Limits{.elements = 128U, .bytes = 8192U, .evaluations = 0U});
+  if (!require(cross.hasValue(), "installed C051 cross-spectrum API failed")) {
+    return 1;
+  }
+  const auto spectralCoherence = signal::coherence(
+      cross.value(),
+      Limits{.elements = 64U, .bytes = 4096U, .evaluations = 0U});
+  if (!require(spectralCoherence.hasValue() &&
+                   std::abs(cross.value().cross.view()[1U].real() - 0.125) <
+                       1.0e-12 &&
+                   std::abs(spectralCoherence.value().at(1U) - 1.0) < 1.0e-12,
+               "installed C051 coherence API failed")) {
+    return 1;
+  }
+
   std::cout << "VirtualSensorMath " << version::string << " consumer passed\n";
   return 0;
 }
