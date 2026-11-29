@@ -1,6 +1,10 @@
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 #include <complex>
+#include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <new>
 #include <optional>
@@ -97,18 +101,150 @@ bool representable(Wide mantissa, int exponent, Scalar& result) {
   return std::isfinite(result);
 }
 
-bool productToScalar(Wide left, Wide right, Scalar& result) {
-  if (left == 0.0L || right == 0.0L) {
-    result = std::copysign(0.0, static_cast<Scalar>(left * right));
+// Every finite binary64 value is an integer multiple of 2^-1074. The largest
+// finite value occupies bits through index 2097 in those units. The extra
+// size_t digits cover carry growth when summing the largest possible view.
+constexpr std::size_t kExactSumLimbs =
+    (2098U + std::numeric_limits<Index>::digits + 63U) / 64U;
+constexpr int kMinimumDyadicExponent = -1074;
+
+struct ExactWindowSum final {
+  std::array<std::uint64_t, kExactSumLimbs> positive{};
+  std::array<std::uint64_t, kExactSumLimbs> negative{};
+};
+
+bool addLimb(std::array<std::uint64_t, kExactSumLimbs>& limbs,
+             std::size_t index, std::uint64_t value) {
+  while (value != 0U && index < limbs.size()) {
+    const std::uint64_t previous = limbs.at(index);
+    limbs.at(index) += value;
+    value = limbs.at(index) < previous ? 1U : 0U;
+    ++index;
+  }
+  return value == 0U;
+}
+
+bool addExact(ExactWindowSum& sum, Scalar value) {
+  const auto bits = std::bit_cast<std::uint64_t>(value);
+  const bool isNegative = (bits >> 63U) != 0U;
+  const std::uint64_t exponent = (bits >> 52U) & 0x7ffU;
+  const std::uint64_t fraction = bits & ((std::uint64_t{1U} << 52U) - 1U);
+  const std::uint64_t significand =
+      exponent == 0U ? fraction : fraction | (std::uint64_t{1U} << 52U);
+  if (significand == 0U) {
     return true;
   }
-  int leftExponent = 0;
-  int rightExponent = 0;
-  const Wide leftMantissa = std::frexp(left, &leftExponent);
-  const Wide rightMantissa = std::frexp(right, &rightExponent);
-  return representable(leftMantissa * rightMantissa,
-                       leftExponent + rightExponent, result);
+
+  const std::size_t shift =
+      exponent == 0U ? 0U : static_cast<std::size_t>(exponent - 1U);
+  const std::size_t limb = shift / 64U;
+  const auto offset = static_cast<unsigned>(shift % 64U);
+  const std::uint64_t low = significand << offset;
+  const std::uint64_t high = offset == 0U ? 0U : significand >> (64U - offset);
+  auto& destination = isNegative ? sum.negative : sum.positive;
+  return addLimb(destination, limb, low) &&
+         (high == 0U || addLimb(destination, limb + 1U, high));
 }
+
+int compareLimbs(const std::array<std::uint64_t, kExactSumLimbs>& left,
+                 const std::array<std::uint64_t, kExactSumLimbs>& right) {
+  for (std::size_t i = left.size(); i > 0U; --i) {
+    if (left.at(i - 1U) != right.at(i - 1U)) {
+      return left.at(i - 1U) < right.at(i - 1U) ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
+std::array<std::uint64_t, kExactSumLimbs>
+subtractLimbs(const std::array<std::uint64_t, kExactSumLimbs>& larger,
+              const std::array<std::uint64_t, kExactSumLimbs>& smaller) {
+  std::array<std::uint64_t, kExactSumLimbs> result{};
+  std::uint64_t borrow = 0U;
+  for (std::size_t i = 0U; i < result.size(); ++i) {
+    const std::uint64_t first = larger.at(i) - smaller.at(i);
+    const std::uint64_t firstBorrow = larger.at(i) < smaller.at(i) ? 1U : 0U;
+    result.at(i) = first - borrow;
+    const std::uint64_t secondBorrow = first < borrow ? 1U : 0U;
+    borrow = firstBorrow | secondBorrow;
+  }
+  return result;
+}
+
+struct ScaledExactSum final {
+  Wide mantissa{};
+  int exponent{};
+  bool negative{};
+};
+
+ScaledExactSum exactSumAsScaled(const ExactWindowSum& sum) {
+  const int comparison = compareLimbs(sum.positive, sum.negative);
+  if (comparison == 0) {
+    return {};
+  }
+  const bool negative = comparison < 0;
+  const auto magnitude = negative ? subtractLimbs(sum.negative, sum.positive)
+                                  : subtractLimbs(sum.positive, sum.negative);
+
+  std::size_t highestLimb = magnitude.size();
+  while (highestLimb > 0U && magnitude.at(highestLimb - 1U) == 0U) {
+    --highestLimb;
+  }
+  const std::uint64_t highestWord = magnitude.at(highestLimb - 1U);
+  const auto leadingZeros =
+      static_cast<unsigned>(std::countl_zero(highestWord));
+  const auto highestBit =
+      static_cast<int>(((highestLimb - 1U) * 64U) + (63U - leadingZeros));
+  const int retained =
+      std::min(highestBit + 1, std::numeric_limits<Wide>::digits);
+  Wide leading = 0.0L;
+  for (int offset = 0; offset < retained; ++offset) {
+    const int bit = highestBit - offset;
+    const std::size_t limb = static_cast<std::size_t>(bit) / 64U;
+    const auto position = static_cast<unsigned>(bit % 64);
+    leading = (leading * 2.0L) +
+              static_cast<Wide>((magnitude.at(limb) >> position) & 1U);
+  }
+  return {.mantissa = std::scalbn(leading, -retained),
+          .exponent = highestBit + 1 + kMinimumDyadicExponent,
+          .negative = negative};
+}
+
+Result<ScaledExactSum> exactWindowSum(ConstVectorView window) {
+  if (window.empty()) {
+    return failure<ScaledExactSum>(ErrorCode::InsufficientSamples,
+                                   "window must contain at least one sample");
+  }
+  ExactWindowSum sum;
+  for (Index i = 0U; i < window.size(); ++i) {
+    const Scalar value = window.at(i);
+    if (!std::isfinite(value)) {
+      return failure<ScaledExactSum>(ErrorCode::NonFiniteInput,
+                                     "window contains a non-finite value");
+    }
+    if (!addExact(sum, value)) {
+      return failure<ScaledExactSum>(
+          ErrorCode::ResourceLimit,
+          "exact window sum exceeded its fixed range");
+    }
+  }
+  return Result<ScaledExactSum>::success(exactSumAsScaled(sum));
+}
+
+Result<Scalar> scalarFromScaled(ScaledExactSum value, int exponentAdjustment) {
+  Scalar result = 0.0;
+  if (!representable(value.mantissa, value.exponent + exponentAdjustment,
+                     result)) {
+    return failure<Scalar>(ErrorCode::NonFiniteResult,
+                           "window metric is not representable");
+  }
+  return Result<Scalar>::success(value.negative ? -result : result);
+}
+
+Result<Scalar> summarizeGain(ConstVectorView window,
+                             const ScaledExactSum& exactSum);
+Result<Scalar> enbwFromExactSum(ConstVectorView window, Scalar samplingRate,
+                                const ScaledExactSum& exactSum);
 
 Result<WindowSummary> summarizeWindow(WindowView window, Scalar samplingRate) {
   Scalar scale = 0.0;
@@ -125,49 +261,111 @@ Result<WindowSummary> summarizeWindow(WindowView window, Scalar samplingRate) {
                                   "window energy must be positive");
   }
 
+  const auto exactSum = exactWindowSum(window);
+  if (!exactSum) {
+    return failure<WindowSummary>(exactSum.status().code(),
+                                  std::string(exactSum.status().message()));
+  }
+
   Wide energy = 0.0L;
-  Wide sum = 0.0L;
-  const Wide wideScale = static_cast<Wide>(scale);
+  const auto wideScale = static_cast<Wide>(scale);
   for (Index i = 0U; i < window.size(); ++i) {
     const Wide normalized = static_cast<Wide>(window.at(i)) / wideScale;
     energy += normalized * normalized;
-    sum += normalized;
   }
   if (!(energy > 0.0L) || !std::isfinite(energy)) {
     return failure<WindowSummary>(ErrorCode::NonFiniteResult,
                                   "window energy is not representable");
   }
 
-  Scalar gain = 0.0;
-  if (!productToScalar(wideScale, sum / static_cast<Wide>(window.size()),
-                       gain)) {
+  const auto gain = summarizeGain(window, exactSum.value());
+  if (!gain) {
     return failure<WindowSummary>(ErrorCode::NonFiniteResult,
                                   "window gain is not representable");
   }
 
   std::optional<Scalar> bandwidth;
-  if (sum != 0.0L) {
-    int rateExponent = 0;
-    int energyExponent = 0;
-    int sumExponent = 0;
-    const Wide rateMantissa =
-        std::frexp(static_cast<Wide>(samplingRate), &rateExponent);
-    const Wide energyMantissa = std::frexp(energy, &energyExponent);
-    const Wide sumMantissa = std::frexp(sum, &sumExponent);
-    Scalar value = 0.0;
-    if (!representable(
-            rateMantissa * energyMantissa / (sumMantissa * sumMantissa),
-            rateExponent + energyExponent - (2 * sumExponent), value)) {
-      return failure<WindowSummary>(ErrorCode::NonFiniteResult,
-                                    "equivalent noise bandwidth is not finite");
+  if (exactSum.value().mantissa != 0.0L) {
+    const auto enbw = enbwFromExactSum(window, samplingRate, exactSum.value());
+    if (!enbw) {
+      return failure<WindowSummary>(enbw.status().code(),
+                                    std::string(enbw.status().message()));
     }
-    bandwidth = value;
+    bandwidth = enbw.value();
   }
   return Result<WindowSummary>::success(
-      WindowSummary{.gain = gain,
+      WindowSummary{.gain = gain.value(),
                     .normalizedEnergy = energy,
                     .windowScale = scale,
                     .bandwidth = bandwidth});
+}
+
+Result<Scalar> summarizeGain(ConstVectorView window,
+                             const ScaledExactSum& exactSum) {
+  if (exactSum.mantissa == 0.0L) {
+    return Result<Scalar>::success(0.0);
+  }
+  int countExponent = 0;
+  const Wide countMantissa =
+      std::frexp(static_cast<Wide>(window.size()), &countExponent);
+  return scalarFromScaled({.mantissa = exactSum.mantissa / countMantissa,
+                           .exponent = exactSum.exponent - countExponent,
+                           .negative = exactSum.negative},
+                          0);
+}
+
+Result<Scalar> enbwFromExactSum(ConstVectorView window, Scalar samplingRate,
+                                const ScaledExactSum& exactSum) {
+  if (exactSum.mantissa == 0.0L) {
+    return failure<Scalar>(ErrorCode::InvalidDomain,
+                           "equivalent noise bandwidth requires nonzero gain");
+  }
+
+  Scalar scale = 0.0;
+  for (Index i = 0U; i < window.size(); ++i) {
+    scale = std::max(scale, std::abs(window.at(i)));
+  }
+  if (scale == 0.0) {
+    return failure<Scalar>(
+        ErrorCode::InvalidDomain,
+        "equivalent noise bandwidth requires nonzero energy");
+  }
+
+  int scaleExponent = 0;
+  const Wide scaleMantissa =
+      std::frexp(static_cast<Wide>(scale), &scaleExponent);
+  Wide energy = 0.0L;
+  Wide correction = 0.0L;
+  for (Index i = 0U; i < window.size(); ++i) {
+    const Wide normalized = std::scalbn(
+        static_cast<Wide>(window.at(i)) / scaleMantissa, -scaleExponent);
+    const Wide term = normalized * normalized;
+    const Wide adjusted = term - correction;
+    const Wide next = energy + adjusted;
+    correction = (next - energy) - adjusted;
+    energy = next;
+  }
+  if (!(energy > 0.0L) || !std::isfinite(energy)) {
+    return failure<Scalar>(ErrorCode::NonFiniteResult,
+                           "scaled window energy is not finite");
+  }
+
+  int rateExponent = 0;
+  int energyExponent = 0;
+  const Wide rateMantissa =
+      std::frexp(static_cast<Wide>(samplingRate), &rateExponent);
+  const Wide energyMantissa = std::frexp(energy, &energyExponent);
+  const Wide ratioMantissa =
+      (rateMantissa * energyMantissa * scaleMantissa * scaleMantissa) /
+      (exactSum.mantissa * exactSum.mantissa);
+  const int ratioExponent = rateExponent + energyExponent +
+                            (2 * scaleExponent) - (2 * exactSum.exponent);
+  Scalar result = 0.0;
+  if (!representable(ratioMantissa, ratioExponent, result)) {
+    return failure<Scalar>(ErrorCode::NonFiniteResult,
+                           "equivalent noise bandwidth is not representable");
+  }
+  return Result<Scalar>::success(result);
 }
 
 Extent binCount(Extent transformLength, SpectrumSide side) {
@@ -582,7 +780,7 @@ Result<Vector> makeFrequencyGrid(Extent transformLength, Scalar samplingRate,
                            "frequency-bin spacing is not representable");
   }
   for (Index k = 0U; k < bins; ++k) {
-    Wide signedBin = static_cast<Wide>(k);
+    auto signedBin = static_cast<Wide>(k);
     if (side == SpectrumSide::two && k > (transformLength - 1U) / 2U) {
       signedBin -= static_cast<Wide>(transformLength);
     }
@@ -626,6 +824,33 @@ Status validateSamples(ConstVectorView samples) {
 }
 
 } // namespace
+
+Result<Scalar> windowGain(ConstVectorView window) {
+  const auto exactSum = exactWindowSum(window);
+  if (!exactSum) {
+    return failure<Scalar>(exactSum.status().code(),
+                           std::string(exactSum.status().message()));
+  }
+  return summarizeGain(window, exactSum.value());
+}
+
+Result<Scalar> equivalentNoiseBandwidth(ConstVectorView window,
+                                        Scalar samplingFrequency) {
+  const auto exactSum = exactWindowSum(window);
+  if (!exactSum) {
+    return failure<Scalar>(exactSum.status().code(),
+                           std::string(exactSum.status().message()));
+  }
+  if (!std::isfinite(samplingFrequency)) {
+    return failure<Scalar>(ErrorCode::NonFiniteInput,
+                           "sampling frequency must be finite");
+  }
+  if (!(samplingFrequency > 0.0)) {
+    return failure<Scalar>(ErrorCode::InvalidDomain,
+                           "sampling frequency must be positive");
+  }
+  return enbwFromExactSum(window, samplingFrequency, exactSum.value());
+}
 
 Result<Spectrum> periodogram(ConstVectorView samples, Scalar samplingFrequency,
                              ConstVectorView window, SpectrumSide side,
@@ -984,7 +1209,7 @@ Result<Vector> coherence(const CrossSpectrum& xy, Limits limits) {
         return failure<Vector>(ErrorCode::NonFiniteInput,
                                "cross-spectrum contains a non-finite value");
       }
-      Wide signedBin = static_cast<Wide>(bin);
+      auto signedBin = static_cast<Wide>(bin);
       if (xy.side == SpectrumSide::two && bin > (bins - 1U) / 2U) {
         signedBin -= static_cast<Wide>(bins);
       }

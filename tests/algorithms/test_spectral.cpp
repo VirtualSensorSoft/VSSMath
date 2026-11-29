@@ -21,10 +21,12 @@ using vss::math::Vector;
 using vss::math::signal::coherence;
 using vss::math::signal::crossSpectrum;
 using vss::math::signal::Detrend;
+using vss::math::signal::equivalentNoiseBandwidth;
 using vss::math::signal::periodogram;
 using vss::math::signal::SpectrumSide;
 using vss::math::signal::welchPSD;
 using vss::math::signal::WelchSpec;
+using vss::math::signal::windowGain;
 
 constexpr Limits ample{.elements = 1'000'000U,
                        .bytes = static_cast<std::size_t>(64U) * 1024U * 1024U,
@@ -422,6 +424,123 @@ void invalidDimensionsDomainsAndBudgetsReturnDiagnostics() {
           .code() == ErrorCode::ResourceLimit);
 }
 
+void windowMetricsMeetTheC086Contract() {
+  const Vector rectangular(4U, 1.0);
+  const Vector empty;
+  const Vector signedZeroSum{std::array<Scalar, 2U>{1.0, -1.0}};
+  const Vector nearCancellation{
+      std::array<Scalar, 3U>{1.0, -1.0, std::ldexp(1.0, -52)}};
+  const Vector large{std::array<Scalar, 2U>{
+      std::numeric_limits<Scalar>::max(), std::numeric_limits<Scalar>::max()}};
+  const Vector unitPair(2U, 1.0);
+  const Vector negativeGain{std::array<Scalar, 2U>{-2.0, -4.0}};
+  const Vector nonfinite{
+      std::array<Scalar, 2U>{1.0, std::numeric_limits<Scalar>::infinity()}};
+
+  VSS_CHECK(windowGain(empty.view()).status().code() ==
+            ErrorCode::InsufficientSamples);
+  VSS_CHECK(equivalentNoiseBandwidth(empty.view(), 8.0).status().code() ==
+            ErrorCode::InsufficientSamples);
+  VSS_CHECK(windowGain(nonfinite.view()).status().code() ==
+            ErrorCode::NonFiniteInput);
+  VSS_CHECK(equivalentNoiseBandwidth(nonfinite.view(), 8.0).status().code() ==
+            ErrorCode::NonFiniteInput);
+  VSS_CHECK(equivalentNoiseBandwidth(rectangular.view(), 0.0).status().code() ==
+            ErrorCode::InvalidDomain);
+  VSS_CHECK(equivalentNoiseBandwidth(rectangular.view(),
+                                     std::numeric_limits<Scalar>::infinity())
+                .status()
+                .code() == ErrorCode::NonFiniteInput);
+
+  const auto gain = windowGain(rectangular.view());
+  const auto rectangularEnbw =
+      equivalentNoiseBandwidth(rectangular.view(), 8.0);
+  VSS_CHECK(gain.hasValue());
+  VSS_CHECK(rectangularEnbw.hasValue());
+  if (gain && rectangularEnbw) {
+    close(gain.value(), 1.0);
+    close(rectangularEnbw.value(), 2.0);
+  }
+
+  const auto zeroGain = windowGain(signedZeroSum.view());
+  VSS_CHECK(zeroGain.hasValue());
+  if (zeroGain) {
+    close(zeroGain.value(), 0.0);
+  }
+  const auto negativeWindowGain = windowGain(negativeGain.view());
+  VSS_CHECK(negativeWindowGain.hasValue());
+  if (negativeWindowGain) {
+    close(negativeWindowGain.value(), -3.0);
+  }
+  VSS_CHECK(
+      equivalentNoiseBandwidth(signedZeroSum.view(), 8.0).status().code() ==
+      ErrorCode::InvalidDomain);
+
+  const auto nearCancelledEnbw =
+      equivalentNoiseBandwidth(nearCancellation.view(), 1.0);
+  VSS_CHECK(nearCancelledEnbw.hasValue());
+  if (nearCancelledEnbw) {
+    const Scalar expected = std::ldexp(1.0, 105);
+    VSS_CHECK(std::abs(nearCancelledEnbw.value() - expected) <=
+              expected * 1.0e-12);
+  }
+
+  const Vector scaled{std::array<Scalar, 3U>{
+      std::ldexp(1.0, 500), std::ldexp(2.0, 500), std::ldexp(3.0, 500)}};
+  const Vector unscaled{std::array<Scalar, 3U>{1.0, 2.0, 3.0}};
+  const auto baseEnbw = equivalentNoiseBandwidth(unscaled.view(), 12.0);
+  const auto scaledEnbw = equivalentNoiseBandwidth(scaled.view(), 12.0);
+  VSS_CHECK(baseEnbw.hasValue());
+  VSS_CHECK(scaledEnbw.hasValue());
+  if (baseEnbw && scaledEnbw) {
+    close(scaledEnbw.value(), baseEnbw.value());
+  }
+
+  const auto largeGain = windowGain(large.view());
+  const auto largeEnbw = equivalentNoiseBandwidth(large.view(), 2.0);
+  VSS_CHECK(largeGain.hasValue());
+  VSS_CHECK(largeEnbw.hasValue());
+  if (largeGain && largeEnbw) {
+    VSS_CHECK(largeGain.value() == std::numeric_limits<Scalar>::max());
+    close(largeEnbw.value(), 1.0);
+  }
+  const auto underflow = equivalentNoiseBandwidth(
+      unitPair.view(), std::numeric_limits<Scalar>::denorm_min());
+  VSS_CHECK(underflow.hasValue());
+  if (underflow) {
+    VSS_CHECK(underflow.value() == 0.0);
+    VSS_CHECK(!std::signbit(underflow.value()));
+  }
+  VSS_CHECK(equivalentNoiseBandwidth(signedZeroSum.view(),
+                                     std::numeric_limits<Scalar>::max())
+                .status()
+                .code() == ErrorCode::InvalidDomain);
+  const Vector overflowingRatio{
+      std::array<Scalar, 2U>{1.0, -std::nextafter(1.0, 0.0)}};
+  VSS_CHECK(equivalentNoiseBandwidth(overflowingRatio.view(),
+                                     std::numeric_limits<Scalar>::max())
+                .status()
+                .code() == ErrorCode::NonFiniteResult);
+  const Vector exactSubnormalResidual{std::array<Scalar, 3U>{
+      1.0, -1.0, std::numeric_limits<Scalar>::denorm_min()}};
+  VSS_CHECK(equivalentNoiseBandwidth(exactSubnormalResidual.view(), 1.0)
+                .status()
+                .code() == ErrorCode::NonFiniteResult);
+
+  const Vector impulse{std::array<Scalar, 3U>{1.0, 0.0, 0.0}};
+  const auto spectralMetadata =
+      periodogram(impulse.view(), 1.0, nearCancellation.view(),
+                  SpectrumSide::one, Detrend::none, ample);
+  VSS_CHECK(spectralMetadata.hasValue());
+  if (spectralMetadata) {
+    const auto measuredBandwidth = spectralMetadata.value().bandwidth;
+    VSS_CHECK(measuredBandwidth.has_value());
+    if (nearCancelledEnbw) {
+      close(measuredBandwidth.value_or(0.0), nearCancelledEnbw.value());
+    }
+  }
+}
+
 } // namespace
 
 int main() { // NOLINT(bugprone-exception-escape): test failures use exit
@@ -434,4 +553,5 @@ int main() { // NOLINT(bugprone-exception-escape): test failures use exit
   coherenceIsBoundedAndRejectsUndefinedOrInconsistentBins();
   crossSpectrumRejectsMismatchedAndInvalidWelchInputs();
   invalidDimensionsDomainsAndBudgetsReturnDiagnostics();
+  windowMetricsMeetTheC086Contract();
 }
