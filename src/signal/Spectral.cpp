@@ -911,7 +911,7 @@ Result<CrossSpectrum> crossSpectrum(ConstVectorView x, ConstVectorView y,
         }
       }
     }
-    const auto frequencies =
+    auto frequencies =
         makeFrequencyGrid(policy.transform, samplingFrequency, policy.side);
     if (!frequencies) {
       return failure<CrossSpectrum>(
