@@ -54,6 +54,7 @@
 #include <vss/math/signal/Smoothing.hpp>
 #include <vss/math/signal/Spectral.hpp>
 #include <vss/math/signal/TemporalUtilities.hpp>
+#include <vss/math/signal/TimeFrequency.hpp>
 #include <vss/math/statistics/Circular.hpp>
 #include <vss/math/statistics/Cumulants.hpp>
 #include <vss/math/statistics/Dependence.hpp>
@@ -2161,6 +2162,29 @@ int main() {
                        1.0e-12 &&
                    std::abs(spectralCoherence.value().at(1U) - 1.0) < 1.0e-12,
                "installed C051 coherence API failed")) {
+    return 1;
+  }
+
+  const Vector frameSamples{std::array<Scalar, 5U>{1.0, 2.0, 3.0, 4.0, 5.0}};
+  const Vector frameWindow{std::array<Scalar, 3U>{1.0, 2.0, 1.0}};
+  const auto frames = signal::stft(
+      frameSamples.view(),
+      signal::FrameSpec{frameWindow.view(), 2U, 4U, signal::Extension::zero},
+      Limits{.elements = 128U, .bytes = 8192U, .evaluations = 0U});
+  if (!require(frames.hasValue() && frames.value().frames.rows == 3U &&
+                   frames.value().frames.columns == 4U &&
+                   std::abs(frames.value().frames.values.view()[0U].real() -
+                            8.0) < 1.0e-12,
+               "installed C083 STFT API failed")) {
+    return 1;
+  }
+  const auto frameReconstruction = signal::istft(
+      frames.value(),
+      Limits{.elements = 128U, .bytes = 8192U, .evaluations = 0U});
+  if (!require(frameReconstruction.hasValue() &&
+                   frameReconstruction.value().size() == frameSamples.size() &&
+                   std::abs(frameReconstruction.value().at(4U) - 5.0) < 1.0e-12,
+               "installed C083 inverse STFT API failed")) {
     return 1;
   }
 
