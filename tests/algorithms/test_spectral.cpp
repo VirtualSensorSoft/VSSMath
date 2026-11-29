@@ -1,0 +1,268 @@
+#include "Test.hpp"
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <iostream>
+#include <limits>
+#include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
+#include <vss/math/Vector.hpp>
+#include <vss/math/signal/Spectral.hpp>
+
+namespace {
+
+using vss::math::ErrorCode;
+using vss::math::Limits;
+using vss::math::Scalar;
+using vss::math::Vector;
+using vss::math::signal::Detrend;
+using vss::math::signal::periodogram;
+using vss::math::signal::SpectrumSide;
+using vss::math::signal::welchPSD;
+using vss::math::signal::WelchSpec;
+
+constexpr Limits ample{.elements = 1'000'000U,
+                       .bytes = static_cast<std::size_t>(64U) * 1024U * 1024U,
+                       .evaluations =
+                           std::numeric_limits<std::uint64_t>::max()};
+
+template <class Enum> Enum invalidEnumValue() {
+  volatile const std::uint8_t rawValue = 255U;
+  // Deliberately construct an out-of-range value for invalid-enumerator tests.
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+  return static_cast<Enum>(rawValue);
+}
+
+void close(Scalar actual, Scalar expected, Scalar tolerance = 1.0e-12) {
+  if (std::abs(actual - expected) > tolerance) {
+    std::cerr << "expected " << expected << ", got " << actual << '\n';
+    VSS_CHECK(false);
+  }
+}
+
+void periodogramReturnsOneSidedDensityAndFrequencyMetadata() {
+  const Vector wave{std::array<Scalar, 4U>{1.0, 0.0, -1.0, 0.0}};
+  const Vector rectangular(4U, 1.0);
+  const auto result = periodogram(wave.view(), 4.0, rectangular.view(),
+                                  SpectrumSide::one, Detrend::none, ample);
+  VSS_CHECK(result.hasValue());
+  if (!result) {
+    return;
+  }
+  const auto& spectrum = result.value();
+  VSS_CHECK(spectrum.frequencies.size() == 3U);
+  VSS_CHECK(spectrum.power.size() == 3U);
+  VSS_CHECK(spectrum.side == SpectrumSide::one);
+  close(spectrum.step, 1.0);
+  close(spectrum.gain, 1.0);
+  VSS_CHECK(spectrum.bandwidth.has_value());
+  if (spectrum.bandwidth.has_value()) {
+    close(*spectrum.bandwidth, 1.0);
+  }
+  close(spectrum.frequencies.at(0U), 0.0);
+  close(spectrum.frequencies.at(1U), 1.0);
+  close(spectrum.frequencies.at(2U), 2.0);
+  close(spectrum.power.at(0U), 0.0);
+  close(spectrum.power.at(1U), 0.5);
+  close(spectrum.power.at(2U), 0.0);
+  close((spectrum.power.at(0U) * spectrum.step) +
+            (spectrum.power.at(1U) * spectrum.step) +
+            (spectrum.power.at(2U) * spectrum.step),
+        0.5);
+}
+
+void periodogramPreservesConstantSignalPower() {
+  const Vector constant(4U, 1.0);
+  const Vector rectangular(4U, 1.0);
+  const auto result = periodogram(constant.view(), 4.0, rectangular.view(),
+                                  SpectrumSide::one, Detrend::none, ample);
+  VSS_CHECK(result.hasValue());
+  if (!result) {
+    return;
+  }
+  close(result.value().power.at(0U), 1.0);
+  close(result.value().power.at(1U), 0.0);
+  close(result.value().power.at(2U), 0.0);
+  close((result.value().power.at(0U) * result.value().step) +
+            (result.value().power.at(1U) * result.value().step) +
+            (result.value().power.at(2U) * result.value().step),
+        1.0);
+}
+
+void periodogramPreservesTwoSidedBinsAndDetrendingModes() {
+  const Vector wave{std::array<Scalar, 4U>{1.0, 0.0, -1.0, 0.0}};
+  const Vector rectangular(4U, 1.0);
+  const auto twoSided = periodogram(wave.view(), 4.0, rectangular.view(),
+                                    SpectrumSide::two, Detrend::none, ample);
+  VSS_CHECK(twoSided.hasValue());
+  if (twoSided) {
+    VSS_CHECK(twoSided.value().frequencies.size() == 4U);
+    close(twoSided.value().frequencies.at(2U), -2.0);
+    close(twoSided.value().frequencies.at(3U), -1.0);
+    close(twoSided.value().power.at(1U), 0.25);
+    close(twoSided.value().power.at(3U), 0.25);
+  }
+
+  const Vector constant{std::array<Scalar, 4U>{2.0, 2.0, 2.0, 2.0}};
+  const auto demeaned =
+      periodogram(constant.view(), 4.0, rectangular.view(), SpectrumSide::one,
+                  Detrend::constant, ample);
+  VSS_CHECK(demeaned.hasValue());
+  if (demeaned) {
+    for (std::size_t i = 0U; i < demeaned.value().power.size(); ++i) {
+      close(demeaned.value().power.at(i), 0.0);
+    }
+  }
+
+  const Vector ramp{std::array<Scalar, 4U>{1.0, 2.0, 3.0, 4.0}};
+  const auto detrended = periodogram(ramp.view(), 4.0, rectangular.view(),
+                                     SpectrumSide::one, Detrend::linear, ample);
+  VSS_CHECK(detrended.hasValue());
+  if (detrended) {
+    for (std::size_t i = 0U; i < detrended.value().power.size(); ++i) {
+      close(detrended.value().power.at(i), 0.0);
+    }
+  }
+
+  const Vector oddImpulse{std::array<Scalar, 5U>{1.0, 0.0, 0.0, 0.0, 0.0}};
+  const Vector oddWindow(5U, 1.0);
+  const auto odd = periodogram(oddImpulse.view(), 5.0, oddWindow.view(),
+                               SpectrumSide::one, Detrend::none, ample);
+  VSS_CHECK(odd.hasValue());
+  if (odd) {
+    VSS_CHECK(odd.value().power.size() == 3U);
+    for (std::size_t i = 0U; i < odd.value().power.size(); ++i) {
+      close(odd.value().power.at(i), i == 0U ? 0.04 : 0.08);
+    }
+    close(odd.value().frequencies.at(2U), 2.0);
+  }
+}
+
+void welchMatchesOneSegmentAndAveragesOnlyCompleteSegments() {
+  const Vector rectangular(4U, 1.0);
+  const Vector wave{std::array<Scalar, 4U>{1.0, 0.0, -1.0, 0.0}};
+  const WelchSpec oneSegment{.window = rectangular.view(),
+                             .segment = 4U,
+                             .overlap = 0U,
+                             .transform = 4U,
+                             .side = SpectrumSide::one,
+                             .detrend = Detrend::none};
+  const auto direct = periodogram(wave.view(), 4.0, rectangular.view(),
+                                  SpectrumSide::one, Detrend::none, ample);
+  const auto welch = welchPSD(wave.view(), 4.0, oneSegment, ample);
+  VSS_CHECK(direct.hasValue());
+  VSS_CHECK(welch.hasValue());
+  if (direct && welch) {
+    for (std::size_t i = 0U; i < direct.value().power.size(); ++i) {
+      close(welch.value().power.at(i), direct.value().power.at(i));
+    }
+  }
+
+  const Vector twoAmplitudes{
+      std::array<Scalar, 9U>{1.0, 0.0, -1.0, 0.0, 2.0, 0.0, -2.0, 0.0, 99.0}};
+  const WelchSpec twoSegments{.window = rectangular.view(),
+                              .segment = 4U,
+                              .overlap = 0U,
+                              .transform = 4U,
+                              .side = SpectrumSide::one,
+                              .detrend = Detrend::none};
+  const auto average = welchPSD(twoAmplitudes.view(), 4.0, twoSegments, ample);
+  VSS_CHECK(average.hasValue());
+  if (average) {
+    close(average.value().power.at(1U), 1.25);
+  }
+
+  const WelchSpec padded{.window = rectangular.view(),
+                         .segment = 4U,
+                         .overlap = 0U,
+                         .transform = 8U,
+                         .side = SpectrumSide::one,
+                         .detrend = Detrend::none};
+  const auto zeroPadded = welchPSD(wave.view(), 4.0, padded, ample);
+  VSS_CHECK(zeroPadded.hasValue());
+  if (zeroPadded) {
+    VSS_CHECK(zeroPadded.value().power.size() == 5U);
+    close(zeroPadded.value().step, 0.5);
+    close(zeroPadded.value().power.at(1U), 0.25);
+    close(zeroPadded.value().power.at(2U), 0.5);
+    close(zeroPadded.value().power.at(3U), 0.25);
+  }
+}
+
+void invalidDimensionsDomainsAndBudgetsReturnDiagnostics() {
+  const Vector one{std::array<Scalar, 1U>{1.0}};
+  const Vector empty;
+  const Vector rectangular(4U, 1.0);
+  const Vector zeroWindow(4U, 0.0);
+  VSS_CHECK(periodogram(empty.view(), 1.0, empty.view(), SpectrumSide::one,
+                        Detrend::none, ample)
+                .status()
+                .code() == ErrorCode::InsufficientSamples);
+  VSS_CHECK(periodogram(one.view(), 1.0, rectangular.view(), SpectrumSide::one,
+                        Detrend::none, ample)
+                .status()
+                .code() == ErrorCode::DimensionMismatch);
+  VSS_CHECK(periodogram(rectangular.view(), 0.0, rectangular.view(),
+                        SpectrumSide::one, Detrend::none, ample)
+                .status()
+                .code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(periodogram(rectangular.view(), 4.0, zeroWindow.view(),
+                        SpectrumSide::one, Detrend::none, ample)
+                .status()
+                .code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(periodogram(rectangular.view(), 4.0, rectangular.view(),
+                        invalidEnumValue<SpectrumSide>(), Detrend::none, ample)
+                .status()
+                .code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(periodogram(rectangular.view(), 4.0, rectangular.view(),
+                        SpectrumSide::one, invalidEnumValue<Detrend>(), ample)
+                .status()
+                .code() == ErrorCode::InvalidDomain);
+  const WelchSpec badOverlap{.window = rectangular.view(),
+                             .segment = 4U,
+                             .overlap = 4U,
+                             .transform = 4U,
+                             .side = SpectrumSide::one,
+                             .detrend = Detrend::none};
+  VSS_CHECK(
+      welchPSD(rectangular.view(), 4.0, badOverlap, ample).status().code() ==
+      ErrorCode::InvalidDomain);
+  const WelchSpec shortTransform{.window = rectangular.view(),
+                                 .segment = 4U,
+                                 .overlap = 0U,
+                                 .transform = 3U,
+                                 .side = SpectrumSide::one,
+                                 .detrend = Detrend::none};
+  VSS_CHECK(welchPSD(rectangular.view(), 4.0, shortTransform, ample)
+                .status()
+                .code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(welchPSD(one.view(), 4.0,
+                     WelchSpec{.window = rectangular.view(),
+                               .segment = 4U,
+                               .overlap = 0U,
+                               .transform = 4U,
+                               .side = SpectrumSide::one,
+                               .detrend = Detrend::none},
+                     ample)
+                .status()
+                .code() == ErrorCode::InsufficientSamples);
+  VSS_CHECK(
+      periodogram(rectangular.view(), 4.0, rectangular.view(),
+                  SpectrumSide::one, Detrend::none,
+                  Limits{.elements = 2U, .bytes = 1024U, .evaluations = 0U})
+          .status()
+          .code() == ErrorCode::ResourceLimit);
+}
+
+} // namespace
+
+int main() { // NOLINT(bugprone-exception-escape): test failures use exit
+  periodogramReturnsOneSidedDensityAndFrequencyMetadata();
+  periodogramPreservesConstantSignalPower();
+  periodogramPreservesTwoSidedBinsAndDetrendingModes();
+  welchMatchesOneSegmentAndAveragesOnlyCompleteSegments();
+  invalidDimensionsDomainsAndBudgetsReturnDiagnostics();
+}
