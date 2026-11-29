@@ -46,6 +46,7 @@ add_library(vss_math STATIC
   src/signal/Fourier.cpp
   src/signal/Spectral.cpp
   src/signal/TimeFrequency.cpp
+  src/signal/Wavelet.cpp
   src/signal/LaggedMoments.cpp
   src/signal/Series.cpp
   src/signal/Smoothing.cpp
