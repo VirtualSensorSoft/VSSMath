@@ -55,6 +55,7 @@
 #include <vss/math/signal/Spectral.hpp>
 #include <vss/math/signal/TemporalUtilities.hpp>
 #include <vss/math/signal/TimeFrequency.hpp>
+#include <vss/math/signal/Wavelet.hpp>
 #include <vss/math/statistics/Circular.hpp>
 #include <vss/math/statistics/Cumulants.hpp>
 #include <vss/math/statistics/Dependence.hpp>
@@ -2185,6 +2186,32 @@ int main() {
                    frameReconstruction.value().size() == frameSamples.size() &&
                    std::abs(frameReconstruction.value().at(4U) - 5.0) < 1.0e-12,
                "installed C083 inverse STFT API failed")) {
+    return 1;
+  }
+
+  const Vector waveletSamples{std::array<Scalar, 2U>{1.0, 1.0}};
+  const auto waveletBands =
+      signal::dwt(waveletSamples.view(),
+                  signal::WaveletSpec{.kind = signal::WaveletKind::haar,
+                                      .extension = signal::Extension::periodic,
+                                      .levels = 1U},
+                  Limits{.elements = 16U, .bytes = 4096U, .evaluations = 0U});
+  if (!require(waveletBands.hasValue() &&
+                   std::abs(waveletBands.value().approximation.at(0U) -
+                            std::numbers::sqrt2) < 1.0e-12 &&
+                   std::abs(waveletBands.value().details.view()[0U].at(0U)) <
+                       1.0e-12,
+               "installed C084 discrete wavelet API failed")) {
+    return 1;
+  }
+  const auto waveletReconstruction =
+      signal::idwt(waveletBands.value(),
+                   Limits{.elements = 16U, .bytes = 4096U, .evaluations = 0U});
+  if (!require(
+          waveletReconstruction.hasValue() &&
+              waveletReconstruction.value().size() == waveletSamples.size() &&
+              std::abs(waveletReconstruction.value().at(1U) - 1.0) < 1.0e-12,
+          "installed C084 inverse wavelet API failed")) {
     return 1;
   }
 
