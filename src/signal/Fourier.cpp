@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
-#include <cstddef>
 #include <limits>
 #include <new>
 #include <numbers>
@@ -9,6 +8,11 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
+#include <vss/math/Result.hpp>
+#include <vss/math/Vector.hpp>
 #include <vss/math/signal/Fourier.hpp>
 
 namespace vss::math::signal {
@@ -223,8 +227,8 @@ Result<ComplexVector> transform(Input input, bool inverse, Limits limits) {
                                   ? 1.0 / static_cast<Scalar>(length)
                                   : 1.0;
   for (Extent i = 0U; i < length; ++i) {
-    Complex value{std::scalbn(output[i].real() * inverseScale, exponent),
-                  std::scalbn(output[i].imag() * inverseScale, exponent)};
+    const Complex value{std::scalbn(output[i].real() * inverseScale, exponent),
+                        std::scalbn(output[i].imag() * inverseScale, exponent)};
     if (!finite(value)) {
       return failure<ComplexVector>(
           ErrorCode::NonFiniteResult,
