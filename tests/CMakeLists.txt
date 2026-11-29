@@ -74,6 +74,8 @@ vss_math_add_algorithm_test(test_spectral algorithms/test_spectral.cpp
 vss_math_add_algorithm_test(test_time_frequency
                              algorithms/test_time_frequency.cpp
                              math.signal.time_frequency)
+vss_math_add_algorithm_test(test_wavelet algorithms/test_wavelet.cpp
+                             math.signal.wavelet)
 set_tests_properties(math.sensitivity PROPERTIES
                      LABELS "ci-once-per-full;ci-extended"
                      ENVIRONMENT "VSS_MATH_FULL_SENSITIVITY_ACCEPTANCE=1")
