@@ -3,11 +3,12 @@
 #include <array>
 #include <cmath>
 #include <complex>
-#include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <utility>
 #include <vss/math/Array.hpp>
+#include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
 #include <vss/math/Vector.hpp>
@@ -31,7 +32,7 @@ using vss::math::signal::istft;
 using vss::math::signal::stft;
 
 constexpr Limits ample{.elements = 1'000'000U,
-                       .bytes = 64U * 1024U * 1024U,
+                       .bytes = 64U * Extent{1024U} * 1024U,
                        .evaluations =
                            std::numeric_limits<std::uint64_t>::max()};
 
@@ -78,8 +79,10 @@ void zeroExtensionUsesSpecifiedFrameGridAndReconstructs() {
       Complex{-2.0, 4.0}, Complex{16.0, 0.0},  Complex{-2.0, -8.0},
       Complex{0.0, 0.0},  Complex{-2.0, 8.0},  Complex{5.0, 0.0},
       Complex{5.0, 0.0},  Complex{5.0, 0.0},   Complex{5.0, 0.0}};
-  for (Extent i = 0U; i < expected.size(); ++i) {
-    VSS_CHECK(std::abs(coefficients[i] - expected[i]) < 1.0e-12);
+  auto coefficient = coefficients.begin();
+  for (const Complex expectedCoefficient : expected) {
+    VSS_CHECK(std::abs(*coefficient - expectedCoefficient) < 1.0e-12);
+    ++coefficient;
   }
 
   const auto reconstructed = istft(result, ample);
