@@ -483,14 +483,14 @@ Result<Spectrum> periodogram(ConstVectorView samples, Scalar samplingFrequency,
                              "periodogram output and FFT exceed limits");
   }
   try {
-    const auto power =
+    auto power =
         segmentPower(samples, 0U, samples.size(), samples.size(), window, side,
                      detrend, samplingFrequency, windowSummary.value(), limits);
     if (!power) {
       return failure<Spectrum>(power.status().code(),
                                std::string(power.status().message()));
     }
-    const auto frequencies =
+    auto frequencies =
         makeFrequencyGrid(samples.size(), samplingFrequency, side);
     if (!frequencies) {
       return failure<Spectrum>(frequencies.status().code(),
@@ -569,7 +569,7 @@ Result<Spectrum> welchPSD(ConstVectorView samples, Scalar samplingFrequency,
         average.at(bin) = prior + ((current.value().at(bin) - prior) / count);
       }
     }
-    const auto frequencies =
+    auto frequencies =
         makeFrequencyGrid(policy.transform, samplingFrequency, policy.side);
     if (!frequencies) {
       return failure<Spectrum>(frequencies.status().code(),
