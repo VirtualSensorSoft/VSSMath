@@ -48,6 +48,7 @@
 #include <vss/math/probability/MomentBounds.hpp>
 #include <vss/math/probability/SamplingDesign.hpp>
 #include <vss/math/signal/Dependence.hpp>
+#include <vss/math/signal/Fourier.hpp>
 #include <vss/math/signal/LaggedMoments.hpp>
 #include <vss/math/signal/Series.hpp>
 #include <vss/math/signal/Smoothing.hpp>
@@ -2113,6 +2114,17 @@ int main() {
                    std::abs(longRun.value().covariance.at(0U, 0U) - 2.0 / 3.0) <
                        1.0e-12,
                "installed C101 Newey-West API failed")) {
+    return 1;
+  }
+
+  const std::array<signal::Complex, 3U> fourierInput{signal::Complex{1.0, 0.0},
+                                                     signal::Complex{2.0, 0.0},
+                                                     signal::Complex{3.0, 0.0}};
+  const auto fourier = signal::fft(fourierInput, Limits{64U, 4096U, 0U});
+  if (!require(fourier.hasValue() &&
+                   std::abs(fourier.value().view()[0U] -
+                            signal::Complex{6.0, 0.0}) < 1.0e-12,
+               "installed C049 Fourier API failed")) {
     return 1;
   }
 
