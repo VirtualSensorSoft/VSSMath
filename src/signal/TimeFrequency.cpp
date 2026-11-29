@@ -3,11 +3,12 @@
 #include <complex>
 #include <limits>
 #include <new>
-#include <numbers>
 #include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 #include <vss/math/Array.hpp>
+#include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
 #include <vss/math/Result.hpp>
