@@ -1,8 +1,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstddef>
 #include <limits>
+#include <numbers>
 #include <utility>
 #include <vector>
 #include <vss/math/Array.hpp>
@@ -41,13 +41,13 @@ bool validExtension(Extension extension) {
 FilterBank filterBank(WaveletKind kind) {
   FilterBank bank;
   if (kind == WaveletKind::haar) {
-    const Scalar tap = 1.0 / std::sqrt(2.0);
+    const Scalar tap = 1.0 / std::numbers::sqrt2;
     bank.low[0U] = tap;
     bank.low[1U] = tap;
     bank.length = 2U;
   } else {
-    const Scalar rootThree = std::sqrt(3.0);
-    const Scalar denominator = 4.0 * std::sqrt(2.0);
+    const Scalar rootThree = std::numbers::sqrt3;
+    const Scalar denominator = 4.0 * std::numbers::sqrt2;
     bank.low[0U] = (1.0 + rootThree) / denominator;
     bank.low[1U] = (3.0 + rootThree) / denominator;
     bank.low[2U] = (3.0 - rootThree) / denominator;
@@ -55,7 +55,8 @@ FilterBank filterBank(WaveletKind kind) {
     bank.length = 4U;
   }
   for (Extent k = 0U; k < bank.length; ++k) {
-    bank.high[k] = (k % 2U == 0U ? 1.0 : -1.0) * bank.low[bank.length - 1U - k];
+    bank.high.at(k) =
+        (k % 2U == 0U ? 1.0 : -1.0) * bank.low.at(bank.length - 1U - k);
   }
   return bank;
 }
@@ -201,7 +202,7 @@ bool scaledDot(ConstVectorView samples, Extent stageLength, Extent pair,
   for (Extent k = 0U; k < tapCount; ++k) {
     const Extent index = (origin + k) % stageLength;
     const Wide term =
-        static_cast<Wide>(taps[k]) *
+        static_cast<Wide>(taps.at(k)) *
         (static_cast<Wide>(extendedSample(samples, index, extension)) /
          static_cast<Wide>(scale));
     const Wide adjusted = term - correction;
@@ -262,9 +263,9 @@ bool scaledSynthesisSample(ConstVectorView approximation,
     const Extent shifted =
         sample >= k ? sample - k : stageLength - (k - sample);
     const Extent pair = shifted / 2U;
-    if (!addBandContribution(sum, correction, bank.low[k],
+    if (!addBandContribution(sum, correction, bank.low.at(k),
                              approximation.at(pair), scale) ||
-        !addBandContribution(sum, correction, bank.high[k], detail.at(pair),
+        !addBandContribution(sum, correction, bank.high.at(k), detail.at(pair),
                              scale)) {
       return false;
     }
@@ -302,11 +303,12 @@ Result<WaveletBands> dwt(ConstVectorView samples, const WaveletSpec& spec,
   ErrorCode layoutError = ErrorCode::None;
   if (!makeForwardLayout(samples.size(), spec, bank, limits, layout,
                          layoutError)) {
-    const char* message = layoutError == ErrorCode::InvalidDomain
-                              ? "wavelet stage is shorter than its filter"
-                          : layoutError == ErrorCode::ResourceLimit
-                              ? "wavelet output or workspace exceeds limits"
-                              : "wavelet extent arithmetic overflowed";
+    const char* message = "wavelet extent arithmetic overflowed";
+    if (layoutError == ErrorCode::InvalidDomain) {
+      message = "wavelet stage is shorter than its filter";
+    } else if (layoutError == ErrorCode::ResourceLimit) {
+      message = "wavelet output or workspace exceeds limits";
+    }
     return failure<WaveletBands>(layoutError, message);
   }
 
@@ -318,7 +320,7 @@ Result<WaveletBands> dwt(ConstVectorView samples, const WaveletSpec& spec,
   ConstVectorView current = samples;
   for (Index level = 0U; level < spec.levels; ++level) {
     const Extent originalLength = current.size();
-    const Extent stageLength = originalLength + originalLength % 2U;
+    const Extent stageLength = originalLength + (originalLength % 2U);
     const Extent half = stageLength / 2U;
     Vector approximation(half, 0.0);
     Vector detail(half, 0.0);

@@ -1,10 +1,14 @@
 #include "Test.hpp"
+#include "vss/math/signal/TimeFrequency.hpp"
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <numbers>
+#include <utility>
 #include <vector>
 #include <vss/math/Array.hpp>
 #include <vss/math/Core.hpp>
@@ -28,7 +32,7 @@ using vss::math::signal::WaveletKind;
 using vss::math::signal::WaveletSpec;
 
 constexpr Limits ample{.elements = 1'000'000U,
-                       .bytes = 64U * 1024U * 1024U,
+                       .bytes = static_cast<std::size_t>(64U) * 1024U * 1024U,
                        .evaluations =
                            std::numeric_limits<std::uint64_t>::max()};
 
@@ -48,12 +52,12 @@ template <class Enum> Enum invalidEnumValue() {
 
 std::array<std::vector<Scalar>, 2U> analysisRows(Extent extent,
                                                  WaveletKind kind) {
-  const Scalar rootTwo = std::sqrt(2.0);
+  const Scalar rootTwo = std::numbers::sqrt2;
   std::vector<Scalar> low;
   if (kind == WaveletKind::haar) {
     low = {1.0 / rootTwo, 1.0 / rootTwo};
   } else {
-    const Scalar rootThree = std::sqrt(3.0);
+    const Scalar rootThree = std::numbers::sqrt3;
     low = {(1.0 + rootThree) / (4.0 * rootTwo),
            (3.0 + rootThree) / (4.0 * rootTwo),
            (3.0 - rootThree) / (4.0 * rootTwo),
@@ -72,8 +76,8 @@ std::array<std::vector<Scalar>, 2U> analysisRows(Extent extent,
   for (Extent j = 0U; j < half; ++j) {
     for (Extent k = 0U; k < low.size(); ++k) {
       const Extent column = (2U * j + k) % extent;
-      result[0U][j * extent + column] += low[k];
-      result[1U][j * extent + column] += high[k];
+      result[0U][(j * extent) + column] += low[k];
+      result[1U][(j * extent) + column] += high[k];
     }
   }
   return result;
@@ -88,7 +92,7 @@ void cyclicOperatorIsOrthogonal(WaveletKind kind, Extent extent) {
       for (Extent column = 0U; column < extent; ++column) {
         const auto coefficient = [&](Extent row, Extent index) {
           const Extent band = row < half ? 0U : 1U;
-          return bank[band][(row % half) * extent + index];
+          return bank.at(band).at(((row % half) * extent) + index);
         };
         innerProduct += coefficient(left, column) * coefficient(right, column);
       }
@@ -122,19 +126,20 @@ ReferenceBands referenceDwt(const Vector& input, const WaveletSpec& spec) {
     const auto bank = analysisRows(extent, spec.kind);
     const auto& low =
         spec.kind == WaveletKind::haar
-            ? std::vector<Scalar>{1.0 / std::sqrt(2.0), 1.0 / std::sqrt(2.0)}
+            ? std::vector<Scalar>{1.0 / std::numbers::sqrt2,
+                                  1.0 / std::numbers::sqrt2}
             : std::vector<Scalar>{
-                  (1.0 + std::sqrt(3.0)) / (4.0 * std::sqrt(2.0)),
-                  (3.0 + std::sqrt(3.0)) / (4.0 * std::sqrt(2.0)),
-                  (3.0 - std::sqrt(3.0)) / (4.0 * std::sqrt(2.0)),
-                  (1.0 - std::sqrt(3.0)) / (4.0 * std::sqrt(2.0))};
+                  (1.0 + std::numbers::sqrt3) / (4.0 * std::numbers::sqrt2),
+                  (3.0 + std::numbers::sqrt3) / (4.0 * std::numbers::sqrt2),
+                  (3.0 - std::numbers::sqrt3) / (4.0 * std::numbers::sqrt2),
+                  (1.0 - std::numbers::sqrt3) / (4.0 * std::numbers::sqrt2)};
     const Extent half = extent / 2U;
     std::vector<Scalar> approximation(half, 0.0);
     std::vector<Scalar> detail(half, 0.0);
     for (Extent j = 0U; j < half; ++j) {
       for (Extent column = 0U; column < extent; ++column) {
-        approximation[j] += bank[0U][j * extent + column] * extended[column];
-        detail[j] += bank[1U][j * extent + column] * extended[column];
+        approximation[j] += bank[0U][(j * extent) + column] * extended[column];
+        detail[j] += bank[1U][(j * extent) + column] * extended[column];
       }
     }
     output.details.push_back(std::move(detail));
@@ -165,9 +170,9 @@ std::vector<Scalar> referenceIdwt(const WaveletBands& bands) {
     for (Extent sample = 0U; sample < extent; ++sample) {
       for (Extent row = 0U; row < extent / 2U; ++row) {
         reconstructed[sample] +=
-            bank[0U][row * extent + sample] * coefficients[row];
-        reconstructed[sample] +=
-            bank[1U][row * extent + sample] * coefficients[extent / 2U + row];
+            bank[0U][(row * extent) + sample] * coefficients[row];
+        reconstructed[sample] += bank[1U][(row * extent) + sample] *
+                                 coefficients[(extent / 2U) + row];
       }
     }
     reconstructed.resize(n);
@@ -178,13 +183,15 @@ std::vector<Scalar> referenceIdwt(const WaveletBands& bands) {
 
 void haarCoefficientsAndZeroLevelRoundTrip() {
   const Vector pair{std::array<Scalar, 2U>{1.0, 1.0}};
-  const WaveletSpec oneLevel{WaveletKind::haar, Extension::periodic, 1U};
+  const WaveletSpec oneLevel{.kind = WaveletKind::haar,
+                             .extension = Extension::periodic,
+                             .levels = 1U};
   const auto bands = vss::math::signal::dwt(pair.view(), oneLevel, ample);
   VSS_CHECK(bands.hasValue());
   if (!bands) {
     return;
   }
-  close(bands.value().approximation.at(0U), std::sqrt(2.0));
+  close(bands.value().approximation.at(0U), std::numbers::sqrt2);
   close(bands.value().details.view()[0U].at(0U), 0.0);
   const auto reconstructed = vss::math::signal::idwt(bands.value(), ample);
   VSS_CHECK(reconstructed.hasValue());
@@ -193,7 +200,9 @@ void haarCoefficientsAndZeroLevelRoundTrip() {
     close(reconstructed.value().at(1U), 1.0);
   }
 
-  const WaveletSpec noLevels{WaveletKind::haar, Extension::symmetric, 0U};
+  const WaveletSpec noLevels{.kind = WaveletKind::haar,
+                             .extension = Extension::symmetric,
+                             .levels = 0U};
   const auto unchanged = vss::math::signal::dwt(pair.view(), noLevels, ample);
   VSS_CHECK(unchanged.hasValue());
   if (unchanged) {
@@ -214,7 +223,9 @@ void db4CoefficientsMatchIndependentCyclicOperatorAndRoundTrip() {
   cyclicOperatorIsOrthogonal(WaveletKind::daubechies_four, 8U);
   const Vector input{std::array<Scalar, 7U>{0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0}};
   for (const auto extension : {Extension::periodic, Extension::symmetric}) {
-    const WaveletSpec spec{WaveletKind::daubechies_four, extension, 2U};
+    const WaveletSpec spec{.kind = WaveletKind::daubechies_four,
+                           .extension = extension,
+                           .levels = 2U};
     const auto actual = vss::math::signal::dwt(input.view(), spec, ample);
     VSS_CHECK(actual.hasValue());
     if (!actual) {
@@ -222,10 +233,10 @@ void db4CoefficientsMatchIndependentCyclicOperatorAndRoundTrip() {
     }
     const auto expected = referenceDwt(input, spec);
     const Scalar explicitDetail =
-        (5.0 - 7.0 * std::sqrt(3.0) +
-         (extension == Extension::symmetric ? 6.0 * (std::sqrt(3.0) - 3.0)
+        (5.0 - 7.0 * std::numbers::sqrt3 +
+         (extension == Extension::symmetric ? 6.0 * (std::numbers::sqrt3 - 3.0)
                                             : 0.0)) /
-        (4.0 * std::sqrt(2.0));
+        (4.0 * std::numbers::sqrt2);
     close(actual.value().details.view()[0U].at(3U), explicitDetail);
     VSS_CHECK(actual.value().input_lengths.view().size() ==
               expected.inputLengths.size());
@@ -263,12 +274,18 @@ void db4CoefficientsMatchIndependentCyclicOperatorAndRoundTrip() {
 void evenLengthExtensionsAgreeAndOddEdgesAreExplicit() {
   const Vector even{
       std::array<Scalar, 8U>{1.0, -2.0, 3.0, 4.0, -5.0, 6.0, 2.0, -1.0}};
-  const auto periodic = vss::math::signal::dwt(
-      even.view(), {WaveletKind::daubechies_four, Extension::periodic, 1U},
-      ample);
-  const auto symmetric = vss::math::signal::dwt(
-      even.view(), {WaveletKind::daubechies_four, Extension::symmetric, 1U},
-      ample);
+  const auto periodic =
+      vss::math::signal::dwt(even.view(),
+                             {.kind = WaveletKind::daubechies_four,
+                              .extension = Extension::periodic,
+                              .levels = 1U},
+                             ample);
+  const auto symmetric =
+      vss::math::signal::dwt(even.view(),
+                             {.kind = WaveletKind::daubechies_four,
+                              .extension = Extension::symmetric,
+                              .levels = 1U},
+                             ample);
   VSS_CHECK(periodic.hasValue() && symmetric.hasValue());
   if (periodic && symmetric) {
     for (Extent i = 0U; i < periodic.value().approximation.size(); ++i) {
@@ -283,7 +300,9 @@ void evenLengthExtensionsAgreeAndOddEdgesAreExplicit() {
     Vector edge(7U, 0.0);
     edge.at(impulse) = 1.0;
     for (const auto extension : {Extension::periodic, Extension::symmetric}) {
-      const WaveletSpec spec{WaveletKind::daubechies_four, extension, 1U};
+      const WaveletSpec spec{.kind = WaveletKind::daubechies_four,
+                             .extension = extension,
+                             .levels = 1U};
       const auto bands = vss::math::signal::dwt(edge.view(), spec, ample);
       VSS_CHECK(bands.hasValue());
       if (bands) {
@@ -309,58 +328,90 @@ void forwardRejectsUnsupportedInvalidAndUnrepresentableRequests() {
       std::array<Scalar, 8U>{1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0}};
   const Vector infinite{
       std::array<Scalar, 2U>{1.0, std::numeric_limits<Scalar>::infinity()}};
-  const auto nonfinite = vss::math::signal::dwt(
-      infinite.view(), {WaveletKind::haar, Extension::periodic, 1U}, ample);
+  const auto nonfinite =
+      vss::math::signal::dwt(infinite.view(),
+                             {.kind = WaveletKind::haar,
+                              .extension = Extension::periodic,
+                              .levels = 1U},
+                             ample);
   VSS_CHECK(!nonfinite.hasValue());
   VSS_CHECK(nonfinite.status().code() == ErrorCode::NonFiniteInput);
 
   const auto wrongExtension = vss::math::signal::dwt(
-      input.view(), {WaveletKind::haar, Extension::zero, 1U}, ample);
+      input.view(),
+      {.kind = WaveletKind::haar, .extension = Extension::zero, .levels = 1U},
+      ample);
   VSS_CHECK(!wrongExtension.hasValue());
   VSS_CHECK(wrongExtension.status().code() == ErrorCode::InvalidDomain);
-  const auto wrongFamily = vss::math::signal::dwt(
-      input.view(), {invalidEnumValue<WaveletKind>(), Extension::periodic, 1U},
-      ample);
+  const auto wrongFamily =
+      vss::math::signal::dwt(input.view(),
+                             {.kind = invalidEnumValue<WaveletKind>(),
+                              .extension = Extension::periodic,
+                              .levels = 1U},
+                             ample);
   VSS_CHECK(!wrongFamily.hasValue());
   VSS_CHECK(wrongFamily.status().code() == ErrorCode::InvalidDomain);
-  const auto tooDeep = vss::math::signal::dwt(
-      input.view(), {WaveletKind::haar, Extension::periodic, 4U}, ample);
+  const auto tooDeep = vss::math::signal::dwt(input.view(),
+                                              {.kind = WaveletKind::haar,
+                                               .extension = Extension::periodic,
+                                               .levels = 4U},
+                                              ample);
   VSS_CHECK(!tooDeep.hasValue());
   VSS_CHECK(tooDeep.status().code() == ErrorCode::InvalidDomain);
   const Vector tooShort{std::array<Scalar, 1U>{1.0}};
-  const auto shortStage = vss::math::signal::dwt(
-      tooShort.view(), {WaveletKind::haar, Extension::periodic, 1U}, ample);
+  const auto shortStage =
+      vss::math::signal::dwt(tooShort.view(),
+                             {.kind = WaveletKind::haar,
+                              .extension = Extension::periodic,
+                              .levels = 1U},
+                             ample);
   VSS_CHECK(!shortStage.hasValue());
   VSS_CHECK(shortStage.status().code() == ErrorCode::InvalidDomain);
   const auto limited = vss::math::signal::dwt(
-      input.view(), {WaveletKind::haar, Extension::periodic, 1U},
-      Limits{1U, 1U, 1U});
+      input.view(),
+      {.kind = WaveletKind::haar,
+       .extension = Extension::periodic,
+       .levels = 1U},
+      Limits{.elements = 1U, .bytes = 1U, .evaluations = 1U});
   VSS_CHECK(!limited.hasValue());
   VSS_CHECK(limited.status().code() == ErrorCode::ResourceLimit);
   const auto elementLimited = vss::math::signal::dwt(
-      input.view(), {WaveletKind::haar, Extension::periodic, 1U},
-      Limits{1U, 4096U, 0U});
+      input.view(),
+      {.kind = WaveletKind::haar,
+       .extension = Extension::periodic,
+       .levels = 1U},
+      Limits{.elements = 1U, .bytes = 4096U, .evaluations = 0U});
   VSS_CHECK(!elementLimited.hasValue());
   VSS_CHECK(elementLimited.status().code() == ErrorCode::ResourceLimit);
   const auto byteLimited = vss::math::signal::dwt(
-      input.view(), {WaveletKind::haar, Extension::periodic, 1U},
-      Limits{64U, 1U, 0U});
+      input.view(),
+      {.kind = WaveletKind::haar,
+       .extension = Extension::periodic,
+       .levels = 1U},
+      Limits{.elements = 64U, .bytes = 1U, .evaluations = 0U});
   VSS_CHECK(!byteLimited.hasValue());
   VSS_CHECK(byteLimited.status().code() == ErrorCode::ResourceLimit);
 
   const Scalar largest = std::numeric_limits<Scalar>::max();
   const Vector overflow{std::array<Scalar, 2U>{largest, largest}};
-  const auto unrepresentable = vss::math::signal::dwt(
-      overflow.view(), {WaveletKind::haar, Extension::periodic, 1U}, ample);
+  const auto unrepresentable =
+      vss::math::signal::dwt(overflow.view(),
+                             {.kind = WaveletKind::haar,
+                              .extension = Extension::periodic,
+                              .levels = 1U},
+                             ample);
   VSS_CHECK(!unrepresentable.hasValue());
   VSS_CHECK(unrepresentable.status().code() == ErrorCode::NonFiniteResult);
 }
 
 void inverseRejectsMalformedMetadataModesAndNonfiniteBands() {
   const Vector input{std::array<Scalar, 7U>{0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0}};
-  const auto generated = vss::math::signal::dwt(
-      input.view(), {WaveletKind::daubechies_four, Extension::periodic, 2U},
-      ample);
+  const auto generated =
+      vss::math::signal::dwt(input.view(),
+                             {.kind = WaveletKind::daubechies_four,
+                              .extension = Extension::periodic,
+                              .levels = 2U},
+                             ample);
   VSS_CHECK(generated.hasValue());
   if (!generated) {
     return;
@@ -411,22 +462,28 @@ void inverseRejectsMalformedMetadataModesAndNonfiniteBands() {
     VSS_CHECK(chainError.status().code() == ErrorCode::DimensionMismatch);
   }
 
-  const auto limited =
-      vss::math::signal::idwt(generated.value(), Limits{1U, 1U, 1U});
+  const auto limited = vss::math::signal::idwt(
+      generated.value(),
+      Limits{.elements = 1U, .bytes = 1U, .evaluations = 1U});
   VSS_CHECK(!limited.hasValue());
   VSS_CHECK(limited.status().code() == ErrorCode::ResourceLimit);
-  const auto elementLimited =
-      vss::math::signal::idwt(generated.value(), Limits{1U, 4096U, 0U});
+  const auto elementLimited = vss::math::signal::idwt(
+      generated.value(),
+      Limits{.elements = 1U, .bytes = 4096U, .evaluations = 0U});
   VSS_CHECK(!elementLimited.hasValue());
   VSS_CHECK(elementLimited.status().code() == ErrorCode::ResourceLimit);
-  const auto byteLimited =
-      vss::math::signal::idwt(generated.value(), Limits{64U, 1U, 0U});
+  const auto byteLimited = vss::math::signal::idwt(
+      generated.value(),
+      Limits{.elements = 64U, .bytes = 1U, .evaluations = 0U});
   VSS_CHECK(!byteLimited.hasValue());
   VSS_CHECK(byteLimited.status().code() == ErrorCode::ResourceLimit);
 
   const Vector pair{std::array<Scalar, 2U>{1.0, 1.0}};
-  auto extreme = vss::math::signal::dwt(
-      pair.view(), {WaveletKind::haar, Extension::periodic, 1U}, ample);
+  auto extreme = vss::math::signal::dwt(pair.view(),
+                                        {.kind = WaveletKind::haar,
+                                         .extension = Extension::periodic,
+                                         .levels = 1U},
+                                        ample);
   VSS_CHECK(extreme.hasValue());
   if (extreme) {
     extreme.value().approximation.at(0U) = std::numeric_limits<Scalar>::max();
@@ -445,8 +502,11 @@ void inverseRejectsMalformedMetadataModesAndNonfiniteBands() {
 
 void zeroLevelPreservesAnEmptyInput() {
   const Vector empty;
-  const auto bands = vss::math::signal::dwt(
-      empty.view(), {WaveletKind::haar, Extension::periodic, 0U}, ample);
+  const auto bands = vss::math::signal::dwt(empty.view(),
+                                            {.kind = WaveletKind::haar,
+                                             .extension = Extension::periodic,
+                                             .levels = 0U},
+                                            ample);
   VSS_CHECK(bands.hasValue());
   if (bands) {
     VSS_CHECK(bands.value().approximation.empty());
@@ -460,7 +520,7 @@ void zeroLevelPreservesAnEmptyInput() {
 
 } // namespace
 
-int main() {
+int main() { // NOLINT(bugprone-exception-escape): test failures use exit
   haarCoefficientsAndZeroLevelRoundTrip();
   db4CoefficientsMatchIndependentCyclicOperatorAndRoundTrip();
   evenLengthExtensionsAgreeAndOddEdgesAreExplicit();

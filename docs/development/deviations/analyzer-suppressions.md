@@ -208,7 +208,8 @@ annotations.
 | tests/algorithms/test_spectral.cpp:37 | clang-analyzer-optin.core.EnumCastOutOfRange | Invalid spectral-policy fixture | Deliberately forms an out-of-range enum value to exercise public policy validation | C050 negative acceptance cases require InvalidDomain for an invalid side and detrending policy | Reviewed |
 | tests/algorithms/test_spectral.cpp:427 | bugprone-exception-escape | Spectral test main | Assertions terminate the test when an acceptance check fails | The shared test helper reports failures and exits non-zero | Reviewed |
 | tests/algorithms/test_time_frequency.cpp:235 | bugprone-exception-escape | Time-frequency test main | Assertions terminate the test when an acceptance check fails | The shared test helper reports failures and exits non-zero | Reviewed |
-| tests/algorithms/test_wavelet.cpp:44 | clang-analyzer-optin.core.EnumCastOutOfRange | Invalid wavelet enumerator test fixture | The test deliberately constructs an unsupported fixed-underlying enum value | The public API must return InvalidDomain for unsupported enum values | Reviewed |
+| tests/algorithms/test_wavelet.cpp:523 | bugprone-exception-escape | Wavelet test main | Assertions terminate the test when an acceptance check fails | The shared test helper reports failures and exits non-zero | Reviewed |
+| tests/algorithms/test_wavelet.cpp:48 | clang-analyzer-optin.core.EnumCastOutOfRange | Invalid wavelet enumerator test fixture | The test deliberately constructs an unsupported fixed-underlying enum value | The public API must return InvalidDomain for unsupported enum values | Reviewed |
 
 When a suppression, replace the `None` row with one row per source
 occurrence. Use an exact check name, a single source line, a narrow rationale,

@@ -2192,12 +2192,13 @@ int main() {
   const Vector waveletSamples{std::array<Scalar, 2U>{1.0, 1.0}};
   const auto waveletBands =
       signal::dwt(waveletSamples.view(),
-                  signal::WaveletSpec{signal::WaveletKind::haar,
-                                      signal::Extension::periodic, 1U},
+                  signal::WaveletSpec{.kind = signal::WaveletKind::haar,
+                                      .extension = signal::Extension::periodic,
+                                      .levels = 1U},
                   Limits{.elements = 16U, .bytes = 4096U, .evaluations = 0U});
   if (!require(waveletBands.hasValue() &&
                    std::abs(waveletBands.value().approximation.at(0U) -
-                            std::sqrt(2.0)) < 1.0e-12 &&
+                            std::numbers::sqrt2) < 1.0e-12 &&
                    std::abs(waveletBands.value().details.view()[0U].at(0U)) <
                        1.0e-12,
                "installed C084 discrete wavelet API failed")) {
