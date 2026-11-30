@@ -54,6 +54,7 @@
 #include <vss/math/signal/Series.hpp>
 #include <vss/math/signal/Smoothing.hpp>
 #include <vss/math/signal/Spectral.hpp>
+#include <vss/math/signal/Stability.hpp>
 #include <vss/math/signal/TemporalUtilities.hpp>
 #include <vss/math/signal/TimeFrequency.hpp>
 #include <vss/math/signal/Wavelet.hpp>
@@ -882,6 +883,26 @@ bool verifyInstalledFilteringContracts() {
 
 int main() {
   using namespace vss::math;
+
+  {
+    const Vector times{std::array<Scalar, 2U>{0.0, 2.0}};
+    Matrix observations(2U, 1U);
+    observations.at(0U, 0U) = 1.0;
+    observations.at(1U, 0U) = 3.0;
+    const SeriesView series{times.view(), observations.view(), {}, 2.0};
+    constexpr std::array<Index, 1U> factors{1U};
+    const auto allan = signal::allanDeviation(
+        series, factors, signal::AllanKind::overlapping,
+        Limits{.elements = 64U, .bytes = 1024U, .evaluations = 0U});
+    if (!require(allan.hasValue() && allan.value().interval.at(0U) == 2.0 &&
+                     std::abs(allan.value().deviation.at(0U) -
+                              std::numbers::sqrt2) < 1.0e-12 &&
+                     allan.value().eligible_pairs.view().front() == 1U &&
+                     !allan.value().intervals,
+                 "installed Allan deviation API failed")) {
+      return 1;
+    }
+  }
 
   {
     const Vector input(std::array{1.0, 2.0, 3.0});
