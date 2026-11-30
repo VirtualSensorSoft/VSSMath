@@ -48,6 +48,7 @@
 #include <vss/math/probability/MomentBounds.hpp>
 #include <vss/math/probability/SamplingDesign.hpp>
 #include <vss/math/signal/Dependence.hpp>
+#include <vss/math/signal/Filtering.hpp>
 #include <vss/math/signal/Fourier.hpp>
 #include <vss/math/signal/LaggedMoments.hpp>
 #include <vss/math/signal/Series.hpp>
@@ -846,6 +847,37 @@ bool verifyInstalledGeometryAndAffineContracts() {
                  "installed affine or circular/moment API failed");
 }
 
+bool verifyInstalledFilteringContracts() {
+  using namespace vss::math;
+
+  constexpr Limits ample{.elements = 32U, .bytes = 4096U, .evaluations = 0U};
+  const Vector input(std::array{1.0, 2.0, 3.0});
+  const Vector taps(std::array{0.5, 0.5});
+  const Vector history(std::array{0.0});
+  const auto fir =
+      signal::firFilter(input.view(), taps.view(), history.view(), ample);
+  if (!require(fir.hasValue() && fir.value().rows.size() == 3U &&
+                   fir.value().rows.at(0U) == 0.5 &&
+                   fir.value().rows.at(1U) == 1.5 &&
+                   fir.value().rows.at(2U) == 2.5,
+               "installed FIR filtering API failed")) {
+    return false;
+  }
+
+  const std::array sections{signal::SOS{.b0 = 0.5}};
+  const std::array state{signal::SOSState{}};
+  SolvePolicy policy{};
+  policy.iteration.abs = 1.0e-12;
+  policy.iteration.rel = 1.0e-12;
+  const auto iir =
+      signal::iirFilterSOS(input.view(), sections, state, policy, ample);
+  return require(iir.hasValue() && iir.value().rows.size() == 3U &&
+                     iir.value().rows.at(0U) == 0.5 &&
+                     iir.value().rows.at(1U) == 1.0 &&
+                     iir.value().rows.at(2U) == 1.5,
+                 "installed SOS IIR filtering API failed");
+}
+
 } // namespace
 
 int main() {
@@ -1070,6 +1102,9 @@ int main() {
     return 1;
   }
   if (!verifyInstalledGeometryAndAffineContracts()) {
+    return 1;
+  }
+  if (!verifyInstalledFilteringContracts()) {
     return 1;
   }
 
