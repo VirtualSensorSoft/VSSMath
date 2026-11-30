@@ -25,7 +25,7 @@ struct SOS final {
 
 /// @brief The two delay values for one transposed direct-form-II section.
 /// @details `z1` and `z2` are the exact state variables used by the recurrence
-///          documented by @ref iirFilterSOS.
+///          documented by `iirFilterSOS`.
 struct SOSState final {
   Scalar z1{}; ///< First transposed direct-form-II delay.
   Scalar z2{}; ///< Second transposed direct-form-II delay.
