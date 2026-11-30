@@ -7,20 +7,20 @@
 #include "vss/math/signal/Filtering.hpp"
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <iostream>
 #include <limits>
-#include <span>
-#include <vector>
+#include <utility>
 
 namespace {
 using namespace vss::math;
 using namespace vss::math::signal;
 
-constexpr Limits ample{
-    .elements = 32'768U, .bytes = 4U * 1024U * 1024U, .evaluations = 0U};
+constexpr Limits ample{.elements = 32'768U,
+                       .bytes = std::size_t{4U} * 1024U * 1024U,
+                       .evaluations = 0U};
 
 void directConvolutionUsesSpecifiedCropsAndOrder() {
   const Vector x(std::array<Scalar, 2U>{1.0, 2.0});
@@ -53,11 +53,15 @@ void correlationReversesSecondInputAndReturnsAlignedLagMetadata() {
   VSS_CHECK(result.value().values().at(0U) == 4.0);
   VSS_CHECK(result.value().values().at(1U) == 11.0);
   VSS_CHECK(result.value().values().at(2U) == 6.0);
-  const std::array<std::int64_t, 3U> expectedLags{-1, 0, 1};
-  const std::array<Index, 3U> expectedCounts{1U, 2U, 1U};
-  for (Extent i = 0U; i < expectedLags.size(); ++i) {
-    VSS_CHECK(result.value().lags()[i] == expectedLags[i]);
-    VSS_CHECK(result.value().counts()[i] == expectedCounts[i]);
+  const std::array<std::pair<std::int64_t, Index>, 3U> expected{
+      {{-1, 1U}, {0, 2U}, {1, 1U}}};
+  auto actualLag = result.value().lags().begin();
+  auto actualCount = result.value().counts().begin();
+  for (const auto& [expectedLag, expectedCount] : expected) {
+    VSS_CHECK(*actualLag == expectedLag);
+    VSS_CHECK(*actualCount == expectedCount);
+    ++actualLag;
+    ++actualCount;
   }
 
   const auto valid =
@@ -139,7 +143,7 @@ void invalidInputsAndResourceRefusalReturnDocumentedErrors() {
           .status()
           .code() == ErrorCode::NonFiniteInput);
 
-  const auto unknown = static_cast<ConvolutionMode>(255U);
+  const auto unknown = std::bit_cast<ConvolutionMode>(std::uint8_t{255U});
   VSS_CHECK(convolve(one.view(), one.view(), unknown, ample).status().code() ==
             ErrorCode::InvalidDomain);
   const Vector shorter(std::array<Scalar, 1U>{1.0});
@@ -183,7 +187,7 @@ void longConvolutionAndCorrelationUseCertifiedFftResults() {
   const Scalar envelope = 512.0 * std::numeric_limits<Scalar>::epsilon() *
                           15.0 * static_cast<Scalar>(length * length);
   for (Extent k = 0U; k < 2U * length - 1U; ++k) {
-    const Scalar expected =
+    const auto expected =
         static_cast<Scalar>(k < length ? k + 1U : 2U * length - 1U - k);
     VSS_CHECK(std::abs(convolution.value().at(k) - expected) <= envelope);
     VSS_CHECK(std::abs(correlation.value().values().at(k) - expected) <=
@@ -213,7 +217,7 @@ void backendInstrumentationConfirmsFftAndDirectBudgetFallback() {
                            outputBudget, false, false, &backend);
   VSS_CHECK(direct && backend == detail::ConvolutionBackend::direct);
   for (Extent k = 0U; k < outputSize; ++k) {
-    const Scalar expected =
+    const auto expected =
         static_cast<Scalar>(k < length ? k + 1U : 2U * length - 1U - k);
     VSS_CHECK(direct.value().at(k) == expected);
     VSS_CHECK(std::abs(direct.value().at(k) - fft.value().at(k)) <=
