@@ -71,6 +71,8 @@ vss_math_add_algorithm_test(test_fourier algorithms/test_fourier.cpp
                              math.signal.fourier)
 vss_math_add_algorithm_test(test_spectral algorithms/test_spectral.cpp
                              math.signal.spectral)
+vss_math_add_algorithm_test(test_filtering algorithms/test_filtering.cpp
+                             math.signal.filtering)
 vss_math_add_algorithm_test(test_time_frequency
                              algorithms/test_time_frequency.cpp
                              math.signal.time_frequency)
