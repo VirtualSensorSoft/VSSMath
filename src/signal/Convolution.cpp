@@ -4,14 +4,22 @@
 #include <bit>
 #include <cmath>
 #include <complex>
-#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <new>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
+#include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
+#include <vss/math/Result.hpp>
+#include <vss/math/Vector.hpp>
+#include <vss/math/VectorView.hpp>
+#include <vss/math/signal/Dependence.hpp>
+#include <vss/math/signal/Filtering.hpp>
 #include <vss/math/signal/Fourier.hpp>
 
 namespace vss::math::signal::detail {
@@ -96,7 +104,7 @@ struct Product final {
   for (Extent value = padded; value > 1U; value >>= 1U) {
     ++log2;
   }
-  const U64 factor = 16U * (1U + log2);
+  const U64 factor = U64{16} * (U64{1} + static_cast<U64>(log2));
   if (padded > std::numeric_limits<U64>::max() / factor) {
     return false;
   }
@@ -132,16 +140,13 @@ struct Crop final {
                             Extent workspace, Extent& bytes) noexcept {
   Extent total = 0U;
   Extent part = 0U;
-  if (!checkedMultiply(values, sizeof(Scalar), total) ||
-      !checkedMultiply(lags, sizeof(std::int64_t), part) ||
-      !checkedAdd(total, part, total) ||
-      !checkedMultiply(counts, sizeof(Index), part) ||
-      !checkedAdd(total, part, total) ||
-      !checkedMultiply(workspace, sizeof(Complex), part) ||
-      !checkedAdd(total, part, bytes)) {
-    return false;
-  }
-  return true;
+  return checkedMultiply(values, sizeof(Scalar), total) &&
+         checkedMultiply(lags, sizeof(std::int64_t), part) &&
+         checkedAdd(total, part, total) &&
+         checkedMultiply(counts, sizeof(Index), part) &&
+         checkedAdd(total, part, total) &&
+         checkedMultiply(workspace, sizeof(Complex), part) &&
+         checkedAdd(total, part, bytes);
 }
 
 [[nodiscard]] bool inputsFinite(ConstVectorView x, ConstVectorView h) noexcept {
@@ -158,12 +163,8 @@ struct Crop final {
   return true;
 }
 
-struct ScaledSum final {
-  Wide sum{};
-  Wide correction{};
-  int exponent{};
-  bool initialized{};
-
+class ScaledSum final {
+public:
   void add(Scalar left, Scalar right) noexcept {
     if (left == 0.0 || right == 0.0) {
       return;
@@ -173,32 +174,38 @@ struct ScaledSum final {
     const Wide product = static_cast<Wide>(std::frexp(left, &leftExponent)) *
                          static_cast<Wide>(std::frexp(right, &rightExponent));
     const int productExponent = leftExponent + rightExponent;
-    if (!initialized) {
-      exponent = productExponent;
-      initialized = true;
-    } else if (productExponent > exponent) {
-      const int shift = exponent - productExponent;
-      sum = std::scalbn(sum, shift);
-      correction = std::scalbn(correction, shift);
-      exponent = productExponent;
+    if (!initialized_) {
+      exponent_ = productExponent;
+      initialized_ = true;
+    } else if (productExponent > exponent_) {
+      const int shift = exponent_ - productExponent;
+      sum_ = std::scalbn(sum_, shift);
+      correction_ = std::scalbn(correction_, shift);
+      exponent_ = productExponent;
     }
-    const Wide aligned = std::scalbn(product, productExponent - exponent);
-    const Wide next = sum + aligned;
-    if (std::abs(sum) >= std::abs(aligned)) {
-      correction += (sum - next) + aligned;
+    const Wide aligned = std::scalbn(product, productExponent - exponent_);
+    const Wide next = sum_ + aligned;
+    if (std::abs(sum_) >= std::abs(aligned)) {
+      correction_ += (sum_ - next) + aligned;
     } else {
-      correction += (aligned - next) + sum;
+      correction_ += (aligned - next) + sum_;
     }
-    sum = next;
+    sum_ = next;
   }
 
   [[nodiscard]] Scalar value() const noexcept {
-    if (!initialized) {
+    if (!initialized_) {
       return 0.0;
     }
-    const Wide result = std::scalbn(sum + correction, exponent);
+    const Wide result = std::scalbn(sum_ + correction_, exponent_);
     return static_cast<Scalar>(result);
   }
+
+private:
+  Wide sum_{};
+  Wide correction_{};
+  int exponent_{};
+  bool initialized_{};
 };
 
 [[nodiscard]] Scalar directCoefficient(ConstVectorView x, ConstVectorView h,
@@ -231,10 +238,10 @@ struct ScaledSum final {
   return Result<Vector>::success(std::move(output));
 }
 
-[[nodiscard]] int maximumExponent(ConstVectorView values) noexcept {
+[[nodiscard]] int maximumExponent(ConstVectorView values) {
   int maximum = std::numeric_limits<int>::min();
   for (Extent i = 0U; i < values.size(); ++i) {
-    Scalar value = values.at(i);
+    const Scalar value = values.at(i);
     if (value != 0.0) {
       int exponent = 0;
       static_cast<void>(std::frexp(value, &exponent));
@@ -308,7 +315,7 @@ struct ScaledSum final {
     const Extent index = crop.first + i;
     const Wide normalized = inverse.value().view()[index].real();
     const Wide restored = std::scalbn(normalized, scaleExponent);
-    Scalar value = static_cast<Scalar>(restored);
+    auto value = static_cast<Scalar>(restored);
     const Wide restoredError = std::scalbn(error, scaleExponent);
     if (!std::isfinite(value) || !std::isfinite(restoredError) ||
         std::abs(restored) >
@@ -459,11 +466,12 @@ Result<LagSeries> correlate(ConstVectorView x, ConstVectorView y,
                                       std::string(values.status().message()));
   }
   const Extent count = values.value().size();
-  const Extent fullStart =
-      mode == ConvolutionMode::full
-          ? 0U
-          : (mode == ConvolutionMode::same ? (y.size() - 1U) / 2U
-                                           : y.size() - 1U);
+  Extent fullStart = 0U;
+  if (mode == ConvolutionMode::same) {
+    fullStart = (y.size() - 1U) / 2U;
+  } else if (mode == ConvolutionMode::valid) {
+    fullStart = y.size() - 1U;
+  }
   std::vector<std::int64_t> lags;
   std::vector<Index> overlap;
   try {
