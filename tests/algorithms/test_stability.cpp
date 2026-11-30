@@ -1,13 +1,19 @@
+#include "vss/math/Core.hpp"
+#include "vss/math/Error.hpp"
 #include "vss/math/Limits.hpp"
 #include "vss/math/Matrix.hpp"
+#include "vss/math/Result.hpp"
 #include "vss/math/Vector.hpp"
 #include "vss/math/signal/Series.hpp"
 #include "vss/math/signal/Stability.hpp"
 
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <limits>
+#include <numbers>
 #include <span>
 
 int main() {
@@ -18,11 +24,11 @@ int main() {
   Vector times{std::span<const double>{timeValues}};
   Matrix rows(5U, 1U);
   for (std::size_t i = 0; i < sampleValues.size(); ++i) {
-    rows.at(i, 0U) = sampleValues[i];
+    rows.at(i, 0U) = sampleValues.at(i);
   }
-  SeriesView series(times.view(), rows.view(), {}, 1.0);
+  const SeriesView series(times.view(), rows.view(), {}, 1.0);
   const std::array<Index, 1U> factorValues{2U};
-  std::span<const Index> factors{factorValues};
+  const std::span<const Index> factors{factorValues};
   constexpr Limits limits{.elements = 128U, .bytes = 8192U, .evaluations = 0U};
   const auto overlapping =
       allanDeviation(series, factors, AllanKind::overlapping, limits);
@@ -63,18 +69,23 @@ int main() {
                ErrorCode::InvalidDomain) ||
       !errorIs(allanDeviation(wrongExtent, factors, mode, limits),
                ErrorCode::DimensionMismatch) ||
-      !errorIs(allanDeviation(series, factors, mode, Limits{2U, 8192U, 0U}),
+      !errorIs(allanDeviation(
+                   series, factors, mode,
+                   Limits{.elements = 2U, .bytes = 8192U, .evaluations = 0U}),
                ErrorCode::ResourceLimit) ||
       !errorIs(
           allanDeviation(series, factors, mode,
-                         Limits{128U, 2U * sizeof(Scalar) + sizeof(Index), 0U}),
+                         Limits{.elements = 128U,
+                                .bytes = (2U * sizeof(Scalar)) + sizeof(Index),
+                                .evaluations = 0U}),
           ErrorCode::ResourceLimit)) {
     std::cerr << "Allan validation or workspace ceiling failed\n";
     return 1;
   }
-  const auto empty = allanDeviation(series, {}, mode, Limits{0U, 0U, 0U});
-  if (!empty || empty.value().interval.size() != 0U ||
-      empty.value().deviation.size() != 0U ||
+  const auto empty = allanDeviation(
+      series, {}, mode, Limits{.elements = 0U, .bytes = 0U, .evaluations = 0U});
+  if (!empty || !empty.value().interval.empty() ||
+      !empty.value().deviation.empty() ||
       !empty.value().eligible_pairs.view().empty() || empty.value().intervals) {
     std::cerr << "Allan empty factors failed\n";
     return 1;
@@ -96,11 +107,11 @@ int main() {
     return 1;
   }
   for (Index i = 0U; i < timeValues.size(); ++i) {
-    rows.at(i, 0U) = offset + timeValues[i];
+    rows.at(i, 0U) = offset + timeValues.at(i);
   }
   const auto ramp = allanDeviation(series, repeated, mode, limits);
   if (!ramp ||
-      std::abs(ramp.value().deviation.at(0U) - std::sqrt(2.0)) > 1e-12 ||
+      std::abs(ramp.value().deviation.at(0U) - std::numbers::sqrt2) > 1e-12 ||
       std::abs(ramp.value().deviation.at(1U) - std::sqrt(0.5)) > 1e-12 ||
       ramp.value().deviation.at(0U) != ramp.value().deviation.at(2U) ||
       ramp.value().eligible_pairs.view()[1U] != 4U) {

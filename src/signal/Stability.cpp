@@ -1,10 +1,17 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
+#include <vss/math/Array.hpp>
+#include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
+#include <vss/math/Result.hpp>
+#include <vss/math/Vector.hpp>
+#include <vss/math/signal/Series.hpp>
 #include <vss/math/signal/Stability.hpp>
 
 namespace vss::math::signal {
@@ -12,10 +19,8 @@ namespace {
 
 using Wide = long double;
 
-struct CompensatedSum final {
-  Wide sum{};
-  Wide correction{};
-
+class CompensatedSum final {
+public:
   void add(Wide value) {
     const Wide next = sum + value;
     correction += std::abs(sum) >= std::abs(value) ? (sum - next) + value
@@ -24,6 +29,10 @@ struct CompensatedSum final {
   }
 
   [[nodiscard]] Wide value() const { return sum + correction; }
+
+private:
+  Wide sum{};
+  Wide correction{};
 };
 
 Result<Scalar> validateSeries(const SeriesView& series) {
@@ -86,10 +95,10 @@ bool fitsStorage(Index rows, Index factors, Limits limits) {
          rows < std::vector<Wide>{}.max_size() &&
          factors <= std::min(std::vector<Index>{}.max_size(),
                              std::vector<Scalar>{}.max_size()) &&
-         reserveBytes(factors, 2U * sizeof(Scalar) + 2U * sizeof(Index),
+         reserveBytes(factors, (2U * sizeof(Scalar)) + (2U * sizeof(Index)),
                       limits.bytes) &&
          reserveBytes(rows + 1U, sizeof(Wide), limits.bytes) &&
-         reserveBytes(rows / 2U + 1U, sizeof(Index), limits.bytes);
+         reserveBytes((rows / 2U) + 1U, sizeof(Index), limits.bytes);
 }
 
 Wide normalizedSample(ConstMatrixView rows, Index index, int exponent) {
@@ -108,21 +117,27 @@ Wide directDifference(ConstMatrixView rows, Index start, Index factor,
   return sum.value();
 }
 
-struct ScaledSquares final {
-  Wide scale{};
-  Wide squares{};
-
+class ScaledSquares final {
+public:
   void add(Wide value) {
     const Wide magnitude = std::abs(value);
     if (magnitude > scale) {
       const Wide ratio = scale / magnitude;
-      squares = 1.0L + squares * ratio * ratio;
+      squares = 1.0L + (squares * ratio * ratio);
       scale = magnitude;
     } else if (magnitude > 0.0L) {
       const Wide ratio = magnitude / scale;
       squares += ratio * ratio;
     }
   }
+
+  [[nodiscard]] Wide rootMeanHalf(Index count) const {
+    return scale * std::sqrt((squares / static_cast<Wide>(count)) * 0.5L);
+  }
+
+private:
+  Wide scale{};
+  Wide squares{};
 };
 
 Wide estimate(ConstMatrixView rows, std::span<const Wide> prefix, Index factor,
@@ -144,10 +159,7 @@ Wide estimate(ConstMatrixView rows, std::span<const Wide> prefix, Index factor,
     }
     squares.add(difference / static_cast<Wide>(factor));
   }
-  return std::scalbn(
-      squares.scale *
-          std::sqrt((squares.squares / static_cast<Wide>(pairs)) * 0.5L),
-      exponent);
+  return std::scalbn(squares.rootMeanHalf(pairs), exponent);
 }
 
 } // namespace
@@ -206,9 +218,12 @@ Result<AllanResult> allanDeviation(const SeriesView& series,
     }
   }
 
-  AllanResult result{Vector(factors.size()), Vector(factors.size()), {}, {}};
+  AllanResult result{.interval = Vector(factors.size()),
+                     .deviation = Vector(factors.size()),
+                     .eligible_pairs = {},
+                     .intervals = {}};
   std::vector<Index> counts(factors.size());
-  std::vector<Index> cached(size / 2U + 1U, factors.size());
+  std::vector<Index> cached((size / 2U) + 1U, factors.size());
   for (Index i = 0U; i < factors.size(); ++i) {
     const Index factor = factors[i];
     if (cached[factor] != factors.size()) {
@@ -220,7 +235,7 @@ Result<AllanResult> allanDeviation(const SeriesView& series,
     }
     const bool overlapping = kind == AllanKind::overlapping;
     const Index pairs =
-        overlapping ? size - 2U * factor + 1U : size / factor - 1U;
+        overlapping ? size - (2U * factor) + 1U : (size / factor) - 1U;
     const Wide interval = static_cast<Wide>(cadence.value()) * factor;
     const Wide deviation = constant
                                ? 0.0L

@@ -891,12 +891,12 @@ int main() {
     observations.at(1U, 0U) = 3.0;
     const SeriesView series{times.view(), observations.view(), {}, 2.0};
     constexpr std::array<Index, 1U> factors{1U};
-    const auto allan =
-        signal::allanDeviation(series, factors, signal::AllanKind::overlapping,
-                               Limits{64U, 1024U, 0U});
+    const auto allan = signal::allanDeviation(
+        series, factors, signal::AllanKind::overlapping,
+        Limits{.elements = 64U, .bytes = 1024U, .evaluations = 0U});
     if (!require(allan.hasValue() && allan.value().interval.at(0U) == 2.0 &&
-                     std::abs(allan.value().deviation.at(0U) - std::sqrt(2.0)) <
-                         1.0e-12 &&
+                     std::abs(allan.value().deviation.at(0U) -
+                              std::numbers::sqrt2) < 1.0e-12 &&
                      allan.value().eligible_pairs.view().front() == 1U &&
                      !allan.value().intervals,
                  "installed Allan deviation API failed")) {
