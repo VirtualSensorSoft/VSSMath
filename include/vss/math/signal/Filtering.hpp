@@ -1,6 +1,7 @@
 #ifndef VSS_MATH_SIGNAL_FILTERING_HPP
 #define VSS_MATH_SIGNAL_FILTERING_HPP
 
+#include <cstdint>
 #include <span>
 #include <vss/math/Array.hpp>
 #include <vss/math/Core.hpp>
@@ -9,8 +10,66 @@
 #include <vss/math/Vector.hpp>
 #include <vss/math/VectorView.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
+#include <vss/math/signal/Dependence.hpp>
 
 namespace vss::math::signal {
+
+/// @brief Selects the retained part of a finite linear convolution.
+enum class ConvolutionMode : std::uint8_t {
+  /// @brief Return all `n + m - 1` linearly convolved values.
+  full,
+  /// @brief Return `n` values starting at full index `floor((m - 1) / 2)`.
+  same,
+  /// @brief Return `n - m + 1` values starting at full index `m - 1`;
+  ///        the first input must be at least as long as the second.
+  valid
+};
+
+/// @brief Computes finite linear convolution using a budget-aware direct or
+///        zero-padded FFT path.
+/// @details `full` returns indices `[0,n+m-1)`. `same` returns `n` values
+///          starting at `floor((m-1)/2)` in the full result. `valid` returns
+///          `n-m+1` values starting at `m-1` and requires `n>=m`. Inputs are
+///          finite, nonempty, borrowed and never modified. The direct path
+///          accumulates overlapping products in increasing first-input index
+///          with power-of-two scaling and compensation. The FFT path uses the
+///          least power-of-two extent covering the full result and the C049
+///          transform APIs; it is selected only when its simultaneous
+///          workspace is admitted by `limits` and `n*m > 16*P*(1+log2(P))`.
+///          When the FFT workspace is denied but direct output storage fits,
+///          the direct path is used. Output is owned. Work is O(n*m) direct
+///          or O(P log P) on the certified FFT path; a finite-range fallback
+///          may recompute affected outputs directly.
+/// @param x First finite sequence of length `n`.
+/// @param h Second finite sequence of length `m`.
+/// @param mode Full, same, or valid crop.
+/// @param limits Output element and simultaneous byte ceilings.
+/// @return The selected convolution or a failure without partial output.
+///         Empty inputs return `InsufficientSamples`; non-finite operands
+///         return `NonFiniteInput`; an unknown mode or invalid valid crop
+///         returns `InvalidDomain`; denied storage returns `ResourceLimit`;
+///         an unrepresentable finite result returns `NonFiniteResult`.
+[[nodiscard]] Result<Vector> convolve(ConstVectorView x, ConstVectorView h,
+                                      ConvolutionMode mode, Limits limits);
+
+/// @brief Computes cross-correlation as convolution with the second input
+///        reversed.
+/// @details Cropping follows `convolve`. Returned lags are unit-spaced and
+///          begin at the full crop offset minus `m-1`; values, lags, and
+///          overlap counts have identical extents. The full-result overlap
+///          count at index `k` is
+///          `min(n-1,k)-max(0,k-(m-1))+1`. Same and valid crops retain the
+///          corresponding lag origin. No mean subtraction or normalization is
+///          applied. Work and accuracy follow `convolve`, and all output
+///          arrays are preflighted together against `limits`.
+/// @param x First finite sequence of length `n`.
+/// @param y Second finite sequence of length `m`.
+/// @param mode Full, same, or valid crop.
+/// @param limits Value, lag, count, and simultaneous workspace ceilings.
+/// @return Owned aligned lag, value, and overlap-count data, or a diagnostic
+///         failure without partial output.
+[[nodiscard]] Result<LagSeries> correlate(ConstVectorView x, ConstVectorView y,
+                                          ConvolutionMode mode, Limits limits);
 
 /// @brief One normalized second-order section for a causal IIR filter.
 /// @details The denominator is `1 + a1 z^-1 + a2 z^-2`; `a0` is normalized

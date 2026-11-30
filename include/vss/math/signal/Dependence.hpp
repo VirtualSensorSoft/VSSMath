@@ -14,6 +14,8 @@
 
 namespace vss::math::signal {
 
+enum class ConvolutionMode : std::uint8_t;
+
 /// @brief Selects the divisor used for a finite-lag covariance estimate.
 /// @details `full_count` divides every lag sum by the complete input length N;
 ///          `overlap_count` divides by the number N-k of matched pairs. These
@@ -80,6 +82,8 @@ private:
                                             std::span<const std::int64_t> lags,
                                             LagNormalization normalization,
                                             Limits limits);
+  friend Result<LagSeries> correlate(ConstVectorView x, ConstVectorView y,
+                                     ConvolutionMode mode, Limits limits);
 };
 
 /// @brief Computes finite-lag autocovariance around the complete-sample mean.

@@ -2250,6 +2250,37 @@ int main() {
     return 1;
   }
 
+  const Vector convolutionInput{std::array<Scalar, 2U>{1.0, 2.0}};
+  const Vector convolutionKernel{std::array<Scalar, 2U>{3.0, 4.0}};
+  constexpr Limits convolutionLimits{128U, 8192U, 0U};
+  const auto convolution =
+      signal::convolve(convolutionInput.view(), convolutionKernel.view(),
+                       signal::ConvolutionMode::full, convolutionLimits);
+  if (!require(convolution.hasValue() && convolution.value().size() == 3U &&
+                   convolution.value().at(0U) == 3.0 &&
+                   convolution.value().at(1U) == 10.0 &&
+                   convolution.value().at(2U) == 8.0,
+               "installed C053 convolution API failed")) {
+    return 1;
+  }
+  const auto correlation =
+      signal::correlate(convolutionInput.view(), convolutionKernel.view(),
+                        signal::ConvolutionMode::full, convolutionLimits);
+  if (!require(correlation.hasValue() &&
+                   correlation.value().values().size() == 3U &&
+                   correlation.value().values().at(0U) == 4.0 &&
+                   correlation.value().values().at(1U) == 11.0 &&
+                   correlation.value().values().at(2U) == 6.0 &&
+                   correlation.value().lags()[0U] == -1 &&
+                   correlation.value().lags()[1U] == 0 &&
+                   correlation.value().lags()[2U] == 1 &&
+                   correlation.value().counts()[0U] == 1U &&
+                   correlation.value().counts()[1U] == 2U &&
+                   correlation.value().counts()[2U] == 1U,
+               "installed C053 correlation API failed")) {
+    return 1;
+  }
+
   std::cout << "VirtualSensorMath " << version::string << " consumer passed\n";
   return 0;
 }
