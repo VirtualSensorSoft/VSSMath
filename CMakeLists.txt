@@ -52,6 +52,10 @@ add_library(vss_math STATIC
   src/signal/Smoothing.cpp
   src/signal/TemporalUtilities.cpp
   src/signal/Convolution.cpp
+  src/signal/Resampling.cpp
+  src/signal/detail/ExactInteger.cpp
+  src/signal/detail/ExactRational.cpp
+  src/signal/detail/ResponseCertificate.cpp
   src/signal/Filtering.cpp
   src/ScientificExtras.cpp
   src/FirstMoment.cpp
