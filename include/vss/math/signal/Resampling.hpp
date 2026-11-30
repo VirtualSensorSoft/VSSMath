@@ -58,8 +58,8 @@ struct ResampleSpec final {
 /// @param spec Rational rate, FIR, response bands, and boundary policy.
 /// @param limits Simultaneous output, certificate, and workspace ceilings.
 /// @return Owned resampled output, or a diagnostic without partial output.
-[[nodiscard]] Result<Series> resample(const SeriesView&, const ResampleSpec&,
-                                      Limits);
+[[nodiscard]] Result<Series> resample(const SeriesView& source,
+                                      const ResampleSpec& spec, Limits limits);
 /// @brief Applies a centered anti-alias FIR before integer-rate decimation.
 /// @details This is the restricted `U=1` C054 operation. It uses reject
 ///          boundaries, verifies the fixed DC and anti-alias response
@@ -70,8 +70,9 @@ struct ResampleSpec final {
 /// @param antiAliasTaps Borrowed odd symmetric finite FIR prototype.
 /// @param limits Simultaneous output, certificate, and workspace ceilings.
 /// @return Owned decimated output, or a diagnostic without partial output.
-[[nodiscard]] Result<Series> decimate(const SeriesView&, Index, ConstVectorView,
-                                      Limits);
+[[nodiscard]] Result<Series> decimate(const SeriesView& source, Index factor,
+                                      ConstVectorView antiAliasTaps,
+                                      Limits limits);
 /// @brief Interpolates a timestamped series onto an irregular target grid.
 /// @details Exact source knots copy their row independently of adjacent
 ///          validity. Interior values use the immediately adjacent pair;
@@ -86,10 +87,10 @@ struct ResampleSpec final {
 /// @param policy Extrapolation and optional positive maximum interval width.
 /// @param limits Output and simultaneous mask-storage ceilings.
 /// @return Owned target-grid output, or a failure with no partial series.
-[[nodiscard]] Result<Series> interpolateIrregular(const SeriesView&,
-                                                  ConstVectorView,
-                                                  const InterpolateSpec&,
-                                                  Limits);
+[[nodiscard]] Result<Series> interpolateIrregular(const SeriesView& source,
+                                                  ConstVectorView targets,
+                                                  const InterpolateSpec& policy,
+                                                  Limits limits);
 
 } // namespace vss::math::signal
 

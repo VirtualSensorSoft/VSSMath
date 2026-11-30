@@ -1,0 +1,6 @@
+#ifndef VSS_MATH_SIGNAL_DETAIL_COUNTED_ALLOCATOR_HPP
+#define VSS_MATH_SIGNAL_DETAIL_COUNTED_ALLOCATOR_HPP
+
+#include "ExactInteger.hpp"
+
+#endif
