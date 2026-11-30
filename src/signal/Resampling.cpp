@@ -223,8 +223,14 @@ Result<Series> filterSeries(const SeriesView& source, Index up, Index down,
   const Index n = source.times().size();
   const Index d = source.rows().columns();
   const Index l = taps.size();
-  if (!source.uniformStep() || !std::isfinite(*source.uniformStep()) ||
-      *source.uniformStep() <= 0.0 || source.rows().rows() != n || d == 0U ||
+  const auto uniformStep = source.uniformStep();
+  if (!uniformStep.has_value()) {
+    return Result<Series>::failure(ErrorCode::InvalidDomain,
+                                   "uniform series cadence is required");
+  }
+  const Scalar sourceStep = uniformStep.value();
+  if (!std::isfinite(sourceStep) || sourceStep <= 0.0 ||
+      source.rows().rows() != n || d == 0U ||
       (!source.valid().empty() && source.valid().size() != n)) {
     return Result<Series>::failure(ErrorCode::InvalidDomain,
                                    "invalid uniform series");
@@ -242,13 +248,13 @@ Result<Series> filterSeries(const SeriesView& source, Index up, Index down,
     if ((i != 0U) &&
         std::abs((static_cast<long double>(source.times().at(i)) -
                   source.times().at(0)) -
-                 (static_cast<long double>(i) * *source.uniformStep())) >
+                 (static_cast<long double>(i) * sourceStep)) >
             8.0L * std::numeric_limits<Scalar>::epsilon() *
                 std::max(
-                    {static_cast<long double>(*source.uniformStep()),
+                    {static_cast<long double>(sourceStep),
                      std::abs(static_cast<long double>(source.times().at(i)) -
                               source.times().at(0)),
-                     static_cast<long double>(i) * *source.uniformStep()})) {
+                     static_cast<long double>(i) * sourceStep})) {
       return Result<Series>::failure(ErrorCode::InvalidDomain,
                                      "timestamps disagree with cadence");
     }
@@ -398,7 +404,7 @@ Result<Series> filterSeries(const SeriesView& source, Index up, Index down,
       Series out{.times = Vector(n),
                  .rows = Matrix(n, d),
                  .valid = Array<std::uint8_t>{},
-                 .uniform_step = source.uniformStep()};
+                 .uniform_step = sourceStep};
       ByteWorkspace mask(
           n, 1U, detail::CountedAllocator<std::uint8_t>(workspaceBudget));
       for (Index i = 0; i < n; ++i) {
@@ -435,7 +441,7 @@ Result<Series> filterSeries(const SeriesView& source, Index up, Index down,
       auto workspaceBudget = makeWorkspaceBudget(
           limits, scalarCount + m, (scalarCount * sizeof(Scalar)) + m);
       const long double outputStep =
-          static_cast<long double>(*source.uniformStep()) * down / up;
+          static_cast<long double>(sourceStep) * down / up;
       if (!std::isfinite(outputStep) ||
           outputStep > std::numeric_limits<Scalar>::max() ||
           static_cast<Scalar>(outputStep) <= 0.0) {
