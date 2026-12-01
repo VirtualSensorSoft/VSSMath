@@ -57,6 +57,15 @@ int main() {
     std::cerr << "singular similarity basis was not rejected\n";
     return 1;
   }
+  Matrix exactQ(2U, 2U);
+  exactQ.at(0U, 0U) = 1.0;
+  exactQ.at(1U, 1U) = 1.0;
+  const auto exactSimilarityError = verifiedSimilarityErrorInfinityNorm(
+      schur.view(), exactQ.view(), exactQ.view(), schur.view(), limits);
+  if (!exactSimilarityError || exactSimilarityError.value() != 0.0) {
+    std::cerr << "exact similarity did not preserve a zero residual\n";
+    return 1;
+  }
 
   Matrix stableBlock(2U, 2U);
   stableBlock.at(0U, 0U) = 0.0;

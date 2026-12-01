@@ -136,6 +136,44 @@ std::optional<bool> classifyTwo(ConstMatrixView matrix, Extent offset) {
   }
 }
 
+Result<bool> exactSimilarityResidualIsZero(ConstMatrixView original,
+                                           ConstMatrixView candidateQ,
+                                           ConstMatrixView candidateT,
+                                           Limits limits) {
+  try {
+    CertificateBudget budget(limits.bytes, limits.elements, 1U);
+    for (Extent row = 0U; row < original.rows(); ++row) {
+      for (Extent column = 0U; column < original.columns(); ++column) {
+        ExactRational left(budget, 0);
+        ExactRational right(budget, 0);
+        for (Extent inner = 0U; inner < original.columns(); ++inner) {
+          auto leftTerm =
+              ExactRational::fromBinary64(budget, original.at(row, inner));
+          leftTerm.multiply(ExactRational::fromBinary64(
+              budget, candidateQ.at(inner, column)));
+          left.add(leftTerm);
+
+          auto rightTerm =
+              ExactRational::fromBinary64(budget, candidateQ.at(row, inner));
+          rightTerm.multiply(ExactRational::fromBinary64(
+              budget, candidateT.at(inner, column)));
+          right.add(rightTerm);
+        }
+        left.subtract(right);
+        if (!left.isZero())
+          return Result<bool>::success(false);
+      }
+    }
+  } catch (const BudgetExceeded&) {
+    return Result<bool>::failure(ErrorCode::ResourceLimit,
+                                 "exact similarity check exceeded its budget");
+  } catch (const std::bad_alloc&) {
+    return Result<bool>::failure(ErrorCode::ResourceLimit,
+                                 "exact similarity storage was denied");
+  }
+  return Result<bool>::success(true);
+}
+
 } // namespace
 
 std::optional<bool>
@@ -417,6 +455,15 @@ verifiedSimilarityErrorInfinityNorm(ConstMatrixView original,
     return Result<Scalar>::failure(inverseNorm.status().code(),
                                    "similarity basis inverse was not verified");
   }
+
+  const auto exactZero =
+      exactSimilarityResidualIsZero(original, candidateQ, candidateT, limits);
+  if (!exactZero) {
+    return Result<Scalar>::failure(exactZero.status().code(),
+                                   "exact similarity check was not completed");
+  }
+  if (exactZero.value())
+    return Result<Scalar>::success(0.0);
 
   Scalar residualNorm = 0.0;
   for (Extent row = 0U; row < n; ++row) {
