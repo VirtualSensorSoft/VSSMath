@@ -58,6 +58,7 @@ add_library(vss_math STATIC
   src/signal/detail/ExactRational.cpp
   src/signal/detail/ResponseCertificate.cpp
   src/signal/Filtering.cpp
+  src/signal/FilteringTransforms.cpp
   src/ScientificExtras.cpp
   src/FirstMoment.cpp
   src/FourthMoment.cpp

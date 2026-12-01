@@ -3,16 +3,76 @@
 
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vss/math/Array.hpp>
 #include <vss/math/Core.hpp>
 #include <vss/math/Limits.hpp>
+#include <vss/math/Matrix.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/VectorView.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
+#include <vss/math/linear/Structured.hpp>
 #include <vss/math/signal/Dependence.hpp>
+#include <vss/math/signal/Resampling.hpp>
 
 namespace vss::math::signal {
+
+/// @brief Applies one fixed linear map independently to each series channel.
+/// @details The map dimensions must equal the source row count and requested
+///          target-time count. Every source row must be valid and finite. The
+///          map is called once per channel in increasing channel order; its
+///          returned vector must match the target-time count. The output owns
+///          the exact target axis, transformed rows, and an all-valid row
+///          mask. No cadence is inferred and no covariance is attached.
+class LinearSeriesSpec final {
+public:
+  /// @brief Creates a transform from a linear map and its target time axis.
+  LinearSeriesSpec(linear::LinearMap mapping, ConstVectorView targetTimes)
+      : transform_(std::move(mapping)), outputTimes_(targetTimes) {}
+
+  /// @brief Returns the fixed linear map.
+  [[nodiscard]] const linear::LinearMap& transform() const noexcept {
+    return transform_;
+  }
+
+  /// @brief Returns the finite, strictly increasing target-time axis.
+  [[nodiscard]] ConstVectorView outputTimes() const noexcept {
+    return outputTimes_;
+  }
+
+private:
+  linear::LinearMap transform_;
+  ConstVectorView outputTimes_;
+};
+
+/// @brief Propagates an input covariance through a fixed linear filter.
+/// @details Returns the owned matrix `F Σ Fᵀ`. `F` columns and both axes of
+///          `Σ` use the same caller-declared coordinate order. Symmetry and
+///          positive-semidefinite validation use the fixed scale-relative
+///          policy shared with C122; singular positive-semidefinite support is
+///          accepted without projection or jitter. Shape and complete
+///          workspace budgets are checked before scanning values. Products
+///          use exponent-scaled compensated accumulation; no partial matrix
+///          is published. Complexity is O(n³ + mn² + m²n), with bounded
+///          O(n² + mn + m²) storage.
+/// @param filter Finite `m` by `n` linear operator.
+/// @param jointCovariance Finite `n` by `n` covariance in filter-input order.
+/// @param limits Simultaneous element and byte ceilings.
+/// @return The owned `m` by `m` propagated covariance, or a shape, validation,
+///         resource, convergence, or representability failure.
+[[nodiscard]] Result<Matrix> filterCovariance(ConstMatrixView filter,
+                                              ConstMatrixView jointCovariance,
+                                              Limits limits);
+
+/// @brief Applies a fixed linear transform to every channel of a series.
+/// @details See `LinearSeriesSpec`. Target times and channel order are
+///          preserved exactly; callback errors propagate unchanged, thrown
+///          exceptions become `CallbackFailure`, and invalid input support or
+///          malformed masks fail without publishing a partial series.
+[[nodiscard]] Result<Series>
+linearTransformSeries(const SeriesView& series,
+                      const LinearSeriesSpec& transform, Limits limits);
 
 /// @brief Selects the retained part of a finite linear convolution.
 enum class ConvolutionMode : std::uint8_t {

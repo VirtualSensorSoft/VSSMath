@@ -5,14 +5,21 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <span>
+#include <stdexcept>
 #include <vss/math/Array.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
+#include <vss/math/Matrix.hpp>
+#include <vss/math/Result.hpp>
 #include <vss/math/Vector.hpp>
+#include <vss/math/linear/Structured.hpp>
 #include <vss/math/signal/Filtering.hpp>
+#include <vss/math/signal/Series.hpp>
 
 namespace {
 using namespace vss::math;
@@ -21,6 +28,9 @@ using namespace vss::math::signal;
 constexpr Limits ample{.elements = 100'000U,
                        .bytes = std::size_t{8U} * 1024U * 1024U,
                        .evaluations = 0U};
+constexpr Limits callbackAmple{.elements = 100'000U,
+                               .bytes = std::size_t{8U} * 1024U * 1024U,
+                               .evaluations = 8U};
 
 void close(Scalar actual, Scalar expected, Scalar tolerance = 1.0e-13) {
   if (std::abs(actual - expected) > tolerance) {
@@ -39,6 +49,356 @@ SolvePolicy certificationPolicy(Scalar absolute = 1.0e-12,
   policy.iteration.max_iterations = 16U;
   policy.iteration.max_evaluations = 0U;
   return policy;
+}
+
+void filterCovariancePreservesSharedStencilCorrelation() {
+  Matrix filter(2U, 3U);
+  filter.at(0U, 0U) = 0.5;
+  filter.at(0U, 1U) = 0.5;
+  filter.at(1U, 1U) = 0.5;
+  filter.at(1U, 2U) = 0.5;
+  Matrix jointCovariance(3U, 3U);
+  for (Index i = 0U; i < 3U; ++i) {
+    jointCovariance.at(i, i) = 1.0;
+  }
+
+  const auto result =
+      filterCovariance(filter.view(), jointCovariance.view(), ample);
+  VSS_CHECK(result);
+  VSS_CHECK(result.value().rows() == 2U);
+  VSS_CHECK(result.value().columns() == 2U);
+  close(result.value().at(0U, 0U), 0.5);
+  close(result.value().at(0U, 1U), 0.25);
+  close(result.value().at(1U, 0U), 0.25);
+  close(result.value().at(1U, 1U), 0.5);
+}
+
+void linearTransformSeriesPreservesTargetTimesAndChannelOrder() {
+  const Vector times{std::array<Scalar, 3U>{0.0, 1.0, 2.0}};
+  Matrix rows(3U, 2U);
+  rows.at(0U, 0U) = 1.0;
+  rows.at(1U, 0U) = 2.0;
+  rows.at(2U, 0U) = 3.0;
+  rows.at(0U, 1U) = 6.0;
+  rows.at(1U, 1U) = 8.0;
+  rows.at(2U, 1U) = 10.0;
+  const Vector outputTimes{std::array<Scalar, 3U>{0.25, 0.5, 1.75}};
+  std::array<Scalar, 2U> firstValues{};
+  Index calls = 0U;
+  const linear::LinearMap map{
+      .rows = 3U,
+      .columns = 3U,
+      .apply =
+          [&](ConstVectorView channel) {
+            if (calls < firstValues.size()) {
+              firstValues.at(calls) = channel.at(0U);
+            }
+            ++calls;
+            return Result<Vector>::success(Vector{std::array<Scalar, 3U>{
+                channel.at(0U), (channel.at(0U) + channel.at(1U)) * 0.5,
+                (channel.at(1U) + channel.at(2U)) * 0.5}});
+          },
+      .transpose = {}};
+  const SeriesView source{times.view(), rows.view(), {}, std::nullopt};
+  const auto result = linearTransformSeries(
+      source, LinearSeriesSpec{map, outputTimes.view()}, callbackAmple);
+
+  VSS_CHECK(result && result.value().rows.rows() == 3U);
+  VSS_CHECK(result.value().rows.columns() == 2U);
+  VSS_CHECK(result.value().times.at(0U) == outputTimes.at(0U));
+  VSS_CHECK(result.value().times.at(1U) == outputTimes.at(1U));
+  VSS_CHECK(result.value().times.at(2U) == outputTimes.at(2U));
+  VSS_CHECK(result.value().valid.view().size() == 3U);
+  VSS_CHECK(result.value().valid.view()[0U] == 1U);
+  VSS_CHECK(result.value().valid.view()[1U] == 1U);
+  VSS_CHECK(result.value().valid.view()[2U] == 1U);
+  VSS_CHECK(!result.value().uniform_step.has_value());
+  close(result.value().rows.at(0U, 0U), 1.0);
+  close(result.value().rows.at(0U, 1U), 6.0);
+  close(result.value().rows.at(1U, 0U), 1.5);
+  close(result.value().rows.at(1U, 1U), 7.0);
+  close(result.value().rows.at(2U, 0U), 2.5);
+  close(result.value().rows.at(2U, 1U), 9.0);
+  VSS_CHECK(calls == 2U);
+  VSS_CHECK(firstValues.at(0U) == 1.0);
+  VSS_CHECK(firstValues.at(1U) == 6.0);
+}
+
+void filterCovarianceRetainsCorrelatedAndJointCrossChannelTerms() {
+  Matrix scaledFilter(2U, 2U);
+  scaledFilter.at(0U, 0U) = 1.0;
+  scaledFilter.at(1U, 1U) = 6.0 / 5.0;
+  Matrix correlated(2U, 2U);
+  correlated.at(0U, 0U) = 1.0;
+  correlated.at(0U, 1U) = 1.0 / 3.0;
+  correlated.at(1U, 0U) = 1.0 / 3.0;
+  correlated.at(1U, 1U) = 1.0;
+  const auto deconvolved =
+      filterCovariance(scaledFilter.view(), correlated.view(), ample);
+  VSS_CHECK(deconvolved);
+  close(deconvolved.value().at(0U, 0U), 1.0);
+  close(deconvolved.value().at(0U, 1U), 2.0 / 5.0);
+  close(deconvolved.value().at(1U, 0U), 2.0 / 5.0);
+  close(deconvolved.value().at(1U, 1U), 36.0 / 25.0);
+
+  Matrix stackedFilter(2U, 4U);
+  stackedFilter.at(0U, 0U) = 0.5;
+  stackedFilter.at(0U, 1U) = 0.5;
+  stackedFilter.at(1U, 2U) = 0.5;
+  stackedFilter.at(1U, 3U) = 0.5;
+  Matrix joint(4U, 4U);
+  const std::array<std::array<Scalar, 4U>, 4U> entries{{
+      {{4.0, 0.0, 2.0, 1.0}},
+      {{0.0, 4.0, 1.0, 2.0}},
+      {{2.0, 1.0, 4.0, 0.0}},
+      {{1.0, 2.0, 0.0, 4.0}},
+  }};
+  for (Index row = 0U; row < 4U; ++row) {
+    for (Index column = 0U; column < 4U; ++column) {
+      joint.at(row, column) = entries.at(row).at(column);
+    }
+  }
+  const auto jointOutput =
+      filterCovariance(stackedFilter.view(), joint.view(), ample);
+  VSS_CHECK(jointOutput);
+  close(jointOutput.value().at(0U, 0U), 2.0);
+  close(jointOutput.value().at(0U, 1U), 1.5);
+  close(jointOutput.value().at(1U, 0U), 1.5);
+  close(jointOutput.value().at(1U, 1U), 2.0);
+}
+
+void filterCovarianceAcceptsSingularSupportAndRejectsInvalidInputs() {
+  Matrix filter(1U, 2U);
+  filter.at(0U, 0U) = 1.0;
+  filter.at(0U, 1U) = 1.0;
+  Matrix singular(2U, 2U);
+  singular.at(0U, 0U) = 1.0;
+  singular.at(0U, 1U) = 1.0;
+  singular.at(1U, 0U) = 1.0;
+  singular.at(1U, 1U) = 1.0;
+  const auto supported =
+      filterCovariance(filter.view(), singular.view(), ample);
+  VSS_CHECK(supported && supported.value().rows() == 1U);
+  close(supported.value().at(0U, 0U), 4.0);
+
+  Matrix identity(2U, 2U);
+  identity.at(0U, 0U) = 1.0;
+  identity.at(1U, 1U) = 1.0;
+  Matrix asymmetric(2U, 2U);
+  asymmetric.at(0U, 0U) = 1.0;
+  asymmetric.at(1U, 1U) = 1.0;
+  asymmetric.at(0U, 1U) = 0.25;
+  asymmetric.at(1U, 0U) = 0.2501;
+  const auto badSymmetry =
+      filterCovariance(identity.view(), asymmetric.view(), ample);
+  VSS_CHECK(!badSymmetry &&
+            badSymmetry.status().code() == ErrorCode::NotSymmetric);
+
+  Matrix indefinite(2U, 2U);
+  indefinite.at(0U, 0U) = 1.0;
+  indefinite.at(1U, 1U) = 1.0;
+  indefinite.at(0U, 1U) = 1.25;
+  indefinite.at(1U, 0U) = 1.25;
+  const auto badPsd =
+      filterCovariance(identity.view(), indefinite.view(), ample);
+  VSS_CHECK(!badPsd &&
+            badPsd.status().code() == ErrorCode::NotPositiveSemidefinite);
+
+  Matrix wrongShape(1U, 1U, 1.0);
+  const auto mismatch =
+      filterCovariance(filter.view(), wrongShape.view(), ample);
+  VSS_CHECK(!mismatch &&
+            mismatch.status().code() == ErrorCode::DimensionMismatch);
+
+  Matrix nonfiniteFilter(1U, 1U);
+  nonfiniteFilter.at(0U, 0U) = std::numeric_limits<Scalar>::infinity();
+  Matrix one(1U, 1U, 1.0);
+  const auto badFilter =
+      filterCovariance(nonfiniteFilter.view(), one.view(), ample);
+  VSS_CHECK(!badFilter &&
+            badFilter.status().code() == ErrorCode::NonFiniteInput);
+  Matrix nonfiniteCovariance(1U, 1U);
+  nonfiniteCovariance.at(0U, 0U) = std::numeric_limits<Scalar>::quiet_NaN();
+  const auto badCovariance =
+      filterCovariance(one.view(), nonfiniteCovariance.view(), ample);
+  VSS_CHECK(!badCovariance &&
+            badCovariance.status().code() == ErrorCode::NonFiniteInput);
+}
+
+void filterCovarianceHandlesScaledCancellationAndUnrepresentableOutput() {
+  Matrix filter(1U, 2U);
+  filter.at(0U, 0U) = 1.0e308;
+  filter.at(0U, 1U) = -1.0e308;
+  Matrix rankOne(2U, 2U, 1.0e308);
+  const auto cancelled = filterCovariance(filter.view(), rankOne.view(), ample);
+  VSS_CHECK(cancelled);
+  VSS_CHECK(cancelled.value().at(0U, 0U) == 0.0);
+
+  Matrix largeFilter(1U, 1U, std::numeric_limits<Scalar>::max());
+  Matrix unitCovariance(1U, 1U, 1.0);
+  const auto overflow =
+      filterCovariance(largeFilter.view(), unitCovariance.view(), ample);
+  VSS_CHECK(!overflow &&
+            overflow.status().code() == ErrorCode::NonFiniteResult);
+}
+
+void filterCovariancePreservesSmallRepresentableVariance() {
+  Matrix filter(1U, 2U);
+  filter.at(0U, 1U) = 1.0;
+  Matrix covariance(2U, 2U);
+  covariance.at(0U, 0U) = std::numeric_limits<Scalar>::max();
+  covariance.at(1U, 1U) = std::numeric_limits<Scalar>::denorm_min();
+
+  const auto result = filterCovariance(filter.view(), covariance.view(), ample);
+  VSS_CHECK(result);
+  VSS_CHECK(result.value().at(0U, 0U) ==
+            std::numeric_limits<Scalar>::denorm_min());
+}
+
+void filterCovarianceChecksElementAndByteBudgetsBeforeWork() {
+  Matrix filter(1U, 1U, 1.0);
+  Matrix covariance(1U, 1U, 1.0);
+  const auto elementLimited = filterCovariance(
+      filter.view(), covariance.view(),
+      Limits{.elements = 8U, .bytes = 1024U, .evaluations = 0U});
+  const auto byteLimited = filterCovariance(
+      filter.view(), covariance.view(),
+      Limits{.elements = 1024U, .bytes = 1U, .evaluations = 0U});
+  VSS_CHECK(!elementLimited &&
+            elementLimited.status().code() == ErrorCode::ResourceLimit);
+  VSS_CHECK(!byteLimited &&
+            byteLimited.status().code() == ErrorCode::ResourceLimit);
+}
+
+void linearTransformSeriesRejectsInvalidSupportBeforeCallback() {
+  const Vector times{std::array<Scalar, 2U>{0.0, 1.0}};
+  const Matrix rows(2U, 1U, 7.0);
+  const Vector target{std::array<Scalar, 1U>{0.5}};
+  Index calls = 0U;
+  const linear::LinearMap map{.rows = 1U,
+                              .columns = 2U,
+                              .apply =
+                                  [&](ConstVectorView) {
+                                    ++calls;
+                                    return Result<Vector>::success(
+                                        Vector{std::array<Scalar, 1U>{7.0}});
+                                  },
+                              .transpose = {}};
+  const std::array<std::uint8_t, 2U> missing{1U, 0U};
+  const auto invalidRow = linearTransformSeries(
+      SeriesView{times.view(), rows.view(), missing, std::nullopt},
+      LinearSeriesSpec{map, target.view()}, callbackAmple);
+  VSS_CHECK(!invalidRow &&
+            invalidRow.status().code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(calls == 0U);
+
+  const std::array<std::uint8_t, 2U> malformed{1U, 2U};
+  const auto invalidByte = linearTransformSeries(
+      SeriesView{times.view(), rows.view(), malformed, std::nullopt},
+      LinearSeriesSpec{map, target.view()}, callbackAmple);
+  VSS_CHECK(!invalidByte &&
+            invalidByte.status().code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(calls == 0U);
+}
+
+void linearTransformSeriesReportsCallbackFailuresWithoutPartialResults() {
+  const Vector times{std::array<Scalar, 2U>{0.0, 1.0}};
+  const Matrix rows(2U, 2U, 1.0);
+  const Vector target{std::array<Scalar, 1U>{0.5}};
+  Index calls = 0U;
+  const linear::LinearMap errorMap{
+      .rows = 1U,
+      .columns = 2U,
+      .apply =
+          [&](ConstVectorView) {
+            ++calls;
+            if (calls == 2U) {
+              return Result<Vector>::failure(ErrorCode::InvalidDomain,
+                                             "sentinel callback failure");
+            }
+            return Result<Vector>::success(Vector{std::array<Scalar, 1U>{1.0}});
+          },
+      .transpose = {}};
+  const auto callbackError = linearTransformSeries(
+      SeriesView{times.view(), rows.view(), {}, std::nullopt},
+      LinearSeriesSpec{errorMap, target.view()}, callbackAmple);
+  VSS_CHECK(!callbackError &&
+            callbackError.status().code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(callbackError.status().message() == "sentinel callback failure");
+  VSS_CHECK(calls == 2U);
+
+  const linear::LinearMap throwingMap{
+      .rows = 1U,
+      .columns = 2U,
+      .apply = [](ConstVectorView) -> Result<Vector> {
+        throw std::runtime_error("map failure");
+      },
+      .transpose = {}};
+  const auto thrown = linearTransformSeries(
+      SeriesView{times.view(), rows.view(), {}, std::nullopt},
+      LinearSeriesSpec{throwingMap, target.view()}, callbackAmple);
+  VSS_CHECK(!thrown && thrown.status().code() == ErrorCode::CallbackFailure);
+
+  const linear::LinearMap wrongShapeMap{
+      .rows = 1U,
+      .columns = 2U,
+      .apply =
+          [](ConstVectorView) {
+            return Result<Vector>::success(
+                Vector{std::array<Scalar, 2U>{1.0, 2.0}});
+          },
+      .transpose = {}};
+  const auto wrongShape = linearTransformSeries(
+      SeriesView{times.view(), rows.view(), {}, std::nullopt},
+      LinearSeriesSpec{wrongShapeMap, target.view()}, callbackAmple);
+  VSS_CHECK(!wrongShape &&
+            wrongShape.status().code() == ErrorCode::DimensionMismatch);
+
+  const linear::LinearMap nonfiniteMap{
+      .rows = 1U,
+      .columns = 2U,
+      .apply =
+          [](ConstVectorView) {
+            return Result<Vector>::success(Vector{std::array<Scalar, 1U>{
+                std::numeric_limits<Scalar>::quiet_NaN()}});
+          },
+      .transpose = {}};
+  const auto nonfinite = linearTransformSeries(
+      SeriesView{times.view(), rows.view(), {}, std::nullopt},
+      LinearSeriesSpec{nonfiniteMap, target.view()}, callbackAmple);
+  VSS_CHECK(!nonfinite &&
+            nonfinite.status().code() == ErrorCode::NonFiniteInput);
+}
+
+void linearTransformSeriesPreflightsOutputAndCallbackLimits() {
+  const Vector times{std::array<Scalar, 2U>{0.0, 1.0}};
+  const Matrix rows(2U, 1U, 1.0);
+  const Vector target{std::array<Scalar, 1U>{0.5}};
+  Index calls = 0U;
+  const linear::LinearMap map{
+      .rows = 1U,
+      .columns = 2U,
+      .apply =
+          [&](ConstVectorView values) {
+            ++calls;
+            return Result<Vector>::success(
+                Vector{std::array<Scalar, 1U>{values.at(0U) + values.at(1U)}});
+          },
+      .transpose = {}};
+  const SeriesView source{times.view(), rows.view(), {}, std::nullopt};
+  const auto byteLimited = linearTransformSeries(
+      source, LinearSeriesSpec{map, target.view()},
+      Limits{.elements = 100U, .bytes = 1U, .evaluations = 8U});
+  VSS_CHECK(!byteLimited &&
+            byteLimited.status().code() == ErrorCode::ResourceLimit);
+  VSS_CHECK(calls == 0U);
+
+  const auto callLimited = linearTransformSeries(
+      source, LinearSeriesSpec{map, target.view()},
+      Limits{.elements = 100U, .bytes = 1024U, .evaluations = 0U});
+  VSS_CHECK(!callLimited &&
+            callLimited.status().code() == ErrorCode::ResourceLimit);
+  VSS_CHECK(calls == 0U);
 }
 
 void firImpulseAndSplitBlocksPreserveNewestFirstHistory() {
@@ -296,6 +656,16 @@ void iirEmptyCascadeIsIdentityAndFailuresAreAtomic() {
 } // namespace
 
 int main() {
+  filterCovariancePreservesSharedStencilCorrelation();
+  filterCovarianceRetainsCorrelatedAndJointCrossChannelTerms();
+  filterCovarianceAcceptsSingularSupportAndRejectsInvalidInputs();
+  filterCovarianceHandlesScaledCancellationAndUnrepresentableOutput();
+  filterCovariancePreservesSmallRepresentableVariance();
+  filterCovarianceChecksElementAndByteBudgetsBeforeWork();
+  linearTransformSeriesPreservesTargetTimesAndChannelOrder();
+  linearTransformSeriesRejectsInvalidSupportBeforeCallback();
+  linearTransformSeriesReportsCallbackFailuresWithoutPartialResults();
+  linearTransformSeriesPreflightsOutputAndCallbackLimits();
   firImpulseAndSplitBlocksPreserveNewestFirstHistory();
   firUsesCallerHistoryAndEmptyBlockPreservesIt();
   firValidatesShapeFiniteInputsAndLimits();
