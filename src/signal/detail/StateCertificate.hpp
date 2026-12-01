@@ -24,6 +24,12 @@ verifiedInverseInfinityNorm(ConstMatrixView matrix,
 [[nodiscard]] std::optional<bool>
 classifyBlockUpperTriangularStability(ConstMatrixView matrix);
 
+/// @brief Proves stability when an outward-enclosed power has norm below one.
+/// @return `true` when proved, `false` when inconclusive; never classifies an
+///         inconclusive matrix as unstable.
+[[nodiscard]] Result<bool> certifyContractivePower(ConstMatrixView matrix,
+                                                   Limits limits);
+
 } // namespace vss::math::signal::detail
 
 #endif

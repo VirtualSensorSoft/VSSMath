@@ -379,6 +379,50 @@ void transferResponseAppliesDelaysAndRejectsUnstableSystems() {
                    Complex{14.0, 0.0}),
           0.0, 1.0e-11);
   }
+
+  Matrix denseStable(3U, 3U);
+  const Scalar denseCoefficients[3U][3U] = {{3.0 / 8.0, -1.0 / 8.0, 1.0 / 8.0},
+                                            {3.0 / 8.0, -1.0 / 8.0, -3.0 / 8.0},
+                                            {1.0 / 2.0, -1.0 / 2.0, 0.0}};
+  for (Index row = 0U; row < 3U; ++row) {
+    for (Index column = 0U; column < 3U; ++column) {
+      denseStable.at(row, column) = denseCoefficients[row][column];
+    }
+  }
+  const Vector denseInput(3U, 0.0);
+  const Vector denseOutput(3U, 0.0);
+  const LinearSystem denseSystem{
+      {}, denseStable.view(), denseInput.view(), denseOutput.view(), 0.0, 0.0};
+  const auto denseResponse = transferResponse(denseSystem, dc.view(), ample);
+  VSS_CHECK(denseResponse);
+  if (denseResponse) {
+    close(std::abs(denseResponse.value().response.view()[0U]), 0.0);
+  }
+
+  Matrix nearPole(1U, 1U, 1.0 - std::ldexp(1.0, -20));
+  const Vector scalarOne(1U, 1.0);
+  const LinearSystem nearPoleSystem{
+      {}, nearPole.view(), scalarOne.view(), scalarOne.view(), 0.0, 0.0};
+  const auto nearPoleResponse =
+      transferResponse(nearPoleSystem, dc.view(), ample);
+  VSS_CHECK(nearPoleResponse);
+  if (nearPoleResponse) {
+    close(std::abs(nearPoleResponse.value().response.view()[0U] -
+                   Complex{1048576.0, 0.0}),
+          0.0, 1.0e-8);
+  }
+
+  Matrix marginal(1U, 1U, 1.0);
+  const LinearSystem marginalSystem{
+      {}, marginal.view(), scalarOne.view(), scalarOne.view(), 0.0, 0.0};
+  fails(transferResponse(marginalSystem, dc.view(), ample),
+        ErrorCode::InvalidDomain);
+  Matrix maskedUnstable(1U, 1U, 2.0);
+  const Vector zero(1U, 0.0);
+  const LinearSystem maskedSystem{
+      {}, maskedUnstable.view(), zero.view(), zero.view(), 0.0, 0.0};
+  fails(transferResponse(maskedSystem, dc.view(), ample),
+        ErrorCode::InvalidDomain);
   const std::array<SOS, 1U> unstable{{SOS{0.0, 0.0, 0.0, -1.0, 0.0}}};
   fails(transferResponse(LinearSystem{unstable, std::nullopt, std::nullopt,
                                       std::nullopt, 0.0, 0.0},

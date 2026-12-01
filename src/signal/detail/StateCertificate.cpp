@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <new>
+#include <vector>
 #include <vss/math/Error.hpp>
 
 namespace vss::math::signal::detail {
@@ -67,6 +69,24 @@ bool cut(ConstMatrixView matrix, Extent boundary) noexcept {
     }
   }
   return true;
+}
+
+struct Enclosure final {
+  Scalar lower;
+  Scalar upper;
+};
+
+Enclosure product(Enclosure left, Scalar right) noexcept {
+  if (right == 0.0)
+    return {0.0, 0.0};
+  const Scalar a = left.lower * right;
+  const Scalar b = left.upper * right;
+  return {std::nextafter(std::min(a, b), negativeInfinity),
+          std::nextafter(std::max(a, b), positiveInfinity)};
+}
+
+Enclosure sum(Enclosure left, Enclosure right) noexcept {
+  return {addDown(left.lower, right.lower), addUp(left.upper, right.upper)};
 }
 
 std::optional<bool> classifyOne(ConstMatrixView matrix,
@@ -141,6 +161,78 @@ classifyBlockUpperTriangularStability(ConstMatrixView matrix) {
     begin += 2U;
   }
   return true;
+}
+
+Result<bool> certifyContractivePower(ConstMatrixView matrix, Limits limits) {
+  const Extent n = matrix.rows();
+  if (n != matrix.columns()) {
+    return Result<bool>::failure(ErrorCode::DimensionMismatch,
+                                 "state matrix must be square");
+  }
+  if (!std::numeric_limits<Scalar>::is_iec559 ||
+      std::fegetround() != FE_TONEAREST) {
+    return Result<bool>::failure(
+        ErrorCode::NoConvergence,
+        "verified arithmetic requires IEEE round-to-nearest");
+  }
+  if (n == 0U)
+    return Result<bool>::success(true);
+  if (n > std::numeric_limits<std::size_t>::max() / n) {
+    return Result<bool>::failure(ErrorCode::SizeOverflow,
+                                 "state certificate extent overflow");
+  }
+  const std::size_t square = static_cast<std::size_t>(n) * n;
+  constexpr std::size_t scalarsPerEntry = 4U;
+  if (square > limits.elements / scalarsPerEntry ||
+      square > std::numeric_limits<std::size_t>::max() /
+                   (scalarsPerEntry * sizeof(Scalar)) ||
+      square * scalarsPerEntry * sizeof(Scalar) > limits.bytes) {
+    return Result<bool>::failure(ErrorCode::ResourceLimit,
+                                 "state certificate workspace exceeds limits");
+  }
+  try {
+    std::vector<Enclosure> power(square);
+    std::vector<Enclosure> next(square);
+    for (Extent row = 0U; row < n; ++row) {
+      for (Extent column = 0U; column < n; ++column) {
+        const Scalar value = matrix.at(row, column);
+        if (!std::isfinite(value)) {
+          return Result<bool>::failure(ErrorCode::NonFiniteInput,
+                                       "state matrix must be finite");
+        }
+        power[static_cast<std::size_t>(row) * n + column] = {value, value};
+      }
+    }
+    for (std::size_t iteration = 0U; iteration < 128U; ++iteration) {
+      Scalar norm = 0.0;
+      for (Extent row = 0U; row < n; ++row) {
+        Scalar rowNorm = 0.0;
+        for (Extent column = 0U; column < n; ++column) {
+          Enclosure value{0.0, 0.0};
+          for (Extent inner = 0U; inner < n; ++inner) {
+            const auto term =
+                product(power[static_cast<std::size_t>(row) * n + inner],
+                        matrix.at(inner, column));
+            value = sum(value, term);
+          }
+          if (!std::isfinite(value.lower) || !std::isfinite(value.upper)) {
+            return Result<bool>::success(false);
+          }
+          next[static_cast<std::size_t>(row) * n + column] = value;
+          rowNorm = addUp(
+              rowNorm, std::max(std::abs(value.lower), std::abs(value.upper)));
+        }
+        norm = std::max(norm, rowNorm);
+      }
+      if (norm < 1.0)
+        return Result<bool>::success(true);
+      power.swap(next);
+    }
+  } catch (const std::bad_alloc&) {
+    return Result<bool>::failure(ErrorCode::ResourceLimit,
+                                 "state certificate allocation was denied");
+  }
+  return Result<bool>::success(false);
 }
 
 Result<Scalar> verifiedInverseInfinityNorm(ConstMatrixView matrix,

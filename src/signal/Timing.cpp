@@ -967,14 +967,23 @@ Wide outwardUp(Wide value) {
   return std::nextafter(value, std::numeric_limits<Wide>::infinity());
 }
 
-bool certifiesStateStability(ConstMatrixView state) {
+Result<std::optional<bool>> certifiesStateStability(ConstMatrixView state,
+                                                    Limits limits) {
   if (const auto blockResult =
           detail::classifyBlockUpperTriangularStability(state)) {
-    return *blockResult;
+    return Result<std::optional<bool>>::success(blockResult);
+  }
+  const auto powerResult = detail::certifyContractivePower(state, limits);
+  if (!powerResult) {
+    return Result<std::optional<bool>>::failure(
+        powerResult.status().code(), "state stability workspace denied");
+  }
+  if (powerResult.value()) {
+    return Result<std::optional<bool>>::success(true);
   }
   const Index dimension = state.rows();
   if (dimension == 0U) {
-    return true;
+    return Result<std::optional<bool>>::success(true);
   }
   bool diagonal = true;
   Wide maximumRowBound = 0.0L;
@@ -992,12 +1001,15 @@ bool certifiesStateStability(ConstMatrixView state) {
   if (diagonal) {
     for (Index i = 0U; i < dimension; ++i) {
       if (!(std::abs(state.at(i, i)) < 1.0)) {
-        return false;
+        return Result<std::optional<bool>>::success(false);
       }
     }
-    return true;
+    return Result<std::optional<bool>>::success(true);
   }
-  return maximumRowBound < 1.0L;
+  if (maximumRowBound < 1.0L) {
+    return Result<std::optional<bool>>::success(true);
+  }
+  return Result<std::optional<bool>>::success(std::nullopt);
 }
 
 Result<WideComplex> solveState(ConstMatrixView state, ConstVectorView input,
@@ -1177,15 +1189,14 @@ Result<FilterResponse> transferResponse(const LinearSystem& system,
         }
       }
     }
-    if (!certifiesStateStability(state)) {
-      bool diagonal = true;
-      for (Index row = 0U; row < dimension; ++row) {
-        for (Index column = 0U; column < dimension; ++column) {
-          diagonal =
-              diagonal && (row == column || state.at(row, column) == 0.0);
-        }
-      }
-      if (diagonal) {
+    const auto stability = certifiesStateStability(state, limits);
+    if (!stability) {
+      return fail<FilterResponse>(
+          stability.status().code(),
+          "state stability certificate resource failure");
+    }
+    if (!stability.value() || !*stability.value()) {
+      if (stability.value() && !*stability.value()) {
         return fail<FilterResponse>(
             ErrorCode::InvalidDomain,
             "state-space system is unstable or marginal");

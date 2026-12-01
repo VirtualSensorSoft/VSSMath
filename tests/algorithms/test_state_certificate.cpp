@@ -1,5 +1,6 @@
 #include "signal/detail/StateCertificate.hpp"
 
+#include <cmath>
 #include <iostream>
 #include <limits>
 #include <vss/math/Matrix.hpp>
@@ -7,6 +8,7 @@
 int main() {
   using namespace vss::math;
   using namespace vss::math::signal::detail;
+  constexpr Limits limits{.elements = 128U, .bytes = 4096U, .evaluations = 0U};
 
   Matrix stableBlock(2U, 2U);
   stableBlock.at(0U, 0U) = 0.0;
@@ -40,6 +42,23 @@ int main() {
     return 1;
   }
 
+  Matrix denseStable(3U, 3U);
+  const Scalar denseCoefficients[3U][3U] = {{3.0 / 8.0, -1.0 / 8.0, 1.0 / 8.0},
+                                            {3.0 / 8.0, -1.0 / 8.0, -3.0 / 8.0},
+                                            {1.0 / 2.0, -1.0 / 2.0, 0.0}};
+  for (Extent row = 0U; row < 3U; ++row) {
+    for (Extent column = 0U; column < 3U; ++column) {
+      denseStable.at(row, column) = denseCoefficients[row][column];
+    }
+  }
+  const auto denseCertificate =
+      certifyContractivePower(denseStable.view(), limits);
+  if (!denseCertificate || !denseCertificate.value()) {
+    std::cerr << "dense stable matrix did not obtain a contractive-power "
+                 "certificate\n";
+    return 1;
+  }
+
   Matrix matrix(2U, 2U);
   matrix.at(0U, 0U) = 1.0;
   matrix.at(0U, 1U) = 1.0;
@@ -52,7 +71,6 @@ int main() {
   inverse.at(1U, 0U) = 0.0;
   inverse.at(1U, 1U) = 0.5;
 
-  constexpr Limits limits{.elements = 128U, .bytes = 4096U, .evaluations = 0U};
   const auto verified =
       verifiedInverseInfinityNorm(matrix.view(), inverse.view(), limits);
   if (!verified || verified.value() < 1.5) {
@@ -89,12 +107,35 @@ int main() {
     return 1;
   }
 
+  Matrix nearlySingular(2U, 2U);
+  nearlySingular.at(0U, 0U) = std::ldexp(1.0, -30);
+  nearlySingular.at(1U, 1U) = 1.0;
+  Matrix misleadingInverse(2U, 2U);
+  misleadingInverse.at(1U, 1U) = 1.0;
+  const auto nearlySingularRejected = verifiedInverseInfinityNorm(
+      nearlySingular.view(), misleadingInverse.view(), limits);
+  if (nearlySingularRejected ||
+      nearlySingularRejected.status().code() != ErrorCode::NoConvergence) {
+    std::cerr << "near-singular inverse defect was not rejected\n";
+    return 1;
+  }
+
   const auto resourceRejected = verifiedInverseInfinityNorm(
       matrix.view(), inverse.view(),
       Limits{.elements = 3U, .bytes = 4096U, .evaluations = 0U});
   if (resourceRejected ||
       resourceRejected.status().code() != ErrorCode::ResourceLimit) {
     std::cerr << "inverse workspace limit was not enforced\n";
+    return 1;
+  }
+
+  Matrix huge(1U, 1U, std::numeric_limits<Scalar>::max());
+  Matrix twice(1U, 1U, 2.0);
+  const auto overflowRejected =
+      verifiedInverseInfinityNorm(huge.view(), twice.view(), limits);
+  if (overflowRejected ||
+      overflowRejected.status().code() != ErrorCode::NonFiniteResult) {
+    std::cerr << "overflowing inverse residual was not rejected\n";
     return 1;
   }
 
