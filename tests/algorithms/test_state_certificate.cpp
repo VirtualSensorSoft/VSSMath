@@ -1,11 +1,53 @@
 #include "signal/detail/StateCertificate.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
 #include <vss/math/Matrix.hpp>
 #include <vss/math/Vector.hpp>
+
+namespace {
+
+vss::math::Matrix approximateInverse(const vss::math::Matrix& matrix) {
+  using namespace vss::math;
+  const Extent n = matrix.rows();
+  Matrix augmented(n, 2U * n);
+  for (Extent row = 0U; row < n; ++row) {
+    for (Extent column = 0U; column < n; ++column)
+      augmented.at(row, column) = matrix.at(row, column);
+    augmented.at(row, n + row) = 1.0;
+  }
+  for (Extent pivot = 0U; pivot < n; ++pivot) {
+    Extent best = pivot;
+    for (Extent row = pivot + 1U; row < n; ++row) {
+      if (std::abs(augmented.at(row, pivot)) >
+          std::abs(augmented.at(best, pivot)))
+        best = row;
+    }
+    for (Extent column = 0U; column < 2U * n; ++column)
+      std::swap(augmented.at(pivot, column), augmented.at(best, column));
+    const Scalar diagonal = augmented.at(pivot, pivot);
+    for (Extent column = 0U; column < 2U * n; ++column)
+      augmented.at(pivot, column) /= diagonal;
+    for (Extent row = 0U; row < n; ++row) {
+      if (row == pivot)
+        continue;
+      const Scalar factor = augmented.at(row, pivot);
+      for (Extent column = 0U; column < 2U * n; ++column)
+        augmented.at(row, column) -= factor * augmented.at(pivot, column);
+    }
+  }
+  Matrix inverse(n, n);
+  for (Extent row = 0U; row < n; ++row) {
+    for (Extent column = 0U; column < n; ++column)
+      inverse.at(row, column) = augmented.at(row, n + column);
+  }
+  return inverse;
+}
+
+} // namespace
 
 int main() {
   using namespace vss::math;
@@ -133,6 +175,72 @@ int main() {
   if (!denseCertificate || !denseCertificate.value()) {
     std::cerr << "dense stable matrix did not obtain a contractive-power "
                  "certificate\n";
+    return 1;
+  }
+  constexpr Limits schurLimits{
+      .elements = 2048U, .bytes = 32768U, .evaluations = 0U};
+  const auto denseCandidate =
+      makeSchurCandidate(denseStable.view(), schurLimits);
+  if (!denseCandidate || denseCandidate.value().sweeps == 0U ||
+      denseCandidate.value().q.rows() != 3U ||
+      denseCandidate.value().t.rows() != 3U ||
+      denseCandidate.value().t.at(2U, 0U) != 0.0) {
+    std::cerr << "dense matrix did not produce a real-Schur candidate\n";
+    return 1;
+  }
+  Matrix scaledDense(3U, 3U);
+  for (Extent row = 0U; row < 3U; ++row) {
+    for (Extent column = 0U; column < 3U; ++column) {
+      scaledDense.at(row, column) = std::ldexp(
+          denseStable.at(row, column), -denseCandidate.value().scaleExponent);
+    }
+  }
+  const Matrix inverseDenseQ = approximateInverse(denseCandidate.value().q);
+  const auto denseResidual = verifiedSimilarityErrorInfinityNorm(
+      scaledDense.view(), denseCandidate.value().q.view(), inverseDenseQ.view(),
+      denseCandidate.value().t.view(), schurLimits);
+  if (!denseResidual || denseResidual.value() > 1.0e-12) {
+    std::cerr << "Francis candidate failed original-matrix similarity check"
+              << " (status=" << static_cast<int>(denseResidual.status().code());
+    if (denseResidual)
+      std::cerr << ", bound=" << denseResidual.value();
+    std::cerr << ")\n";
+    return 1;
+  }
+  const auto cappedCandidate =
+      makeSchurCandidate(denseStable.view(), schurLimits, 0U);
+  if (cappedCandidate ||
+      cappedCandidate.status().code() != ErrorCode::NoConvergence) {
+    std::cerr << "Francis candidate ignored its global sweep cap\n";
+    return 1;
+  }
+  Matrix schurBlocks(3U, 3U);
+  schurBlocks.at(0U, 0U) = -0.5;
+  schurBlocks.at(0U, 1U) = 0.75;
+  schurBlocks.at(0U, 2U) = 2.0;
+  schurBlocks.at(1U, 0U) = -0.75;
+  schurBlocks.at(1U, 1U) = -0.5;
+  schurBlocks.at(2U, 2U) = 0.25;
+  const auto blockCandidate =
+      makeSchurCandidate(schurBlocks.view(), schurLimits);
+  if (!blockCandidate || blockCandidate.value().sweeps != 0U ||
+      blockCandidate.value().t.at(0U, 2U) != 0.5) {
+    std::cerr << "already-Hessenberg Schur blocks were not preserved\n";
+    return 1;
+  }
+  Matrix scaledBlocks(3U, 3U);
+  for (Extent row = 0U; row < 3U; ++row) {
+    for (Extent column = 0U; column < 3U; ++column) {
+      scaledBlocks.at(row, column) = std::ldexp(
+          schurBlocks.at(row, column), -blockCandidate.value().scaleExponent);
+    }
+  }
+  const auto blockResidual = verifiedSimilarityErrorInfinityNorm(
+      scaledBlocks.view(), blockCandidate.value().q.view(),
+      blockCandidate.value().q.view(), blockCandidate.value().t.view(),
+      schurLimits);
+  if (!blockResidual || blockResidual.value() != 0.0) {
+    std::cerr << "already-Hessenberg candidate failed exact similarity proof\n";
     return 1;
   }
 

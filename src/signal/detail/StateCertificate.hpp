@@ -1,13 +1,30 @@
 #ifndef VSS_MATH_SIGNAL_DETAIL_STATE_CERTIFICATE_HPP
 #define VSS_MATH_SIGNAL_DETAIL_STATE_CERTIFICATE_HPP
 
+#include <limits>
 #include <optional>
 #include <vss/math/Limits.hpp>
+#include <vss/math/Matrix.hpp>
 #include <vss/math/MatrixView.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/VectorView.hpp>
 
 namespace vss::math::signal::detail {
+
+/// @brief Private, unverified real-Schur candidate for subsequent
+/// certification.
+struct SchurCandidate final {
+  Matrix q;
+  Matrix t;
+  int scaleExponent{};
+  Extent sweeps{};
+};
+
+/// @brief Constructs a bounded Hessenberg/Francis candidate without certifying
+/// it.
+[[nodiscard]] Result<SchurCandidate>
+makeSchurCandidate(ConstMatrixView matrix, Limits limits,
+                   Extent sweepCap = std::numeric_limits<Extent>::max());
 
 /// @brief Verifies a candidate inverse and bounds the inverse infinity norm.
 /// @details Forms an outward-rounded enclosure of I - matrix*candidateInverse.
