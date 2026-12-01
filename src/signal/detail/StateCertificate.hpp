@@ -26,6 +26,18 @@ verifiedResidualInfinityNorm(ConstMatrixView matrix, ConstVectorView candidate,
                              ConstVectorView rightHandSide,
                              Scalar inputRadius = 0.0);
 
+/// @brief Bounds the similarity error for a candidate Schur decomposition.
+/// @details Verifies a supplied inverse of `candidateQ`, encloses
+///          `original*candidateQ - candidateQ*candidateT` from the original
+///          matrix entries, and bounds its induced infinity norm after the
+///          inverse-basis correction. This private seam makes no eigenvalue
+///          classification claim.
+[[nodiscard]] Result<Scalar>
+verifiedSimilarityErrorInfinityNorm(ConstMatrixView original,
+                                    ConstMatrixView candidateQ,
+                                    ConstMatrixView candidateInverseQ,
+                                    ConstMatrixView candidateT, Limits limits);
+
 /// @brief Classifies an exact real block-upper-triangular matrix with 1x1/2x2
 ///        diagonal blocks using outward enclosures of the strict Schur test.
 /// @return Engaged only when this structure proves stable or unstable; an

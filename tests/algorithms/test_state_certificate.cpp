@@ -12,6 +12,52 @@ int main() {
   using namespace vss::math::signal::detail;
   constexpr Limits limits{.elements = 128U, .bytes = 4096U, .evaluations = 0U};
 
+  Matrix original(2U, 2U);
+  original.at(0U, 0U) = 0.5;
+  original.at(0U, 1U) = -0.125;
+  original.at(1U, 0U) = std::ldexp(1.0, -14);
+  original.at(1U, 1U) = 0.25;
+  Matrix q(2U, 2U);
+  q.at(0U, 0U) = 1.0;
+  q.at(0U, 1U) = 1.0;
+  q.at(1U, 1U) = 2.0;
+  Matrix inverseQ(2U, 2U);
+  inverseQ.at(0U, 0U) = 1.0;
+  inverseQ.at(0U, 1U) = -0.5;
+  inverseQ.at(1U, 1U) = 0.5;
+  Matrix schur(2U, 2U);
+  schur.at(0U, 0U) = 0.5;
+  schur.at(1U, 1U) = 0.25;
+  const auto similarityError = verifiedSimilarityErrorInfinityNorm(
+      original.view(), q.view(), inverseQ.view(), schur.view(), limits);
+  if (!similarityError || similarityError.value() < std::ldexp(3.0, -14)) {
+    std::cerr << "similarity residual omitted the original-A defect\n";
+    return 1;
+  }
+  if (similarityError.value() > std::ldexp(3.0, -14) + 1.0e-12) {
+    std::cerr << "similarity residual enclosure is excessively wide\n";
+    return 1;
+  }
+  Matrix perturbedSchur(schur);
+  perturbedSchur.at(0U, 0U) += std::ldexp(1.0, -10);
+  const auto perturbedSimilarityError = verifiedSimilarityErrorInfinityNorm(
+      original.view(), q.view(), inverseQ.view(), perturbedSchur.view(),
+      limits);
+  if (!perturbedSimilarityError ||
+      perturbedSimilarityError.value() <= similarityError.value()) {
+    std::cerr << "similarity proof ignored a perturbed Schur candidate\n";
+    return 1;
+  }
+  Matrix singularQ(2U, 2U);
+  const auto singularSimilarity = verifiedSimilarityErrorInfinityNorm(
+      original.view(), singularQ.view(), singularQ.view(), schur.view(),
+      limits);
+  if (singularSimilarity ||
+      singularSimilarity.status().code() != ErrorCode::NoConvergence) {
+    std::cerr << "singular similarity basis was not rejected\n";
+    return 1;
+  }
+
   Matrix stableBlock(2U, 2U);
   stableBlock.at(0U, 0U) = 0.0;
   stableBlock.at(0U, 1U) = -0.5;

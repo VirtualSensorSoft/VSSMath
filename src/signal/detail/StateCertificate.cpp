@@ -384,4 +384,74 @@ Result<Scalar> verifiedResidualInfinityNorm(ConstMatrixView matrix,
   return Result<Scalar>::success(norm);
 }
 
+Result<Scalar>
+verifiedSimilarityErrorInfinityNorm(ConstMatrixView original,
+                                    ConstMatrixView candidateQ,
+                                    ConstMatrixView candidateInverseQ,
+                                    ConstMatrixView candidateT, Limits limits) {
+  const Extent n = original.rows();
+  if (n != original.columns() || candidateQ.rows() != n ||
+      candidateQ.columns() != n || candidateInverseQ.rows() != n ||
+      candidateInverseQ.columns() != n || candidateT.rows() != n ||
+      candidateT.columns() != n) {
+    return Result<Scalar>::failure(
+        ErrorCode::DimensionMismatch,
+        "similarity certificate requires equal square matrices");
+  }
+  for (Extent row = 0U; row < n; ++row) {
+    for (Extent column = 0U; column < n; ++column) {
+      if (!std::isfinite(original.at(row, column)) ||
+          !std::isfinite(candidateQ.at(row, column)) ||
+          !std::isfinite(candidateInverseQ.at(row, column)) ||
+          !std::isfinite(candidateT.at(row, column))) {
+        return Result<Scalar>::failure(
+            ErrorCode::NonFiniteInput,
+            "similarity certificate matrices must be finite");
+      }
+    }
+  }
+
+  const auto inverseNorm =
+      verifiedInverseInfinityNorm(candidateQ, candidateInverseQ, limits);
+  if (!inverseNorm) {
+    return Result<Scalar>::failure(inverseNorm.status().code(),
+                                   "similarity basis inverse was not verified");
+  }
+
+  Scalar residualNorm = 0.0;
+  for (Extent row = 0U; row < n; ++row) {
+    Scalar rowNorm = 0.0;
+    for (Extent column = 0U; column < n; ++column) {
+      Enclosure left{0.0, 0.0};
+      Enclosure right{0.0, 0.0};
+      for (Extent inner = 0U; inner < n; ++inner) {
+        left = sum(left,
+                   multiply({original.at(row, inner), original.at(row, inner)},
+                            candidateQ.at(inner, column)));
+        right =
+            sum(right,
+                multiply({candidateQ.at(row, inner), candidateQ.at(row, inner)},
+                         candidateT.at(inner, column)));
+      }
+      const Enclosure residual{subtractDown(left.lower, right.upper),
+                               subtractUp(left.upper, right.lower)};
+      if (!std::isfinite(residual.lower) || !std::isfinite(residual.upper)) {
+        return Result<Scalar>::failure(
+            ErrorCode::NonFiniteResult,
+            "similarity residual enclosure is not finite");
+      }
+      rowNorm = addUp(rowNorm, magnitude(residual));
+    }
+    residualNorm = std::max(residualNorm, rowNorm);
+  }
+
+  const Scalar error =
+      std::nextafter(inverseNorm.value() * residualNorm, positiveInfinity);
+  if (!std::isfinite(error)) {
+    return Result<Scalar>::failure(ErrorCode::NonFiniteResult,
+                                   "similarity error bound is not finite");
+  }
+  return Result<Scalar>::success(error);
+}
+
 } // namespace vss::math::signal::detail
