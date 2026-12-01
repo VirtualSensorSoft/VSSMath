@@ -872,11 +872,59 @@ bool verifyInstalledFilteringContracts() {
   policy.iteration.rel = 1.0e-12;
   const auto iir =
       signal::iirFilterSOS(input.view(), sections, state, policy, ample);
-  return require(iir.hasValue() && iir.value().rows.size() == 3U &&
-                     iir.value().rows.at(0U) == 0.5 &&
-                     iir.value().rows.at(1U) == 1.0 &&
-                     iir.value().rows.at(2U) == 1.5,
-                 "installed SOS IIR filtering API failed");
+  if (!require(iir.hasValue() && iir.value().rows.size() == 3U &&
+                   iir.value().rows.at(0U) == 0.5 &&
+                   iir.value().rows.at(1U) == 1.0 &&
+                   iir.value().rows.at(2U) == 1.5,
+               "installed SOS IIR filtering API failed")) {
+    return false;
+  }
+
+  Matrix filter(2U, 3U);
+  filter.at(0U, 0U) = 0.5;
+  filter.at(0U, 1U) = 0.5;
+  filter.at(1U, 1U) = 0.5;
+  filter.at(1U, 2U) = 0.5;
+  Matrix covariance(3U, 3U);
+  for (Index i = 0U; i < 3U; ++i) {
+    covariance.at(i, i) = 1.0;
+  }
+  const auto propagated = signal::filterCovariance(
+      filter.view(), covariance.view(),
+      Limits{.elements = 256U, .bytes = 32768U, .evaluations = 0U});
+  if (!require(propagated.hasValue() &&
+                   std::abs(propagated.value().at(0U, 1U) - 0.25) < 1.0e-12,
+               "installed covariance filtering API failed")) {
+    return false;
+  }
+
+  const Vector times(std::array{0.0, 1.0});
+  Matrix rows(2U, 2U);
+  rows.at(0U, 0U) = 1.0;
+  rows.at(1U, 0U) = 3.0;
+  rows.at(0U, 1U) = 5.0;
+  rows.at(1U, 1U) = 7.0;
+  const Vector targets(std::array{0.5});
+  const linear::LinearMap map{
+      .rows = 1U,
+      .columns = 2U,
+      .apply =
+          [](ConstVectorView channel) {
+            return Result<Vector>::success(
+                Vector{std::array{(channel.at(0U) + channel.at(1U)) * 0.5}});
+          },
+      .transpose = {}};
+  const signal::LinearSeriesSpec transform{map, targets.view()};
+  constexpr Limits transformLimits{
+      .elements = 32U, .bytes = 4096U, .evaluations = 2U};
+  const auto transformed = signal::linearTransformSeries(
+      SeriesView{times.view(), rows.view(), {}, std::nullopt}, transform,
+      transformLimits);
+  return require(transformed.hasValue() &&
+                     transformed.value().times.at(0U) == 0.5 &&
+                     transformed.value().rows.at(0U, 0U) == 2.0 &&
+                     transformed.value().rows.at(0U, 1U) == 6.0,
+                 "installed linear series transform API failed");
 }
 
 } // namespace
