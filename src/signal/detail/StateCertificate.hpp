@@ -5,6 +5,7 @@
 #include <vss/math/Limits.hpp>
 #include <vss/math/MatrixView.hpp>
 #include <vss/math/Result.hpp>
+#include <vss/math/VectorView.hpp>
 
 namespace vss::math::signal::detail {
 
@@ -15,7 +16,15 @@ namespace vss::math::signal::detail {
 ///          does not imply singularity. Both views are borrowed for this call.
 [[nodiscard]] Result<Scalar>
 verifiedInverseInfinityNorm(ConstMatrixView matrix,
-                            ConstMatrixView candidateInverse, Limits limits);
+                            ConstMatrixView candidateInverse, Limits limits,
+                            Scalar inputRadius = 0.0);
+
+/// @brief Bounds the infinity norm of Mx-b for an interval matrix centered on
+///        `matrix`, with a uniform absolute coefficient radius.
+[[nodiscard]] Result<Scalar>
+verifiedResidualInfinityNorm(ConstMatrixView matrix, ConstVectorView candidate,
+                             ConstVectorView rightHandSide,
+                             Scalar inputRadius = 0.0);
 
 /// @brief Classifies an exact real block-upper-triangular matrix with 1x1/2x2
 ///        diagonal blocks using outward enclosures of the strict Schur test.

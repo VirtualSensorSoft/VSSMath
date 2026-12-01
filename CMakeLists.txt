@@ -163,6 +163,7 @@ target_include_directories(vss_math PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/src")
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   set_source_files_properties(src/signal/detail/StateCertificate.cpp
+    src/signal/Timing.cpp
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 

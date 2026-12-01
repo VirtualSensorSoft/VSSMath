@@ -1,9 +1,11 @@
 #include "signal/detail/StateCertificate.hpp"
 
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
 #include <vss/math/Matrix.hpp>
+#include <vss/math/Vector.hpp>
 
 int main() {
   using namespace vss::math;
@@ -27,6 +29,26 @@ int main() {
       classifyBlockUpperTriangularStability(stableBlock.view());
   if (!marginalBlockResult || *marginalBlockResult) {
     std::cerr << "marginal real 2x2 Schur block was not rejected\n";
+    return 1;
+  }
+  stableBlock.at(0U, 1U) = -1.25;
+  stableBlock.at(1U, 0U) = 1.25;
+  const auto unstableBlockResult =
+      classifyBlockUpperTriangularStability(stableBlock.view());
+  if (!unstableBlockResult || *unstableBlockResult) {
+    std::cerr << "unstable real 2x2 Schur block was not rejected\n";
+    return 1;
+  }
+  Matrix coupledBlocks(3U, 3U);
+  coupledBlocks.at(0U, 1U) = -0.5;
+  coupledBlocks.at(0U, 2U) = 100.0;
+  coupledBlocks.at(1U, 0U) = 0.5;
+  coupledBlocks.at(1U, 2U) = -20.0;
+  coupledBlocks.at(2U, 2U) = 0.25;
+  const auto coupledResult =
+      classifyBlockUpperTriangularStability(coupledBlocks.view());
+  if (!coupledResult || !*coupledResult) {
+    std::cerr << "upper coupling changed certified diagonal block spectrum\n";
     return 1;
   }
 
@@ -75,6 +97,25 @@ int main() {
       verifiedInverseInfinityNorm(matrix.view(), inverse.view(), limits);
   if (!verified || verified.value() < 1.5) {
     std::cerr << "exact nonorthogonal inverse was not verified\n";
+    return 1;
+  }
+  const auto enclosedInverse = verifiedInverseInfinityNorm(
+      matrix.view(), inverse.view(), limits, 1.0e-12);
+  if (!enclosedInverse || enclosedInverse.value() <= verified.value()) {
+    std::cerr
+        << "inverse certificate did not include coefficient uncertainty\n";
+    return 1;
+  }
+  const Vector solution(std::array<Scalar, 2U>{0.5, 0.5});
+  const Vector rhs(std::array<Scalar, 2U>{1.0, 1.0});
+  const auto residual =
+      verifiedResidualInfinityNorm(matrix.view(), solution.view(), rhs.view());
+  const auto uncertainResidual = verifiedResidualInfinityNorm(
+      matrix.view(), solution.view(), rhs.view(), 1.0e-12);
+  if (!residual || !uncertainResidual ||
+      uncertainResidual.value() <= residual.value()) {
+    std::cerr
+        << "residual certificate did not include coefficient uncertainty\n";
     return 1;
   }
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cfenv>
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -11,6 +12,7 @@
 #include <new>
 #include <numbers>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -904,6 +906,162 @@ Result<Spectrum> lombScargle(const SeriesView& series,
 namespace {
 
 using WideComplex = std::complex<Wide>;
+
+struct WideInterval final {
+  Wide lower;
+  Wide upper;
+};
+
+WideInterval wideAdd(WideInterval a, WideInterval b) {
+  return {
+      std::nextafter(a.lower + b.lower, -std::numeric_limits<Wide>::infinity()),
+      std::nextafter(a.upper + b.upper, std::numeric_limits<Wide>::infinity())};
+}
+
+WideInterval wideMultiply(WideInterval a, WideInterval b) {
+  const Wide values[]{a.lower * b.lower, a.lower * b.upper, a.upper * b.lower,
+                      a.upper * b.upper};
+  const auto [low, high] =
+      std::minmax_element(std::begin(values), std::end(values));
+  return {std::nextafter(*low, -std::numeric_limits<Wide>::infinity()),
+          std::nextafter(*high, std::numeric_limits<Wide>::infinity())};
+}
+
+WideInterval wideDividePositive(WideInterval value, Wide denominator) {
+  return {std::nextafter(value.lower / denominator,
+                         -std::numeric_limits<Wide>::infinity()),
+          std::nextafter(value.upper / denominator,
+                         std::numeric_limits<Wide>::infinity())};
+}
+
+struct BoundedTrig final {
+  Scalar cosine;
+  Scalar cosineRadius;
+  Scalar sine;
+  Scalar sineRadius;
+};
+
+BoundedTrig boundedTrig(Scalar angle) {
+  if (std::fegetround() != FE_TONEAREST ||
+      !std::numeric_limits<Wide>::is_iec559) {
+    throw std::runtime_error(
+        "bounded trigonometry requires IEEE round-to-nearest");
+  }
+  if (angle == 0.0)
+    return {1.0, 0.0, 0.0, 0.0};
+  const WideInterval x{static_cast<Wide>(angle), static_cast<Wide>(angle)};
+  const WideInterval x2 = wideMultiply(x, x);
+  const WideInterval negX2{-x2.upper, -x2.lower};
+  WideInterval st = x, ss = x, ct{1.0L, 1.0L}, cs = ct;
+  for (std::size_t k = 1U; k <= 32U; ++k) {
+    st = wideDividePositive(wideMultiply(st, negX2),
+                            static_cast<Wide>((2U * k) * (2U * k + 1U)));
+    ct = wideDividePositive(wideMultiply(ct, negX2),
+                            static_cast<Wide>((2U * k - 1U) * (2U * k)));
+    ss = wideAdd(ss, st);
+    cs = wideAdd(cs, ct);
+  }
+  const WideInterval sn =
+      wideDividePositive(wideMultiply(st, negX2), 66.0L * 67.0L);
+  const WideInterval cn =
+      wideDividePositive(wideMultiply(ct, negX2), 65.0L * 66.0L);
+  const Wide se = 2.0L * std::max(std::abs(sn.lower), std::abs(sn.upper));
+  const Wide ce = 2.0L * std::max(std::abs(cn.lower), std::abs(cn.upper));
+  const Wide sl =
+      std::nextafter(ss.lower - se, -std::numeric_limits<Wide>::infinity());
+  const Wide su =
+      std::nextafter(ss.upper + se, std::numeric_limits<Wide>::infinity());
+  const Wide cl =
+      std::nextafter(cs.lower - ce, -std::numeric_limits<Wide>::infinity());
+  const Wide cu =
+      std::nextafter(cs.upper + ce, std::numeric_limits<Wide>::infinity());
+  const Scalar sc = static_cast<Scalar>((sl + su) / 2.0L);
+  const Scalar cc = static_cast<Scalar>((cl + cu) / 2.0L);
+  const Scalar sr = std::nextafter(
+      static_cast<Scalar>(std::max(std::abs(static_cast<Wide>(sc) - sl),
+                                   std::abs(su - static_cast<Wide>(sc)))),
+      std::numeric_limits<Scalar>::infinity());
+  const Scalar cr = std::nextafter(
+      static_cast<Scalar>(std::max(std::abs(static_cast<Wide>(cc) - cl),
+                                   std::abs(cu - static_cast<Wide>(cc)))),
+      std::numeric_limits<Scalar>::infinity());
+  return {cc, cr, sc, sr};
+}
+
+Result<Matrix> inverseCandidate(ConstMatrixView source, Limits limits) {
+  const Index n = source.rows();
+  if (n != source.columns())
+    return fail<Matrix>(ErrorCode::DimensionMismatch,
+                        "inverse requires square matrix");
+  if (n != 0U && n > std::numeric_limits<Index>::max() / n)
+    return fail<Matrix>(ErrorCode::SizeOverflow, "inverse extent overflow");
+  const Index square = n * n;
+  if (n > limits.elements || square > (limits.elements - n) / 2U ||
+      square > std::numeric_limits<Index>::max() / (2U * sizeof(Scalar)) ||
+      n > std::numeric_limits<Index>::max() / sizeof(Scalar) ||
+      square * 2U * sizeof(Scalar) >
+          limits.bytes -
+              std::min<std::size_t>(limits.bytes, n * sizeof(Scalar)))
+    return fail<Matrix>(ErrorCode::ResourceLimit,
+                        "inverse workspace exceeds limits");
+  try {
+    Matrix work(n, n), inverse(n, n);
+    std::vector<Scalar> rowScales(n, 0.0);
+    for (Index i = 0U; i < n; ++i) {
+      for (Index j = 0U; j < n; ++j) {
+        work.at(i, j) = source.at(i, j);
+        inverse.at(i, j) = i == j ? 1.0 : 0.0;
+        if (!std::isfinite(work.at(i, j)))
+          return fail<Matrix>(ErrorCode::NonFiniteInput,
+                              "inverse candidate matrix must be finite");
+        rowScales[i] = std::max(rowScales[i], std::abs(work.at(i, j)));
+      }
+    }
+    for (Index k = 0U; k < n; ++k) {
+      Index pivot = k;
+      Scalar ratio =
+          rowScales[k] > 0.0 ? std::abs(work.at(k, k)) / rowScales[k] : 0.0;
+      Scalar magnitude = std::abs(work.at(k, k));
+      for (Index i = k + 1U; i < n; ++i) {
+        const Scalar candidateRatio =
+            rowScales[i] > 0.0 ? std::abs(work.at(i, k)) / rowScales[i] : 0.0;
+        if (candidateRatio > ratio) {
+          pivot = i;
+          magnitude = std::abs(work.at(i, k));
+          ratio = candidateRatio;
+        }
+      }
+      if (!(magnitude > 0.0) || !std::isfinite(magnitude))
+        return fail<Matrix>(ErrorCode::Singular, "inverse pivot is unresolved");
+      if (pivot != k) {
+        for (Index j = 0U; j < n; ++j) {
+          std::swap(work.at(pivot, j), work.at(k, j));
+          std::swap(inverse.at(pivot, j), inverse.at(k, j));
+        }
+        std::swap(rowScales[pivot], rowScales[k]);
+      }
+      const Scalar diagonal = work.at(k, k);
+      for (Index j = 0U; j < n; ++j) {
+        work.at(k, j) /= diagonal;
+        inverse.at(k, j) /= diagonal;
+      }
+      for (Index i = 0U; i < n; ++i) {
+        if (i == k)
+          continue;
+        const Scalar factor = work.at(i, k);
+        for (Index j = 0U; j < n; ++j) {
+          work.at(i, j) -= factor * work.at(k, j);
+          inverse.at(i, j) -= factor * inverse.at(k, j);
+        }
+      }
+    }
+    return Result<Matrix>::success(std::move(inverse));
+  } catch (const std::bad_alloc&) {
+    return fail<Matrix>(ErrorCode::ResourceLimit,
+                        "inverse candidate allocation was denied");
+  }
+}
+
 using ExactLimbs = std::array<std::uint64_t, 34U>;
 
 struct ExactSignedSum final {
@@ -1014,13 +1172,23 @@ Result<std::optional<bool>> certifiesStateStability(ConstMatrixView state,
 
 Result<WideComplex> solveState(ConstMatrixView state, ConstVectorView input,
                                ConstVectorView output, Scalar direct,
-                               Scalar omega) {
+                               Scalar omega, Limits limits) {
   const Index dimension = state.rows();
+  if (dimension > std::numeric_limits<Index>::max() / 2U) {
+    return fail<WideComplex>(ErrorCode::SizeOverflow,
+                             "state certificate real-block extent overflow");
+  }
+  if (std::fegetround() != FE_TONEAREST ||
+      !std::numeric_limits<Wide>::is_iec559) {
+    return fail<WideComplex>(ErrorCode::NoConvergence,
+                             "state response requires IEEE round-to-nearest");
+  }
+  const BoundedTrig trig = boundedTrig(omega);
   std::vector<std::vector<WideComplex>> matrix(
       dimension, std::vector<WideComplex>(dimension));
   std::vector<WideComplex> rhs(dimension);
-  const WideComplex z{std::cos(static_cast<Wide>(omega)),
-                      std::sin(static_cast<Wide>(omega))};
+  const WideComplex z{static_cast<Wide>(trig.cosine),
+                      static_cast<Wide>(trig.sine)};
   for (Index row = 0U; row < dimension; ++row) {
     rhs[row] = static_cast<Wide>(input.at(row));
     for (Index column = 0U; column < dimension; ++column) {
@@ -1090,10 +1258,11 @@ Result<WideComplex> solveState(ConstMatrixView state, ConstVectorView input,
     solutionNorm = std::max(solutionNorm, std::abs(solution[row]));
     matrixNorm = std::max(matrixNorm, rowNorm);
   }
-  const Wide residualBound = 256.0L * std::numeric_limits<Wide>::epsilon() *
-                             (matrixNorm * solutionNorm + rhsNorm) *
-                             static_cast<Wide>(std::max<Index>(1U, dimension));
-  if (!(residual <= residualBound)) {
+  const Wide solveResidualAllowance =
+      256.0L * std::numeric_limits<Wide>::epsilon() *
+      (matrixNorm * solutionNorm + rhsNorm) *
+      static_cast<Wide>(std::max<Index>(1U, dimension));
+  if (!(residual <= solveResidualAllowance)) {
     return fail<WideComplex>(ErrorCode::IllConditioned,
                              "state-space solve residual is uncertified");
   }
@@ -1104,6 +1273,85 @@ Result<WideComplex> solveState(ConstMatrixView state, ConstVectorView input,
   if (!finite(response)) {
     return fail<WideComplex>(ErrorCode::NonFiniteResult,
                              "state-space response is not representable");
+  }
+  const Index doubled = 2U * dimension;
+  Matrix realBlock(doubled, doubled);
+  Scalar constructionRadius = std::max(trig.cosineRadius, trig.sineRadius);
+  for (Index row = 0U; row < dimension; ++row) {
+    for (Index column = 0U; column < dimension; ++column) {
+      const Scalar real =
+          (row == column ? trig.cosine : 0.0) - state.at(row, column);
+      const Scalar imag = row == column ? trig.sine : 0.0;
+      if (!std::isfinite(real) || !std::isfinite(imag)) {
+        return fail<WideComplex>(ErrorCode::NonFiniteResult,
+                                 "state resolvent center is not representable");
+      }
+      realBlock.at(row, column) = real;
+      realBlock.at(row, dimension + column) = -imag;
+      realBlock.at(dimension + row, column) = imag;
+      realBlock.at(dimension + row, dimension + column) = real;
+      constructionRadius =
+          std::max(constructionRadius,
+                   std::nextafter(std::abs(real),
+                                  std::numeric_limits<Scalar>::infinity()) -
+                       std::abs(real));
+    }
+  }
+  auto inverse = inverseCandidate(realBlock.view(), limits);
+  if (!inverse) {
+    return fail<WideComplex>(inverse.status().code(),
+                             "state resolvent inverse candidate failed");
+  }
+  const auto inverseNorm = detail::verifiedInverseInfinityNorm(
+      realBlock.view(), inverse.value().view(), limits, constructionRadius);
+  if (!inverseNorm) {
+    return fail<WideComplex>(ErrorCode::IllConditioned,
+                             "state resolvent inverse could not be certified");
+  }
+  Vector candidate(doubled);
+  Vector rightHandSide(doubled);
+  Wide coordinateNorm = 0.0L;
+  for (Index row = 0U; row < dimension; ++row) {
+    const Scalar real = static_cast<Scalar>(solution[row].real());
+    const Scalar imag = static_cast<Scalar>(solution[row].imag());
+    if (!std::isfinite(real) || !std::isfinite(imag)) {
+      return fail<WideComplex>(ErrorCode::NonFiniteResult,
+                               "state candidate solution is not representable");
+    }
+    candidate.at(row) = real;
+    candidate.at(dimension + row) = imag;
+    rightHandSide.at(row) = input.at(row);
+    coordinateNorm =
+        std::max(coordinateNorm, std::max(std::abs(static_cast<Wide>(real)),
+                                          std::abs(static_cast<Wide>(imag))));
+  }
+  const auto residualBound = detail::verifiedResidualInfinityNorm(
+      realBlock.view(), candidate.view(), rightHandSide.view(),
+      constructionRadius);
+  if (!residualBound) {
+    return fail<WideComplex>(residualBound.status().code(),
+                             "state solve residual could not be enclosed");
+  }
+  const Wide solutionError =
+      outwardUp(static_cast<Wide>(inverseNorm.value()) * residualBound.value());
+  Wide outputNorm = 0.0L;
+  for (Index row = 0U; row < dimension; ++row) {
+    outputNorm =
+        outwardUp(outputNorm + std::abs(static_cast<Wide>(output.at(row))));
+  }
+  const Wide responseMagnitude =
+      std::abs(response.real()) + std::abs(response.imag());
+  const Wide arithmeticError =
+      128.0L * static_cast<Wide>(std::numeric_limits<Scalar>::epsilon()) *
+      static_cast<Wide>(std::max<Index>(1U, dimension)) *
+      (std::abs(static_cast<Wide>(direct)) + outputNorm * coordinateNorm +
+       responseMagnitude);
+  const Wide responseError =
+      outwardUp(2.0L * outputNorm * solutionError + arithmeticError);
+  const Wide responseTolerance = 1.0e-12L + 1.0e-10L * responseMagnitude;
+  if (!(responseError <= responseTolerance)) {
+    return fail<WideComplex>(ErrorCode::IllConditioned,
+                             "state response error exceeds its contract");
   }
   return Result<WideComplex>::success(response);
 }
@@ -1223,11 +1471,10 @@ Result<FilterResponse> transferResponse(const LinearSystem& system,
       !multiplySize(frequencyRadians.size(),
                     sizeof(Scalar) + 2U * sizeof(Complex), outputBytes) ||
       !multiplySize(dimension, dimension, stateElements) ||
-      !multiplySize(dimension, 3U, stateVectorElements) ||
-      !addSize(stateWorkspaceElements, stateElements) ||
+      !multiplySize(stateElements, 14U, stateWorkspaceElements) ||
+      !multiplySize(dimension, 8U, stateVectorElements) ||
       !addSize(stateWorkspaceElements, stateVectorElements) ||
-      !multiplySize(stateWorkspaceElements, sizeof(WideComplex),
-                    stateArrayBytes) ||
+      !multiplySize(stateWorkspaceElements, sizeof(Scalar), stateArrayBytes) ||
       !multiplySize(dimension, sizeof(std::vector<WideComplex>),
                     stateContainerBytes) ||
       !addSize(stateBytes, stateArrayBytes) ||
@@ -1247,7 +1494,7 @@ Result<FilterResponse> transferResponse(const LinearSystem& system,
     WideComplex value{static_cast<Wide>(system.direct), 0.0L};
     if (stateSpace) {
       auto solved = solveState(state, input, output, system.direct,
-                               frequencyRadians.at(i));
+                               frequencyRadians.at(i), limits);
       if (!solved) {
         return fail<FilterResponse>(solved.status().code(),
                                     "state-space response solve failed");

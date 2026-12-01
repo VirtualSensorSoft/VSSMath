@@ -359,6 +359,10 @@ void transferResponseAppliesDelaysAndRejectsUnstableSystems() {
                    Complex{-1.4, -4.8}),
           0.0, 1.0e-11);
   }
+  fails(transferResponse(
+            dynamic, frequencies.view(),
+            Limits{.elements = 128U, .bytes = 128U, .evaluations = 0U}),
+        ErrorCode::ResourceLimit);
 
   Matrix nonnormal(2U, 2U);
   nonnormal.at(0U, 0U) = 0.5;
@@ -397,6 +401,23 @@ void transferResponseAppliesDelaysAndRejectsUnstableSystems() {
   VSS_CHECK(denseResponse);
   if (denseResponse) {
     close(std::abs(denseResponse.value().response.view()[0U]), 0.0);
+  }
+
+  Matrix rotation(2U, 2U);
+  rotation.at(0U, 0U) = -0.5;
+  rotation.at(0U, 1U) = 0.75;
+  rotation.at(1U, 0U) = -0.75;
+  rotation.at(1U, 1U) = -0.5;
+  const Vector pairOne(std::array<Scalar, 2U>{1.0, 1.0});
+  const LinearSystem rotationSystem{
+      {}, rotation.view(), pairOne.view(), pairOne.view(), 0.0, 0.0};
+  const auto rotationResponse =
+      transferResponse(rotationSystem, dc.view(), ample);
+  VSS_CHECK(rotationResponse);
+  if (rotationResponse) {
+    close(std::abs(rotationResponse.value().response.view()[0U] -
+                   Complex{16.0 / 15.0, 0.0}),
+          0.0, 1.0e-11);
   }
 
   Matrix nearPole(1U, 1U, 1.0 - std::ldexp(1.0, -20));

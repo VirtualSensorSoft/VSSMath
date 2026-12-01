@@ -33,18 +33,6 @@ Scalar addDown(Scalar left, Scalar right) noexcept {
   return std::nextafter(left + right, negativeInfinity);
 }
 
-Scalar multiplyUp(Scalar left, Scalar right) noexcept {
-  if (left == 0.0 || right == 0.0)
-    return 0.0;
-  return std::nextafter(left * right, positiveInfinity);
-}
-
-Scalar multiplyDown(Scalar left, Scalar right) noexcept {
-  if (left == 0.0 || right == 0.0)
-    return 0.0;
-  return std::nextafter(left * right, negativeInfinity);
-}
-
 Scalar subtractUp(Scalar left, Scalar right) noexcept {
   if (right == 0.0)
     return left;
@@ -87,6 +75,25 @@ Enclosure product(Enclosure left, Scalar right) noexcept {
 
 Enclosure sum(Enclosure left, Enclosure right) noexcept {
   return {addDown(left.lower, right.lower), addUp(left.upper, right.upper)};
+}
+
+Enclosure multiply(Enclosure left, Scalar right) noexcept {
+  if (right == 0.0)
+    return {0.0, 0.0};
+  const Scalar a = left.lower * right;
+  const Scalar b = left.upper * right;
+  return {std::nextafter(std::min(a, b), negativeInfinity),
+          std::nextafter(std::max(a, b), positiveInfinity)};
+}
+
+Enclosure coefficient(Scalar value, Scalar radius) noexcept {
+  if (radius == 0.0)
+    return {value, value};
+  return {subtractDown(value, radius), addUp(value, radius)};
+}
+
+Scalar magnitude(Enclosure value) noexcept {
+  return std::max(std::abs(value.lower), std::abs(value.upper));
 }
 
 std::optional<bool> classifyOne(ConstMatrixView matrix,
@@ -183,10 +190,12 @@ Result<bool> certifyContractivePower(ConstMatrixView matrix, Limits limits) {
   }
   const std::size_t square = static_cast<std::size_t>(n) * n;
   constexpr std::size_t scalarsPerEntry = 4U;
+  constexpr std::size_t containerBytes = 2U * sizeof(std::vector<Enclosure>);
   if (square > limits.elements / scalarsPerEntry ||
       square > std::numeric_limits<std::size_t>::max() /
                    (scalarsPerEntry * sizeof(Scalar)) ||
-      square * scalarsPerEntry * sizeof(Scalar) > limits.bytes) {
+      square * scalarsPerEntry * sizeof(Scalar) >
+          limits.bytes - std::min(limits.bytes, containerBytes)) {
     return Result<bool>::failure(ErrorCode::ResourceLimit,
                                  "state certificate workspace exceeds limits");
   }
@@ -237,7 +246,7 @@ Result<bool> certifyContractivePower(ConstMatrixView matrix, Limits limits) {
 
 Result<Scalar> verifiedInverseInfinityNorm(ConstMatrixView matrix,
                                            ConstMatrixView candidateInverse,
-                                           Limits limits) {
+                                           Limits limits, Scalar inputRadius) {
   const Extent n = matrix.rows();
   if (n != matrix.columns() || candidateInverse.rows() != n ||
       candidateInverse.columns() != n) {
@@ -254,6 +263,11 @@ Result<Scalar> verifiedInverseInfinityNorm(ConstMatrixView matrix,
     return Result<Scalar>::failure(
         ErrorCode::NoConvergence,
         "verified arithmetic requires IEEE round-to-nearest");
+  }
+  if (!std::isfinite(inputRadius) || inputRadius < 0.0) {
+    return Result<Scalar>::failure(
+        ErrorCode::InvalidDomain,
+        "inverse input radius must be finite and nonnegative");
   }
   const std::size_t square = static_cast<std::size_t>(n) * n;
   if (square > limits.elements ||
@@ -281,8 +295,9 @@ Result<Scalar> verifiedInverseInfinityNorm(ConstMatrixView matrix,
               ErrorCode::NonFiniteInput,
               "inverse certificate inputs must be finite");
         }
-        productLower = addDown(productLower, multiplyDown(a, x));
-        productUpper = addUp(productUpper, multiplyUp(a, x));
+        const Enclosure term = multiply(coefficient(a, inputRadius), x);
+        productLower = addDown(productLower, term.lower);
+        productUpper = addUp(productUpper, term.upper);
       }
       const Scalar identity = row == column ? 1.0 : 0.0;
       const Scalar residualLower = subtractDown(identity, productUpper);
@@ -316,6 +331,57 @@ Result<Scalar> verifiedInverseInfinityNorm(ConstMatrixView matrix,
                                    "verified inverse bound is not finite");
   }
   return Result<Scalar>::success(bound);
+}
+
+Result<Scalar> verifiedResidualInfinityNorm(ConstMatrixView matrix,
+                                            ConstVectorView candidate,
+                                            ConstVectorView rightHandSide,
+                                            Scalar inputRadius) {
+  const Extent n = matrix.rows();
+  if (n != matrix.columns() || candidate.size() != n ||
+      rightHandSide.size() != n) {
+    return Result<Scalar>::failure(ErrorCode::DimensionMismatch,
+                                   "residual certificate extents disagree");
+  }
+  if (!std::numeric_limits<Scalar>::is_iec559 ||
+      std::fegetround() != FE_TONEAREST) {
+    return Result<Scalar>::failure(
+        ErrorCode::NoConvergence,
+        "verified arithmetic requires IEEE round-to-nearest");
+  }
+  if (!std::isfinite(inputRadius) || inputRadius < 0.0) {
+    return Result<Scalar>::failure(
+        ErrorCode::InvalidDomain,
+        "residual input radius must be finite and nonnegative");
+  }
+  Scalar norm = 0.0;
+  for (Extent row = 0U; row < n; ++row) {
+    Scalar lower = 0.0;
+    Scalar upper = 0.0;
+    const Scalar rhs = rightHandSide.at(row);
+    if (!std::isfinite(rhs)) {
+      return Result<Scalar>::failure(ErrorCode::NonFiniteInput,
+                                     "residual right-hand side must be finite");
+    }
+    for (Extent column = 0U; column < n; ++column) {
+      const Scalar a = matrix.at(row, column);
+      const Scalar x = candidate.at(column);
+      if (!std::isfinite(a) || !std::isfinite(x)) {
+        return Result<Scalar>::failure(ErrorCode::NonFiniteInput,
+                                       "residual inputs must be finite");
+      }
+      const Enclosure term = multiply(coefficient(a, inputRadius), x);
+      lower = addDown(lower, term.lower);
+      upper = addUp(upper, term.upper);
+    }
+    const Enclosure residual{subtractDown(lower, rhs), subtractUp(upper, rhs)};
+    if (!std::isfinite(residual.lower) || !std::isfinite(residual.upper)) {
+      return Result<Scalar>::failure(ErrorCode::NonFiniteResult,
+                                     "residual enclosure is not finite");
+    }
+    norm = std::max(norm, magnitude(residual));
+  }
+  return Result<Scalar>::success(norm);
 }
 
 } // namespace vss::math::signal::detail
