@@ -73,8 +73,13 @@ vss_math_add_algorithm_test(test_spectral algorithms/test_spectral.cpp
                              math.signal.spectral)
 vss_math_add_algorithm_test(test_filtering algorithms/test_filtering.cpp
                              math.signal.filtering)
+vss_math_add_algorithm_test(test_timing algorithms/test_timing.cpp
+                             math.signal.timing)
 vss_math_add_algorithm_test(test_stability algorithms/test_stability.cpp
                              math.signal.stability)
+vss_math_add_algorithm_test(test_state_certificate
+                             algorithms/test_state_certificate.cpp
+                             math.signal.state_certificate PRIVATE_DETAIL)
 vss_math_add_algorithm_test(test_resampling algorithms/test_resampling.cpp
                              math.signal.resampling PRIVATE_DETAIL)
 vss_math_add_algorithm_test(test_exact_integer

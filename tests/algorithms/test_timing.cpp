@@ -1,0 +1,414 @@
+#include "Test.hpp"
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <initializer_list>
+#include <iostream>
+#include <limits>
+#include <numbers>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <vss/math/Error.hpp>
+#include <vss/math/Interpolation.hpp>
+#include <vss/math/Limits.hpp>
+#include <vss/math/Matrix.hpp>
+#include <vss/math/Vector.hpp>
+#include <vss/math/linear/RankAware.hpp>
+#include <vss/math/linear/Structured.hpp>
+#include <vss/math/signal/Filtering.hpp>
+#include <vss/math/signal/Series.hpp>
+#include <vss/math/signal/Spectral.hpp>
+#include <vss/math/signal/Timing.hpp>
+#include <vss/math/statistics/Weighted.hpp>
+
+using namespace vss::math;
+using namespace vss::math::signal;
+
+namespace {
+
+constexpr Limits ample{
+    .elements = 100'000U, .bytes = 8U * 1024U * 1024U, .evaluations = 10'000U};
+
+void close(Scalar actual, Scalar expected, Scalar tolerance = 1.0e-12) {
+  if (std::abs(actual - expected) > tolerance) {
+    std::cerr << "expected " << expected << ", got " << actual << '\n';
+    VSS_CHECK(false);
+  }
+}
+
+template <class T> void fails(const T& result, ErrorCode expected) {
+  VSS_CHECK(!result.hasValue());
+  VSS_CHECK(result.status().code() == expected);
+}
+
+SolvePolicy solvePolicy() {
+  SolvePolicy policy{};
+  policy.iteration.abs = 1.0e-12;
+  policy.iteration.rel = 1.0e-10;
+  policy.iteration.max_iterations = 64U;
+  policy.iteration.max_evaluations = 10'000U;
+  policy.rank_rel = 1.0e-12;
+  policy.rank = RankPolicy::minimum_norm;
+  return policy;
+}
+
+} // namespace
+
+void interpolationDifferentialMatchesMidpointContract() {
+  const Vector times{std::array<Scalar, 2U>{0.0, 2.0}};
+  Matrix rows(2U, 1U);
+  rows.at(0U, 0U) = 0.0;
+  rows.at(1U, 0U) = 4.0;
+  const Vector targets{std::array<Scalar, 1U>{1.0}};
+  const SeriesView series{times.view(), rows.view()};
+  constexpr Limits limits{.elements = 128U, .bytes = 4096U, .evaluations = 0U};
+
+  const auto result = interpolateTimeDifferential(series, targets.view(),
+                                                  InterpolateSpec{}, limits);
+  VSS_CHECK(result);
+  VSS_CHECK(result.value().value.size() == 1U);
+  VSS_CHECK(result.value().jacobian.rows() == 1U);
+  VSS_CHECK(result.value().jacobian.columns() == 5U);
+  VSS_CHECK(!result.value().hessian.has_value());
+  VSS_CHECK(std::abs(result.value().value.at(0U) - 2.0) <= 1.0e-12);
+  const std::array<Scalar, 5U> expected{0.5, 0.5, -1.0, -1.0, 2.0};
+  for (Index column = 0U; column < expected.size(); ++column) {
+    VSS_CHECK(std::abs(result.value().jacobian.at(0U, column) -
+                       expected.at(column)) <= 1.0e-12);
+  }
+}
+
+void interpolationDifferentialHandlesBranchesAndChannelLayout() {
+  const Vector times{std::array<Scalar, 2U>{0.0, 2.0}};
+  Matrix rows(2U, 2U);
+  rows.at(0U, 0U) = 0.0;
+  rows.at(1U, 0U) = 4.0;
+  rows.at(0U, 1U) = 10.0;
+  rows.at(1U, 1U) = 6.0;
+  const SeriesView series{times.view(), rows.view()};
+  const Vector targets{std::array<Scalar, 2U>{1.5, 0.5}};
+  const auto multi = interpolateTimeDifferential(series, targets.view(),
+                                                 InterpolateSpec{}, ample);
+  VSS_CHECK(multi);
+  if (!multi) {
+    return;
+  }
+  VSS_CHECK(multi.value().value.size() == 4U);
+  VSS_CHECK(multi.value().jacobian.rows() == 4U);
+  VSS_CHECK(multi.value().jacobian.columns() == 8U);
+  VSS_CHECK(!multi.value().hessian.has_value());
+  close(multi.value().value.at(0U), 3.0);
+  close(multi.value().value.at(1U), 7.0);
+  close(multi.value().value.at(2U), 1.0);
+  close(multi.value().value.at(3U), 9.0);
+  for (Index row = 0U; row < 4U; ++row) {
+    close(multi.value().jacobian.at(row, 4U) +
+              multi.value().jacobian.at(row, 5U) +
+              multi.value().jacobian.at(row, 6U) +
+              multi.value().jacobian.at(row, 7U),
+          0.0);
+  }
+  const Scalar step = 1.0e-5;
+  const auto evaluateOne = [&](Scalar t0, Scalar t1, Scalar target) {
+    const Vector perturbedTimes{std::array<Scalar, 2U>{t0, t1}};
+    const Vector oneTarget(1U, target);
+    return interpolateTimeDifferential(
+        SeriesView{perturbedTimes.view(), rows.view()}, oneTarget.view(),
+        InterpolateSpec{}, ample);
+  };
+  const auto sourceZeroPlus = evaluateOne(step, 2.0, 1.0);
+  const auto sourceZeroMinus = evaluateOne(-step, 2.0, 1.0);
+  const auto sourceOnePlus = evaluateOne(0.0, 2.0 + step, 1.0);
+  const auto sourceOneMinus = evaluateOne(0.0, 2.0 - step, 1.0);
+  const auto targetPlus = evaluateOne(0.0, 2.0, 1.0 + step);
+  const auto targetMinus = evaluateOne(0.0, 2.0, 1.0 - step);
+  const auto centered = evaluateOne(0.0, 2.0, 1.0);
+  VSS_CHECK(sourceZeroPlus && sourceZeroMinus && sourceOnePlus &&
+            sourceOneMinus && targetPlus && targetMinus && centered);
+  if (sourceZeroPlus && sourceZeroMinus && sourceOnePlus && sourceOneMinus &&
+      targetPlus && targetMinus && centered) {
+    const auto derivative = [&](const auto& plus, const auto& minus) {
+      return (plus.value().value.at(0U) - minus.value().value.at(0U)) /
+             (2.0 * step);
+    };
+    close(derivative(sourceZeroPlus, sourceZeroMinus),
+          centered.value().jacobian.at(0U, 4U), 1.0e-7);
+    close(derivative(sourceOnePlus, sourceOneMinus),
+          centered.value().jacobian.at(0U, 5U), 1.0e-7);
+    close(derivative(targetPlus, targetMinus),
+          centered.value().jacobian.at(0U, 6U), 1.0e-7);
+  }
+
+  const Vector exterior(1U, 3.0);
+  const auto held = interpolateTimeDifferential(
+      series, exterior.view(),
+      InterpolateSpec{Extrapolation::hold, std::nullopt}, ample);
+  VSS_CHECK(held);
+  if (held) {
+    close(held.value().value.at(0U), 4.0);
+    close(held.value().jacobian.at(0U, 2U), 1.0);
+    close(held.value().jacobian.at(0U, 6U), 0.0);
+  }
+  Matrix scalarRows(2U, 1U);
+  scalarRows.at(0U, 0U) = 0.0;
+  scalarRows.at(1U, 0U) = 4.0;
+  const auto extended = interpolateTimeDifferential(
+      SeriesView{times.view(), scalarRows.view()}, exterior.view(),
+      InterpolateSpec{Extrapolation::linear, std::nullopt}, ample);
+  VSS_CHECK(extended);
+  if (extended) {
+    close(extended.value().value.at(0U), 6.0);
+    close(extended.value().jacobian.at(0U, 4U), 2.0);
+  }
+
+  const std::array<std::uint8_t, 2U> missing{1U, 0U};
+  const SeriesView masked{times.view(), rows.view(), missing};
+  const Vector midpoint(1U, 1.0);
+  fails(interpolateTimeDifferential(masked, midpoint.view(), InterpolateSpec{},
+                                    ample),
+        ErrorCode::InvalidDomain);
+  fails(interpolateTimeDifferential(series, midpoint.view(),
+                                    InterpolateSpec{Extrapolation::reject, 2.0},
+                                    ample),
+        ErrorCode::InvalidDomain);
+  fails(interpolateTimeDifferential(series, Vector(1U, 0.0).view(),
+                                    InterpolateSpec{}, ample),
+        ErrorCode::InvalidDomain);
+}
+
+void deconvolutionUsesSquareRootRegularizedLeastSquares() {
+  const auto twice = [](ConstVectorView x) {
+    return Result<Vector>::success(Vector(1U, 2.0 * x.at(0U)));
+  };
+  const auto identity = [](ConstVectorView x) {
+    return Result<Vector>::success(Vector(1U, x.at(0U)));
+  };
+  const LinearMap h{1U, 1U, twice, twice};
+  const LinearMap l{1U, 1U, identity, identity};
+  const Vector observed(1U, 6.0);
+  const auto scalar =
+      tikhonovDeconvolve(h, observed.view(), l, 2.0, solvePolicy(), ample);
+  VSS_CHECK(scalar);
+  if (scalar) {
+    close(scalar.value().at(0U), 2.0);
+  }
+  fails(tikhonovDeconvolve(h, observed.view(), l, -1.0, solvePolicy(), ample),
+        ErrorCode::InvalidDomain);
+
+  Index actions = 0U;
+  const LinearMap rectangular{
+      1U, 2U,
+      [&](ConstVectorView x) {
+        ++actions;
+        return Result<Vector>::success(Vector(1U, x.at(0U) + 2.0 * x.at(1U)));
+      },
+      [](ConstVectorView) -> Result<Vector> {
+        throw std::runtime_error("transpose must not be used");
+      }};
+  const Vector rhs(1U, 6.0);
+  auto permissive = solvePolicy();
+  permissive.rank = RankPolicy::minimum_norm;
+  const LinearMap unusedPenalty{7U, 99U, {}, {}};
+  const auto minimum = tikhonovDeconvolve(
+      rectangular, rhs.view(), unusedPenalty, 0.0, permissive, ample);
+  VSS_CHECK(minimum);
+  if (minimum) {
+    close(minimum.value().at(0U), 1.2);
+    close(minimum.value().at(1U), 2.4);
+  }
+  VSS_CHECK(actions == 2U);
+  actions = 0U;
+  const Limits noCallbacks{
+      .elements = 1000U, .bytes = 8000U, .evaluations = 1U};
+  fails(tikhonovDeconvolve(rectangular, rhs.view(), unusedPenalty, 0.0,
+                           permissive, noCallbacks),
+        ErrorCode::ResourceLimit);
+  VSS_CHECK(actions == 0U);
+
+  const LinearMap rankZero{
+      1U,
+      2U,
+      [](ConstVectorView) { return Result<Vector>::success(Vector(1U, 0.0)); },
+      {}};
+  auto rejecting = solvePolicy();
+  rejecting.rank = RankPolicy::reject;
+  fails(tikhonovDeconvolve(rankZero, rhs.view(), unusedPenalty, 0.0, rejecting,
+                           ample),
+        ErrorCode::RankDeficient);
+
+  const LinearMap throwing{1U,
+                           2U,
+                           [](ConstVectorView) -> Result<Vector> {
+                             throw std::runtime_error("callback");
+                           },
+                           {}};
+  fails(tikhonovDeconvolve(throwing, rhs.view(), unusedPenalty, 0.0, permissive,
+                           ample),
+        ErrorCode::CallbackFailure);
+}
+
+void lombScargleHandlesIrregularWeightedAndTrendCases() {
+  const Vector times{std::array<Scalar, 5U>{0.0, 1.0, 2.0, 3.0, 8.0}};
+  const Vector frequencies(1U, 0.25);
+  const WeightSpec unit{WeightRule::unweighted, std::nullopt, std::nullopt, {}};
+  Matrix constant(5U, 1U, 2.0);
+  const auto flat =
+      lombScargle(SeriesView{times.view(), constant.view()}, frequencies.view(),
+                  PeriodogramSpec{unit, Detrend::constant, false}, ample);
+  VSS_CHECK(flat);
+  if (flat) {
+    close(flat.value().power.at(0U), 0.0);
+    VSS_CHECK(flat.value().step == 0.0 && flat.value().gain == 1.0);
+    VSS_CHECK(!flat.value().bandwidth.has_value());
+  }
+  fails(lombScargle(SeriesView{times.view(), constant.view()},
+                    Vector(1U, 0.0).view(),
+                    PeriodogramSpec{unit, Detrend::constant, false}, ample),
+        ErrorCode::InvalidDomain);
+
+  Matrix harmonic(5U, 1U);
+  const std::array<Scalar, 5U> harmonicValues{8.0, 5.0, 2.0, 5.0, 8.0};
+  for (Index i = 0U; i < harmonicValues.size(); ++i) {
+    harmonic.at(i, 0U) = harmonicValues[i];
+  }
+  const Vector weights{std::array<Scalar, 5U>{1.0, 2.0, 3.0, 4.0, 5.0}};
+  const WeightSpec weighted{
+      WeightRule::empirical, weights.view(), std::nullopt, {}};
+  const auto peak =
+      lombScargle(SeriesView{times.view(), harmonic.view()}, frequencies.view(),
+                  PeriodogramSpec{weighted, Detrend::constant, false}, ample);
+  VSS_CHECK(peak);
+  if (peak) {
+    close(peak.value().power.at(0U), 1.0, 1.0e-10);
+  }
+
+  Matrix trend(5U, 1U);
+  const std::array<Scalar, 5U> trendValues{8.0, 7.0, 6.0, 11.0, 24.0};
+  for (Index i = 0U; i < trendValues.size(); ++i) {
+    trend.at(i, 0U) = trendValues[i];
+  }
+  const auto withTrend =
+      lombScargle(SeriesView{times.view(), trend.view()}, frequencies.view(),
+                  PeriodogramSpec{unit, Detrend::linear, false}, ample);
+  VSS_CHECK(withTrend);
+  if (withTrend) {
+    close(withTrend.value().power.at(0U), 1.0, 1.0e-10);
+  }
+
+  fails(lombScargle(SeriesView{times.view(), harmonic.view()},
+                    frequencies.view(),
+                    PeriodogramSpec{unit, Detrend::constant, true}, ample),
+        ErrorCode::InvalidDomain);
+
+  const Vector shiftedTimes{
+      std::array<Scalar, 5U>{64.0, 65.0, 66.0, 67.0, 72.0}};
+  const auto shifted = lombScargle(
+      SeriesView{shiftedTimes.view(), harmonic.view()}, frequencies.view(),
+      PeriodogramSpec{unit, Detrend::constant, false}, ample);
+  VSS_CHECK(shifted);
+  if (shifted) {
+    close(shifted.value().power.at(0U), 1.0, 1.0e-10);
+  }
+  const Vector scaledWeights(5U, 10.0);
+  const WeightSpec scaled{
+      WeightRule::empirical, scaledWeights.view(), std::nullopt, {}};
+  const auto rescaled =
+      lombScargle(SeriesView{times.view(), harmonic.view()}, frequencies.view(),
+                  PeriodogramSpec{scaled, Detrend::constant, false}, ample);
+  VSS_CHECK(rescaled);
+  if (rescaled) {
+    close(rescaled.value().power.at(0U), peak.value().power.at(0U), 1.0e-10);
+  }
+  const Vector invalidFrequency(1U, std::numeric_limits<Scalar>::infinity());
+  fails(lombScargle(SeriesView{times.view(), harmonic.view()},
+                    invalidFrequency.view(),
+                    PeriodogramSpec{unit, Detrend::constant, false}, ample),
+        ErrorCode::NonFiniteInput);
+}
+
+void transferResponseAppliesDelaysAndRejectsUnstableSystems() {
+  const std::array<SOS, 1U> gain{{SOS{2.0, 0.0, 0.0, 0.0, 0.0}}};
+  const LinearSystem system{gain,         std::nullopt, std::nullopt,
+                            std::nullopt, 0.0,          1.0};
+  const Vector frequencies{
+      std::array<Scalar, 2U>{0.0, std::numbers::pi_v<Scalar> / 2.0}};
+  const auto response = transferResponse(system, frequencies.view(), ample);
+  VSS_CHECK(response);
+  if (response) {
+    close(std::abs(response.value().response.view()[0U] - Complex{2.0, 0.0}),
+          0.0);
+    close(std::abs(response.value().response.view()[1U] - Complex{0.0, -2.0}),
+          0.0);
+  }
+
+  Matrix state(1U, 1U, 0.5);
+  const Vector input(1U, 2.0);
+  const Vector output(1U, 3.0);
+  const LinearSystem dynamic{{},  state.view(), input.view(), output.view(),
+                             1.0, 0.0};
+  const auto stateResponse =
+      transferResponse(dynamic, frequencies.view(), ample);
+  VSS_CHECK(stateResponse);
+  if (stateResponse) {
+    close(std::abs(stateResponse.value().response.view()[0U] -
+                   Complex{13.0, 0.0}),
+          0.0);
+    close(std::abs(stateResponse.value().response.view()[1U] -
+                   Complex{-1.4, -4.8}),
+          0.0, 1.0e-11);
+  }
+
+  Matrix nonnormal(2U, 2U);
+  nonnormal.at(0U, 0U) = 0.5;
+  nonnormal.at(0U, 1U) = 4.0;
+  nonnormal.at(1U, 0U) = 0.0;
+  nonnormal.at(1U, 1U) = 0.25;
+  const Vector nonnormalInput(std::array<Scalar, 2U>{1.0, 1.0});
+  const Vector nonnormalOutput(std::array<Scalar, 2U>{1.0, 1.0});
+  const Vector dc(1U, 0.0);
+  const LinearSystem stableNonnormal{
+      {}, nonnormal.view(), nonnormalInput.view(), nonnormalOutput.view(), 0.0,
+      0.0};
+  const auto nonnormalResponse =
+      transferResponse(stableNonnormal, dc.view(), ample);
+  VSS_CHECK(nonnormalResponse);
+  if (nonnormalResponse) {
+    close(std::abs(nonnormalResponse.value().response.view()[0U] -
+                   Complex{14.0, 0.0}),
+          0.0, 1.0e-11);
+  }
+  const std::array<SOS, 1U> unstable{{SOS{0.0, 0.0, 0.0, -1.0, 0.0}}};
+  fails(transferResponse(LinearSystem{unstable, std::nullopt, std::nullopt,
+                                      std::nullopt, 0.0, 0.0},
+                         frequencies.view(), ample),
+        ErrorCode::InvalidDomain);
+  fails(
+      transferResponse(system, frequencies.view(),
+                       Limits{.elements = 1U, .bytes = 8U, .evaluations = 0U}),
+      ErrorCode::ResourceLimit);
+  fails(
+      transferResponse(
+          LinearSystem{{}, state.view(), input.view(), std::nullopt, 1.0, 0.0},
+          frequencies.view(), ample),
+      ErrorCode::DimensionMismatch);
+
+  const LinearSystem fractional{{},           std::nullopt, std::nullopt,
+                                std::nullopt, 0.0,          0.5};
+  const Vector nyquist(1U, std::numbers::pi_v<Scalar>);
+  const auto delayed = transferResponse(fractional, nyquist.view(), ample);
+  VSS_CHECK(delayed);
+  if (delayed) {
+    close(std::abs(delayed.value().response.view()[0U] - Complex{0.0, -1.0}),
+          0.0);
+  }
+}
+
+int main() {
+  interpolationDifferentialMatchesMidpointContract();
+  interpolationDifferentialHandlesBranchesAndChannelLayout();
+  deconvolutionUsesSquareRootRegularizedLeastSquares();
+  lombScargleHandlesIrregularWeightedAndTrendCases();
+  transferResponseAppliesDelaysAndRejectsUnstableSystems();
+}

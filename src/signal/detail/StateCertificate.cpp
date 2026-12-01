@@ -1,0 +1,229 @@
+#include "StateCertificate.hpp"
+
+#include "ExactRational.hpp"
+
+#include <algorithm>
+#include <cfenv>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <vss/math/Error.hpp>
+
+namespace vss::math::signal::detail {
+namespace {
+
+constexpr Scalar negativeInfinity = -std::numeric_limits<Scalar>::infinity();
+constexpr Scalar positiveInfinity = std::numeric_limits<Scalar>::infinity();
+
+Scalar addUp(Scalar left, Scalar right) noexcept {
+  if (left == 0.0)
+    return right;
+  if (right == 0.0)
+    return left;
+  return std::nextafter(left + right, positiveInfinity);
+}
+
+Scalar addDown(Scalar left, Scalar right) noexcept {
+  if (left == 0.0)
+    return right;
+  if (right == 0.0)
+    return left;
+  return std::nextafter(left + right, negativeInfinity);
+}
+
+Scalar multiplyUp(Scalar left, Scalar right) noexcept {
+  if (left == 0.0 || right == 0.0)
+    return 0.0;
+  return std::nextafter(left * right, positiveInfinity);
+}
+
+Scalar multiplyDown(Scalar left, Scalar right) noexcept {
+  if (left == 0.0 || right == 0.0)
+    return 0.0;
+  return std::nextafter(left * right, negativeInfinity);
+}
+
+Scalar subtractUp(Scalar left, Scalar right) noexcept {
+  if (right == 0.0)
+    return left;
+  if (left == right)
+    return 0.0;
+  return std::nextafter(left - right, positiveInfinity);
+}
+
+Scalar subtractDown(Scalar left, Scalar right) noexcept {
+  if (right == 0.0)
+    return left;
+  if (left == right)
+    return 0.0;
+  return std::nextafter(left - right, negativeInfinity);
+}
+
+bool cut(ConstMatrixView matrix, Extent boundary) noexcept {
+  for (Extent row = boundary; row < matrix.rows(); ++row) {
+    for (Extent column = 0U; column < boundary; ++column) {
+      if (matrix.at(row, column) != 0.0)
+        return false;
+    }
+  }
+  return true;
+}
+
+std::optional<bool> classifyOne(ConstMatrixView matrix,
+                                Extent offset) noexcept {
+  return std::abs(matrix.at(offset, offset)) < 1.0;
+}
+
+std::optional<bool> classifyTwo(ConstMatrixView matrix, Extent offset) {
+  try {
+    CertificateBudget budget(32768U, 8192U, 1U);
+    const ExactRational a =
+        ExactRational::fromBinary64(budget, matrix.at(offset, offset));
+    const ExactRational b =
+        ExactRational::fromBinary64(budget, matrix.at(offset, offset + 1U));
+    const ExactRational c =
+        ExactRational::fromBinary64(budget, matrix.at(offset + 1U, offset));
+    const ExactRational d = ExactRational::fromBinary64(
+        budget, matrix.at(offset + 1U, offset + 1U));
+    const ExactRational one(budget, 1);
+    const ExactRational zero(budget, 0);
+    ExactRational trace(a);
+    trace.add(d);
+    ExactRational determinant(a);
+    determinant.multiply(d);
+    ExactRational cross(b);
+    cross.multiply(c);
+    determinant.subtract(cross);
+    ExactRational first(one);
+    first.subtract(trace);
+    first.add(determinant);
+    ExactRational second(one);
+    second.add(trace);
+    second.add(determinant);
+    ExactRational third(one);
+    third.subtract(determinant);
+    return first.compare(zero) > 0 && second.compare(zero) > 0 &&
+           third.compare(zero) > 0;
+  } catch (...) {
+    return std::nullopt;
+  }
+}
+
+} // namespace
+
+std::optional<bool>
+classifyBlockUpperTriangularStability(ConstMatrixView matrix) {
+  if (matrix.rows() != matrix.columns())
+    return std::nullopt;
+  const Extent n = matrix.rows();
+  for (Extent row = 0U; row < n; ++row) {
+    for (Extent column = 0U; column < n; ++column) {
+      if (!std::isfinite(matrix.at(row, column)))
+        return std::nullopt;
+    }
+  }
+  Extent begin = 0U;
+  while (begin < n) {
+    const Extent oneEnd = begin + 1U;
+    const bool oneCut = cut(matrix, oneEnd);
+    if (oneCut) {
+      const auto stable = classifyOne(matrix, begin);
+      if (!stable || !*stable)
+        return stable;
+      begin = oneEnd;
+      continue;
+    }
+    if (n - begin < 2U || !cut(matrix, begin + 2U))
+      return std::nullopt;
+    const auto stable = classifyTwo(matrix, begin);
+    if (!stable || !*stable)
+      return stable;
+    begin += 2U;
+  }
+  return true;
+}
+
+Result<Scalar> verifiedInverseInfinityNorm(ConstMatrixView matrix,
+                                           ConstMatrixView candidateInverse,
+                                           Limits limits) {
+  const Extent n = matrix.rows();
+  if (n != matrix.columns() || candidateInverse.rows() != n ||
+      candidateInverse.columns() != n) {
+    return Result<Scalar>::failure(
+        ErrorCode::DimensionMismatch,
+        "inverse certificate requires equal square matrices");
+  }
+  if (n != 0U && n > std::numeric_limits<std::size_t>::max() / n) {
+    return Result<Scalar>::failure(ErrorCode::SizeOverflow,
+                                   "inverse certificate extent overflow");
+  }
+  if (!std::numeric_limits<Scalar>::is_iec559 ||
+      std::fegetround() != FE_TONEAREST) {
+    return Result<Scalar>::failure(
+        ErrorCode::NoConvergence,
+        "verified arithmetic requires IEEE round-to-nearest");
+  }
+  const std::size_t square = static_cast<std::size_t>(n) * n;
+  if (square > limits.elements ||
+      square >
+          std::numeric_limits<std::size_t>::max() / (3U * sizeof(Scalar)) ||
+      square * 3U * sizeof(Scalar) > limits.bytes) {
+    return Result<Scalar>::failure(
+        ErrorCode::ResourceLimit,
+        "inverse certificate exceeds its resource limits");
+  }
+
+  Scalar inverseNorm = 0.0;
+  Scalar residualNorm = 0.0;
+  for (Extent row = 0U; row < n; ++row) {
+    Scalar inverseRow = 0.0;
+    Scalar residualRow = 0.0;
+    for (Extent column = 0U; column < n; ++column) {
+      Scalar productLower = 0.0;
+      Scalar productUpper = 0.0;
+      for (Extent inner = 0U; inner < n; ++inner) {
+        const Scalar a = matrix.at(row, inner);
+        const Scalar x = candidateInverse.at(inner, column);
+        if (!std::isfinite(a) || !std::isfinite(x)) {
+          return Result<Scalar>::failure(
+              ErrorCode::NonFiniteInput,
+              "inverse certificate inputs must be finite");
+        }
+        productLower = addDown(productLower, multiplyDown(a, x));
+        productUpper = addUp(productUpper, multiplyUp(a, x));
+      }
+      const Scalar identity = row == column ? 1.0 : 0.0;
+      const Scalar residualLower = subtractDown(identity, productUpper);
+      const Scalar residualUpper = subtractUp(identity, productLower);
+      if (!std::isfinite(residualLower) || !std::isfinite(residualUpper)) {
+        return Result<Scalar>::failure(ErrorCode::NonFiniteResult,
+                                       "inverse residual is not finite");
+      }
+      residualRow = addUp(residualRow, std::max(std::abs(residualLower),
+                                                std::abs(residualUpper)));
+      inverseRow =
+          addUp(inverseRow, std::abs(candidateInverse.at(row, column)));
+    }
+    residualNorm = std::max(residualNorm, residualRow);
+    inverseNorm = std::max(inverseNorm, inverseRow);
+  }
+  if (!(residualNorm < 1.0)) {
+    return Result<Scalar>::failure(
+        ErrorCode::NoConvergence,
+        "candidate inverse defect is not contractive");
+  }
+  const Scalar denominator = subtractDown(1.0, residualNorm);
+  if (!(denominator > 0.0)) {
+    return Result<Scalar>::failure(ErrorCode::NoConvergence,
+                                   "candidate inverse bound is unresolved");
+  }
+  const Scalar bound =
+      std::nextafter(inverseNorm / denominator, positiveInfinity);
+  if (!std::isfinite(bound)) {
+    return Result<Scalar>::failure(ErrorCode::NonFiniteResult,
+                                   "verified inverse bound is not finite");
+  }
+  return Result<Scalar>::success(bound);
+}
+
+} // namespace vss::math::signal::detail
