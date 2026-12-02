@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <complex>
 #include <cstdint>
 #include <initializer_list>
 #include <iostream>
@@ -10,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <vector>
 #include <vss/math/Error.hpp>
 #include <vss/math/Interpolation.hpp>
 #include <vss/math/Limits.hpp>
@@ -342,6 +344,42 @@ void transferResponseAppliesDelaysAndRejectsUnstableSystems() {
     close(std::abs(response.value().response.view()[1U] - Complex{0.0, -2.0}),
           0.0);
   }
+  const Vector signedDuplicates{std::array<Scalar, 3U>{
+      std::numbers::pi_v<Scalar> / 2.0, -std::numbers::pi_v<Scalar> / 2.0,
+      std::numbers::pi_v<Scalar> / 2.0}};
+  const auto conjugateResponse =
+      transferResponse(system, signedDuplicates.view(), ample);
+  VSS_CHECK(conjugateResponse);
+  if (conjugateResponse) {
+    close(std::abs(conjugateResponse.value().response.view()[0U] -
+                   Complex{0.0, -2.0}),
+          0.0);
+    close(std::abs(conjugateResponse.value().response.view()[1U] -
+                   Complex{0.0, 2.0}),
+          0.0);
+    VSS_CHECK(conjugateResponse.value().response.view()[0U] ==
+              conjugateResponse.value().response.view()[2U]);
+  }
+  const Vector signedEndpoints{std::array<Scalar, 2U>{
+      std::numbers::pi_v<Scalar>, -std::numbers::pi_v<Scalar>}};
+  const auto endpointResponse =
+      transferResponse(system, signedEndpoints.view(), ample);
+  VSS_CHECK(endpointResponse);
+  if (endpointResponse) {
+    close(std::abs(endpointResponse.value().response.view()[0U] -
+                   Complex{-2.0, 0.0}),
+          0.0, 1.0e-12);
+    close(std::abs(endpointResponse.value().response.view()[1U] -
+                   Complex{-2.0, 0.0}),
+          0.0, 1.0e-12);
+  }
+  const Vector outOfBand(std::array<Scalar, 1U>{std::nextafter(
+      std::numbers::pi_v<Scalar>, std::numeric_limits<Scalar>::infinity())});
+  fails(transferResponse(system, outOfBand.view(), ample),
+        ErrorCode::InvalidDomain);
+  const Vector nonFiniteFrequency(1U, std::numeric_limits<Scalar>::infinity());
+  fails(transferResponse(system, nonFiniteFrequency.view(), ample),
+        ErrorCode::NonFiniteInput);
 
   Matrix state(1U, 1U, 0.5);
   const Vector input(1U, 2.0);
@@ -393,14 +431,62 @@ void transferResponseAppliesDelaysAndRejectsUnstableSystems() {
       denseStable.at(row, column) = denseCoefficients[row][column];
     }
   }
-  const Vector denseInput(3U, 0.0);
-  const Vector denseOutput(3U, 0.0);
+  const Vector denseInput(std::array<Scalar, 3U>{1.0, 0.0, 0.0});
+  const Vector denseOutput(std::array<Scalar, 3U>{1.0, 0.0, 0.0});
   const LinearSystem denseSystem{
       {}, denseStable.view(), denseInput.view(), denseOutput.view(), 0.0, 0.0};
   const auto denseResponse = transferResponse(denseSystem, dc.view(), ample);
   VSS_CHECK(denseResponse);
   if (denseResponse) {
-    close(std::abs(denseResponse.value().response.view()[0U]), 0.0);
+    close(denseResponse.value().response.view()[0U].real(), 5.0 / 3.0, 1.0e-11);
+    close(denseResponse.value().response.view()[0U].imag(), 0.0, 1.0e-12);
+  }
+
+  Matrix denseNonnormal(3U, 3U);
+  const Scalar nonnormalCoefficients[3U][3U] = {
+      {1.75, -0.5, -0.75}, {1.5, -0.25, -0.75}, {1.625, -0.5, -0.625}};
+  for (Index row = 0U; row < 3U; ++row) {
+    for (Index column = 0U; column < 3U; ++column) {
+      denseNonnormal.at(row, column) = nonnormalCoefficients[row][column];
+    }
+  }
+  const Vector denseOnes(3U, 1.0);
+  const LinearSystem denseNonnormalSystem{
+      {}, denseNonnormal.view(), denseOnes.view(), denseOnes.view(), 0.0, 0.0};
+  const auto certifiedDenseResponse =
+      transferResponse(denseNonnormalSystem, dc.view(), ample);
+  if (!certifiedDenseResponse) {
+    std::cerr << "dense nonnormal certificate: "
+              << static_cast<int>(certifiedDenseResponse.status().code()) << ' '
+              << certifiedDenseResponse.status().message() << '\n';
+  }
+  VSS_CHECK(certifiedDenseResponse);
+  if (certifiedDenseResponse) {
+    close(certifiedDenseResponse.value().response.view()[0U].real(), 6.0,
+          1.0e-10);
+    close(certifiedDenseResponse.value().response.view()[0U].imag(), 0.0,
+          1.0e-12);
+  }
+
+  Matrix coupledRotation(3U, 3U);
+  coupledRotation.at(0U, 0U) = -0.5;
+  coupledRotation.at(0U, 1U) = 0.75;
+  coupledRotation.at(0U, 2U) = 2.0;
+  coupledRotation.at(1U, 0U) = -0.75;
+  coupledRotation.at(1U, 1U) = -0.5;
+  coupledRotation.at(1U, 2U) = -20.0;
+  coupledRotation.at(2U, 2U) = 0.25;
+  const Vector coupledOne(3U, 1.0);
+  const LinearSystem coupledSystem{
+      {}, coupledRotation.view(), coupledOne.view(), coupledOne.view(), 0.0,
+      0.0};
+  const auto coupledResponse =
+      transferResponse(coupledSystem, dc.view(), ample);
+  VSS_CHECK(coupledResponse);
+  if (coupledResponse) {
+    close(coupledResponse.value().response.view()[0U].real(), -164.0 / 9.0,
+          1.0e-10);
+    close(coupledResponse.value().response.view()[0U].imag(), 0.0, 1.0e-12);
   }
 
   Matrix rotation(2U, 2U);
@@ -432,6 +518,44 @@ void transferResponseAppliesDelaysAndRejectsUnstableSystems() {
                    Complex{1048576.0, 0.0}),
           0.0, 1.0e-8);
   }
+  Matrix barelyStable(1U, 1U, std::nextafter(1.0, 0.0));
+  const LinearSystem unresolvedPole{
+      {}, barelyStable.view(), scalarOne.view(), scalarOne.view(), 0.0, 0.0};
+  const Vector difficultFrequency(1U, 1.0e-8);
+  fails(transferResponse(unresolvedPole, difficultFrequency.view(), ample),
+        ErrorCode::IllConditioned);
+  Matrix cancellationState(1U, 1U, 0.5);
+  const LinearSystem cancellationSystem{
+      {}, cancellationState.view(), scalarOne.view(), scalarOne.view(), -2.0,
+      0.0};
+  const auto cancellationResponse =
+      transferResponse(cancellationSystem, dc.view(), ample);
+  VSS_CHECK(cancellationResponse);
+  if (cancellationResponse) {
+    const Complex exactZeroResponse{0.0, 0.0};
+    VSS_CHECK(cancellationResponse.value().response.view()[0U] ==
+              exactZeroResponse);
+  }
+  const std::size_t exactStateElements = 5U + 14U + 6U;
+  const std::size_t exactStateBytes =
+      sizeof(Scalar) + 2U * sizeof(Complex) + 12U * sizeof(Scalar) +
+      3U * sizeof(std::complex<long double>) + 2U * sizeof(Scalar) +
+      3U * sizeof(std::vector<std::complex<long double>>) +
+      3U * sizeof(Matrix) + 2U * sizeof(Vector) + sizeof(std::vector<Scalar>);
+  const Limits exactStateLimits{.elements = exactStateElements,
+                                .bytes = exactStateBytes,
+                                .evaluations = 0U};
+  VSS_CHECK(transferResponse(nearPoleSystem, dc.view(), exactStateLimits));
+  fails(transferResponse(nearPoleSystem, dc.view(),
+                         Limits{.elements = exactStateElements - 1U,
+                                .bytes = exactStateBytes,
+                                .evaluations = 0U}),
+        ErrorCode::ResourceLimit);
+  fails(transferResponse(nearPoleSystem, dc.view(),
+                         Limits{.elements = exactStateElements,
+                                .bytes = exactStateBytes - 1U,
+                                .evaluations = 0U}),
+        ErrorCode::ResourceLimit);
 
   Matrix marginal(1U, 1U, 1.0);
   const LinearSystem marginalSystem{
@@ -443,6 +567,16 @@ void transferResponseAppliesDelaysAndRejectsUnstableSystems() {
   const LinearSystem maskedSystem{
       {}, maskedUnstable.view(), zero.view(), zero.view(), 0.0, 0.0};
   fails(transferResponse(maskedSystem, dc.view(), ample),
+        ErrorCode::InvalidDomain);
+  Matrix denseUnstable(2U, 2U);
+  denseUnstable.at(0U, 0U) = 1.5;
+  denseUnstable.at(0U, 1U) = -0.625;
+  denseUnstable.at(1U, 0U) = std::ldexp(1.0, -14);
+  denseUnstable.at(1U, 1U) = 0.25;
+  const Vector zeroPair(2U, 0.0);
+  const LinearSystem denseMaskedSystem{
+      {}, denseUnstable.view(), zeroPair.view(), zeroPair.view(), 0.0, 0.0};
+  fails(transferResponse(denseMaskedSystem, dc.view(), ample),
         ErrorCode::InvalidDomain);
   const std::array<SOS, 1U> unstable{{SOS{0.0, 0.0, 0.0, -1.0, 0.0}}};
   fails(transferResponse(LinearSystem{unstable, std::nullopt, std::nullopt,
@@ -467,6 +601,32 @@ void transferResponseAppliesDelaysAndRejectsUnstableSystems() {
   if (delayed) {
     close(std::abs(delayed.value().response.view()[0U] - Complex{0.0, -1.0}),
           0.0);
+  }
+
+  Matrix scalarStable(1U, 1U, 0.5);
+  const LinearSystem hugeDelayedState{
+      {},  scalarStable.view(),  scalarOne.view(), scalarOne.view(),
+      0.0, std::ldexp(1.0, 1023)};
+  const Vector tinyAngular(
+      std::array<Scalar, 1U>{std::numeric_limits<Scalar>::denorm_min()});
+  const auto hugeDelayedResponse =
+      transferResponse(hugeDelayedState, tinyAngular.view(), ample);
+  VSS_CHECK(hugeDelayedResponse);
+  if (hugeDelayedResponse) {
+    const Scalar reducedPhase = std::ldexp(1.0, -51);
+    close(std::abs(hugeDelayedResponse.value().response.view()[0U] -
+                   Complex{2.0, -2.0 * reducedPhase}),
+          0.0, 1.0e-12);
+  }
+  const LinearSystem directOnlyState{
+      {}, scalarStable.view(), scalarOne.view(), zero.view(), 3.0, 0.5};
+  const auto exactDirectResponse =
+      transferResponse(directOnlyState, nyquist.view(), ample);
+  VSS_CHECK(exactDirectResponse);
+  if (exactDirectResponse) {
+    close(std::abs(exactDirectResponse.value().response.view()[0U] -
+                   Complex{0.0, -3.0}),
+          0.0, 1.0e-12);
   }
 }
 

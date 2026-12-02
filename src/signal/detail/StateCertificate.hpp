@@ -11,6 +11,19 @@
 
 namespace vss::math::signal::detail {
 
+/// @brief Outward enclosure of cosine and sine for an exact binary64 phase.
+struct PhaseTrigEnclosure final {
+  long double cosine{};
+  long double cosineRadius{};
+  long double sine{};
+  long double sineRadius{};
+};
+
+/// @brief Certifies exp(i*omega*delay) after exact dyadic phase formation and
+///        bounded Machin-pi reduction.
+[[nodiscard]] Result<PhaseTrigEnclosure>
+certifiedPhaseTrig(Scalar omega, Scalar delay, Limits limits);
+
 /// @brief Private, unverified real-Schur candidate for subsequent
 /// certification.
 struct SchurCandidate final {
@@ -20,11 +33,30 @@ struct SchurCandidate final {
   Extent sweeps{};
 };
 
+/// @brief Verified eigenvalue counts for the original matrix's stability
+/// circle.
+struct StateProof final {
+  Extent inside{};
+  Extent outside{};
+  Extent boundary{};
+  Scalar similarityError{};
+  Extent bisections{};
+};
+
 /// @brief Constructs a bounded Hessenberg/Francis candidate without certifying
 /// it.
 [[nodiscard]] Result<SchurCandidate>
 makeSchurCandidate(ConstMatrixView matrix, Limits limits,
                    Extent sweepCap = std::numeric_limits<Extent>::max());
+
+/// @brief Verifies a Schur candidate and transfers its root count to A.
+/// @details `candidateInverseQ` is a point inverse candidate and is verified
+///          against Q. The rational unit-circle charts are subdivided until
+///          every arc proves resolvent separation or the global cap is hit.
+[[nodiscard]] Result<StateProof>
+verifySchurCandidate(ConstMatrixView original, const SchurCandidate& candidate,
+                     ConstMatrixView candidateInverseQ, Limits limits,
+                     Extent bisectionCap = 8192U);
 
 /// @brief Verifies a candidate inverse and bounds the inverse infinity norm.
 /// @details Forms an outward-rounded enclosure of I - matrix*candidateInverse.
@@ -49,18 +81,17 @@ verifiedResidualInfinityNorm(ConstMatrixView matrix, ConstVectorView candidate,
 ///          matrix entries, and bounds its induced infinity norm after the
 ///          inverse-basis correction. This private seam makes no eigenvalue
 ///          classification claim.
-[[nodiscard]] Result<Scalar>
-verifiedSimilarityErrorInfinityNorm(ConstMatrixView original,
-                                    ConstMatrixView candidateQ,
-                                    ConstMatrixView candidateInverseQ,
-                                    ConstMatrixView candidateT, Limits limits);
+[[nodiscard]] Result<Scalar> verifiedSimilarityErrorInfinityNorm(
+    ConstMatrixView original, ConstMatrixView candidateQ,
+    ConstMatrixView candidateInverseQ, ConstMatrixView candidateT,
+    Limits limits, Scalar originalEntryRadius = 0.0);
 
 /// @brief Classifies an exact real block-upper-triangular matrix with 1x1/2x2
 ///        diagonal blocks using outward enclosures of the strict Schur test.
 /// @return Engaged only when this structure proves stable or unstable; an
 ///         empty result means the structure or strict sign could not decide.
-[[nodiscard]] std::optional<bool>
-classifyBlockUpperTriangularStability(ConstMatrixView matrix);
+[[nodiscard]] Result<std::optional<bool>>
+classifyBlockUpperTriangularStability(ConstMatrixView matrix, Limits limits);
 
 /// @brief Proves stability when an outward-enclosed power has norm below one.
 /// @return `true` when proved, `false` when inconclusive; never classifies an

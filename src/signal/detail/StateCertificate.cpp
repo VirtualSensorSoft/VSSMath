@@ -1,15 +1,20 @@
 #include "StateCertificate.hpp"
 
+#include "ExactInteger.hpp"
 #include "ExactRational.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cfenv>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <limits>
 #include <memory>
 #include <new>
+#include <numeric>
 #include <span>
+#include <utility>
 #include <vector>
 #include <vss/math/Error.hpp>
 
@@ -103,9 +108,10 @@ std::optional<bool> classifyOne(ConstMatrixView matrix,
   return std::abs(matrix.at(offset, offset)) < 1.0;
 }
 
-std::optional<bool> classifyTwo(ConstMatrixView matrix, Extent offset) {
+Result<std::optional<bool>> classifyTwo(ConstMatrixView matrix, Extent offset,
+                                        Limits limits) {
   try {
-    CertificateBudget budget(32768U, 8192U, 1U);
+    CertificateBudget budget(limits.bytes, limits.elements, 1U);
     const ExactRational a =
         ExactRational::fromBinary64(budget, matrix.at(offset, offset));
     const ExactRational b =
@@ -131,10 +137,18 @@ std::optional<bool> classifyTwo(ConstMatrixView matrix, Extent offset) {
     second.add(determinant);
     ExactRational third(one);
     third.subtract(determinant);
-    return first.compare(zero) > 0 && second.compare(zero) > 0 &&
-           third.compare(zero) > 0;
-  } catch (...) {
-    return std::nullopt;
+    return Result<std::optional<bool>>::success(first.compare(zero) > 0 &&
+                                                second.compare(zero) > 0 &&
+                                                third.compare(zero) > 0);
+  } catch (const BudgetExceeded&) {
+    return Result<std::optional<bool>>::failure(
+        ErrorCode::ResourceLimit, "exact Schur block budget exhausted");
+  } catch (const std::bad_alloc&) {
+    return Result<std::optional<bool>>::failure(
+        ErrorCode::ResourceLimit, "exact Schur block allocation denied");
+  } catch (const std::exception&) {
+    return Result<std::optional<bool>>::failure(
+        ErrorCode::NoConvergence, "exact Schur block classification failed");
   }
 }
 
@@ -322,7 +336,10 @@ Result<SchurCandidate> makeSchurCandidate(ConstMatrixView matrix, Limits limits,
     Wide* h = arena.get();
     Wide* q = h + square;
     Wide* reflector = q + square;
-    Wide* work = reflector + 3U * n;
+    // Householder reduction can use n-1 reflector entries; the Francis
+    // bulge chase uses at most three. Keep its full n-entry slice disjoint
+    // from the n-entry applyHouseholder work vector.
+    Wide* work = reflector + n;
     for (Extent i = 0U; i < n; ++i) {
       q[i * n + i] = 1.0L;
     }
@@ -497,8 +514,8 @@ Result<SchurCandidate> makeSchurCandidate(ConstMatrixView matrix, Limits limits,
           return Result<SchurCandidate>::failure(
               ErrorCode::NoConvergence, "Francis bulge chase overflowed");
         }
-        if (k != lower && k + 2U <= upper) {
-          for (Extent i = k + 2U; i <= upper; ++i)
+        if (k != lower) {
+          for (Extent i = k + 1U; i <= upper; ++i)
             h[i * n + k - 1U] = 0.0L;
         }
       }
@@ -540,15 +557,609 @@ Result<SchurCandidate> makeSchurCandidate(ConstMatrixView matrix, Limits limits,
   }
 }
 
-std::optional<bool>
-classifyBlockUpperTriangularStability(ConstMatrixView matrix) {
-  if (matrix.rows() != matrix.columns())
+namespace {
+
+using ProofWide = long double;
+struct ProofInterval final {
+  ProofWide lo;
+  ProofWide hi;
+};
+struct ProofComplexInterval final {
+  ProofInterval re;
+  ProofInterval im;
+};
+using ProofComplex = std::complex<ProofWide>;
+
+ProofWide proofDown(ProofWide value) noexcept {
+  return std::nextafter(value, negativeInfinity);
+}
+ProofWide proofUp(ProofWide value) noexcept {
+  return std::nextafter(value, positiveInfinity);
+}
+ProofInterval proofPoint(ProofWide value) noexcept { return {value, value}; }
+ProofInterval proofAdd(ProofInterval a, ProofInterval b) noexcept {
+  if (a.lo == 0.0L && a.hi == 0.0L)
+    return b;
+  if (b.lo == 0.0L && b.hi == 0.0L)
+    return a;
+  return {proofDown(a.lo + b.lo), proofUp(a.hi + b.hi)};
+}
+ProofInterval proofNegate(ProofInterval a) noexcept { return {-a.hi, -a.lo}; }
+ProofInterval proofSubtract(ProofInterval a, ProofInterval b) noexcept {
+  if (a.lo == a.hi && b.lo == b.hi && a.lo == b.lo)
+    return {0.0L, 0.0L};
+  return proofAdd(a, proofNegate(b));
+}
+std::optional<ProofInterval> proofMultiply(ProofInterval a,
+                                           ProofInterval b) noexcept {
+  const ProofWide p[]{a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi};
+  for (const ProofWide value : p)
+    if (!std::isfinite(value))
+      return std::nullopt;
+  const auto [low, high] = std::minmax_element(std::begin(p), std::end(p));
+  return ProofInterval{proofDown(*low), proofUp(*high)};
+}
+std::optional<ProofInterval> proofDivide(ProofInterval a,
+                                         ProofInterval b) noexcept {
+  if (!(b.hi < 0.0L || b.lo > 0.0L))
     return std::nullopt;
+  const ProofInterval reciprocal{proofDown(1.0L / b.hi), proofUp(1.0L / b.lo)};
+  return proofMultiply(a, reciprocal);
+}
+ProofWide proofAbsUpper(ProofInterval a) noexcept {
+  return std::max(std::abs(a.lo), std::abs(a.hi));
+}
+ProofComplexInterval proofAdd(ProofComplexInterval a,
+                              ProofComplexInterval b) noexcept {
+  return {proofAdd(a.re, b.re), proofAdd(a.im, b.im)};
+}
+ProofComplexInterval proofSubtract(ProofComplexInterval a,
+                                   ProofComplexInterval b) noexcept {
+  return {proofSubtract(a.re, b.re), proofSubtract(a.im, b.im)};
+}
+std::optional<ProofComplexInterval>
+proofMultiply(ProofComplexInterval a, ProofComplexInterval b) noexcept {
+  const auto rr = proofMultiply(a.re, b.re);
+  const auto ii = proofMultiply(a.im, b.im);
+  const auto ri = proofMultiply(a.re, b.im);
+  const auto ir = proofMultiply(a.im, b.re);
+  if (!rr || !ii || !ri || !ir)
+    return std::nullopt;
+  return ProofComplexInterval{proofSubtract(*rr, *ii), proofAdd(*ri, *ir)};
+}
+ProofWide proofComplexNorm(ProofComplexInterval a) noexcept {
+  return proofUp(proofAbsUpper(a.re) + proofAbsUpper(a.im));
+}
+
+ExactRational exactPowerOfTwo(CertificateBudget& budget, int exponent) {
+  ExactInteger numerator(budget, 1);
+  ExactInteger denominator(budget, 1);
+  if (exponent >= 0)
+    numerator.shiftLeft(static_cast<std::size_t>(exponent));
+  else
+    denominator.shiftLeft(static_cast<std::size_t>(-exponent));
+  return ExactRational(budget, std::move(numerator), std::move(denominator));
+}
+
+int signOf(ExactRational value, const ExactRational& zero) {
+  return value.compare(zero);
+}
+
+int realRootMinusRadiusSign(CertificateBudget& budget,
+                            const ExactRational& trace,
+                            const ExactRational& discriminant,
+                            const ExactRational& radius, bool larger,
+                            const ExactRational& zero) {
+  ExactRational y(radius);
+  y.multiply(ExactRational(budget, 2));
+  y.subtract(trace);
+  const int ySign = signOf(ExactRational(y), zero);
+  const int dSign = signOf(ExactRational(discriminant), zero);
+  if (larger) {
+    if (ySign < 0)
+      return 1;
+    if (ySign == 0)
+      return dSign;
+    ExactRational dMinusY2(discriminant);
+    ExactRational y2(y);
+    y2.multiply(y);
+    dMinusY2.subtract(y2);
+    return signOf(std::move(dMinusY2), zero);
+  }
+  if (ySign > 0)
+    return -1;
+  if (ySign == 0)
+    return -dSign;
+  ExactRational y2(y);
+  y2.multiply(y);
+  y2.subtract(discriminant);
+  return signOf(std::move(y2), zero);
+}
+
+struct RootCounts final {
+  Extent inside{};
+  Extent outside{};
+  Extent boundary{};
+};
+
+void classifyRealRoot(RootCounts& counts, int aboveNegativeRadius,
+                      int belowPositiveRadius) noexcept {
+  if (aboveNegativeRadius == 0 || belowPositiveRadius == 0) {
+    ++counts.boundary;
+  } else if (aboveNegativeRadius > 0 && belowPositiveRadius < 0) {
+    ++counts.inside;
+  } else {
+    ++counts.outside;
+  }
+}
+
+Result<RootCounts> classifySchurBlocks(ConstMatrixView t, int scaleExponent,
+                                       Limits limits) {
+  try {
+    CertificateBudget budget(limits.bytes, limits.elements, 1U);
+    const ExactRational zero(budget, 0);
+    const ExactRational radius = exactPowerOfTwo(budget, -scaleExponent);
+    const ExactRational radiusSquared = [&] {
+      ExactRational value(radius);
+      value.multiply(radius);
+      return value;
+    }();
+    RootCounts counts;
+    const Extent n = t.rows();
+    for (Extent row = 0U; row < n; ++row) {
+      for (Extent column = 0U; column + 1U < row; ++column) {
+        if (t.at(row, column) != 0.0)
+          return Result<RootCounts>::failure(
+              ErrorCode::NoConvergence,
+              "stored Schur candidate is not quasi-triangular");
+      }
+    }
+    for (Extent i = 0U; i < n;) {
+      if (i + 1U == n || t.at(i + 1U, i) == 0.0) {
+        ExactRational root = ExactRational::fromBinary64(budget, t.at(i, i));
+        if (root.compare(zero) < 0)
+          root.negate();
+        const int cmp = root.compare(radius);
+        if (cmp < 0)
+          ++counts.inside;
+        else if (cmp > 0)
+          ++counts.outside;
+        else
+          ++counts.boundary;
+        ++i;
+        continue;
+      }
+      const auto a = ExactRational::fromBinary64(budget, t.at(i, i));
+      const auto b = ExactRational::fromBinary64(budget, t.at(i, i + 1U));
+      const auto c = ExactRational::fromBinary64(budget, t.at(i + 1U, i));
+      const auto d = ExactRational::fromBinary64(budget, t.at(i + 1U, i + 1U));
+      ExactRational trace(a);
+      trace.add(d);
+      ExactRational determinant(a);
+      determinant.multiply(d);
+      ExactRational cross(b);
+      cross.multiply(c);
+      determinant.subtract(cross);
+      ExactRational discriminant(trace);
+      discriminant.multiply(trace);
+      ExactRational fourDelta(determinant);
+      fourDelta.multiply(ExactRational(budget, 4));
+      discriminant.subtract(fourDelta);
+      if (discriminant.compare(zero) < 0) {
+        const int cmp = determinant.compare(radiusSquared);
+        if (cmp < 0)
+          counts.inside += 2U;
+        else if (cmp > 0)
+          counts.outside += 2U;
+        else
+          counts.boundary += 2U;
+      } else {
+        ExactRational negativeRadius(radius);
+        negativeRadius.negate();
+        for (const bool larger : {false, true}) {
+          const int aboveNegative = realRootMinusRadiusSign(
+              budget, trace, discriminant, negativeRadius, larger, zero);
+          const int belowPositive = realRootMinusRadiusSign(
+              budget, trace, discriminant, radius, larger, zero);
+          classifyRealRoot(counts, aboveNegative, belowPositive);
+        }
+      }
+      i += 2U;
+    }
+    return Result<RootCounts>::success(counts);
+  } catch (const BudgetExceeded&) {
+    return Result<RootCounts>::failure(ErrorCode::ResourceLimit,
+                                       "Schur block count exceeded its budget");
+  } catch (const std::bad_alloc&) {
+    return Result<RootCounts>::failure(ErrorCode::ResourceLimit,
+                                       "Schur block count allocation denied");
+  }
+}
+
+std::optional<ProofInterval> proofSquare(ProofInterval value) noexcept {
+  const ProofWide a = value.lo * value.lo;
+  const ProofWide b = value.hi * value.hi;
+  if (!std::isfinite(a) || !std::isfinite(b))
+    return std::nullopt;
+  const ProofWide low =
+      value.lo <= 0.0L && value.hi >= 0.0L ? 0.0L : std::min(a, b);
+  return ProofInterval{low == 0.0L ? 0.0L : proofDown(low),
+                       proofUp(std::max(a, b))};
+}
+
+std::optional<ProofComplexInterval>
+rationalChartPoint(ProofWide t, int chartSign, ProofWide radius) {
+  const auto square = proofSquare(proofPoint(t));
+  if (!square)
+    return std::nullopt;
+  const ProofInterval denominator = proofAdd(proofPoint(1.0L), *square);
+  const auto x =
+      proofDivide(proofSubtract(proofPoint(1.0L), *square), denominator);
+  const auto twiceT = proofMultiply(proofPoint(2.0L), proofPoint(t));
+  const auto y = twiceT ? proofDivide(*twiceT, denominator) : std::nullopt;
+  if (!x || !y)
+    return std::nullopt;
+  ProofInterval re = *x;
+  ProofInterval im = *y;
+  if (chartSign < 0) {
+    re = proofNegate(re);
+    im = proofNegate(im);
+  }
+  const auto scaledRe = proofMultiply(re, proofPoint(radius));
+  const auto scaledIm = proofMultiply(im, proofPoint(radius));
+  if (!scaledRe || !scaledIm)
+    return std::nullopt;
+  return ProofComplexInterval{*scaledRe, *scaledIm};
+}
+
+std::optional<ProofWide>
+verifiedComplexInverseNorm(std::span<const ProofComplexInterval> matrix,
+                           std::span<const ProofComplex> inverse,
+                           Extent dimension) {
+  ProofWide inverseNorm = 0.0L;
+  ProofWide defectNorm = 0.0L;
+  for (Extent row = 0U; row < dimension; ++row) {
+    ProofWide inverseRow = 0.0L;
+    ProofWide defectRow = 0.0L;
+    for (Extent column = 0U; column < dimension; ++column) {
+      const auto x =
+          inverse[static_cast<std::size_t>(row) * dimension + column];
+      if (!std::isfinite(x.real()) || !std::isfinite(x.imag()))
+        return std::nullopt;
+      inverseRow = proofUp(proofUp(inverseRow + std::abs(x.real())) +
+                           std::abs(x.imag()));
+      ProofComplexInterval productValue{proofPoint(0.0L), proofPoint(0.0L)};
+      for (Extent inner = 0U; inner < dimension; ++inner) {
+        const auto term = proofMultiply(
+            matrix[static_cast<std::size_t>(row) * dimension + inner],
+            {proofPoint(
+                 inverse[static_cast<std::size_t>(inner) * dimension + column]
+                     .real()),
+             proofPoint(
+                 inverse[static_cast<std::size_t>(inner) * dimension + column]
+                     .imag())});
+        if (!term)
+          return std::nullopt;
+        productValue = proofAdd(productValue, *term);
+      }
+      const ProofComplexInterval identity{
+          proofPoint(row == column ? 1.0L : 0.0L), proofPoint(0.0L)};
+      const ProofWide defect =
+          proofComplexNorm(proofSubtract(identity, productValue));
+      if (!std::isfinite(defect))
+        return std::nullopt;
+      defectRow = proofUp(defectRow + defect);
+    }
+    inverseNorm = std::max(inverseNorm, inverseRow);
+    defectNorm = std::max(defectNorm, defectRow);
+  }
+  if (!(defectNorm < 1.0L))
+    return std::nullopt;
+  const ProofWide denominator = proofDown(1.0L - defectNorm);
+  if (!(denominator > 0.0L))
+    return std::nullopt;
+  const ProofWide bound = proofUp(inverseNorm / denominator);
+  return std::isfinite(bound) ? std::optional<ProofWide>(bound) : std::nullopt;
+}
+
+std::optional<std::vector<ProofComplex>>
+invertComplexPoint(std::span<const ProofComplex> matrix, Extent dimension) {
+  std::vector<ProofComplex> work(matrix.begin(), matrix.end());
+  std::vector<ProofComplex> inverse(static_cast<std::size_t>(dimension) *
+                                    dimension);
+  for (Extent i = 0U; i < dimension; ++i)
+    inverse[static_cast<std::size_t>(i) * dimension + i] = 1.0L;
+  for (Extent column = 0U; column < dimension; ++column) {
+    Extent pivot = column;
+    ProofWide magnitude =
+        std::abs(work[static_cast<std::size_t>(column) * dimension + column]);
+    for (Extent row = column + 1U; row < dimension; ++row) {
+      const ProofWide candidate =
+          std::abs(work[static_cast<std::size_t>(row) * dimension + column]);
+      if (candidate > magnitude) {
+        pivot = row;
+        magnitude = candidate;
+      }
+    }
+    if (!(magnitude > 0.0L) || !std::isfinite(magnitude))
+      return std::nullopt;
+    if (pivot != column) {
+      for (Extent j = 0U; j < dimension; ++j) {
+        std::swap(work[static_cast<std::size_t>(pivot) * dimension + j],
+                  work[static_cast<std::size_t>(column) * dimension + j]);
+        std::swap(inverse[static_cast<std::size_t>(pivot) * dimension + j],
+                  inverse[static_cast<std::size_t>(column) * dimension + j]);
+      }
+    }
+    const ProofComplex diagonal =
+        work[static_cast<std::size_t>(column) * dimension + column];
+    for (Extent j = 0U; j < dimension; ++j) {
+      work[static_cast<std::size_t>(column) * dimension + j] /= diagonal;
+      inverse[static_cast<std::size_t>(column) * dimension + j] /= diagonal;
+    }
+    for (Extent row = 0U; row < dimension; ++row) {
+      if (row == column)
+        continue;
+      const ProofComplex factor =
+          work[static_cast<std::size_t>(row) * dimension + column];
+      for (Extent j = 0U; j < dimension; ++j) {
+        work[static_cast<std::size_t>(row) * dimension + j] -=
+            factor * work[static_cast<std::size_t>(column) * dimension + j];
+        inverse[static_cast<std::size_t>(row) * dimension + j] -=
+            factor * inverse[static_cast<std::size_t>(column) * dimension + j];
+      }
+    }
+  }
+  for (const auto value : inverse)
+    if (!std::isfinite(value.real()) || !std::isfinite(value.imag()))
+      return std::nullopt;
+  return inverse;
+}
+
+Result<Extent> proveCircleSeparation(ConstMatrixView t, ProofWide radius,
+                                     ProofWide similarityError, Limits limits,
+                                     Extent bisectionCap) {
+  struct Node final {
+    ProofWide a;
+    ProofWide b;
+    int sign;
+  };
+  const Extent cap = std::min<Extent>(8192U, bisectionCap);
+  constexpr std::size_t maxStack = 8194U;
+  const std::size_t dimension = static_cast<std::size_t>(t.rows());
+  if (dimension != 0U &&
+      dimension > std::numeric_limits<std::size_t>::max() / dimension)
+    return Result<Extent>::failure(ErrorCode::SizeOverflow,
+                                   "circle extent overflow");
+  const std::size_t square = dimension * dimension;
+  constexpr std::size_t complexArrays = 3U;
+  constexpr std::size_t vectorMetadata =
+      sizeof(std::vector<Node>) + sizeof(std::vector<ProofComplexInterval>) +
+      complexArrays * sizeof(std::vector<ProofComplex>);
+  if (maxStack > std::numeric_limits<std::size_t>::max() / sizeof(Node) ||
+      square > std::numeric_limits<std::size_t>::max() /
+                   (sizeof(ProofComplexInterval) +
+                    complexArrays * sizeof(ProofComplex)) ||
+      square > std::numeric_limits<std::size_t>::max() / (complexArrays + 1U))
+    return Result<Extent>::failure(ErrorCode::ResourceLimit,
+                                   "circle proof workspace exceeds limits");
+  const std::size_t stackBytes = maxStack * sizeof(Node);
+  const std::size_t matrixBytes =
+      square *
+      (sizeof(ProofComplexInterval) + complexArrays * sizeof(ProofComplex));
+  const std::size_t matrixElements = square * (complexArrays + 1U);
+  if (stackBytes > limits.bytes || vectorMetadata > limits.bytes - stackBytes ||
+      matrixBytes > limits.bytes - stackBytes - vectorMetadata ||
+      maxStack > limits.elements || matrixElements > limits.elements - maxStack)
+    return Result<Extent>::failure(ErrorCode::ResourceLimit,
+                                   "circle proof workspace exceeds limits");
+  try {
+    std::vector<Node> stack;
+    stack.reserve(maxStack);
+    stack.push_back({-1.0L, 1.0L, -1});
+    stack.push_back({-1.0L, 1.0L, 1});
+    std::vector<ProofComplexInterval> enclosure(square);
+    std::vector<ProofComplex> pointMatrix(square);
+    Extent bisections = 0U;
+    while (!stack.empty()) {
+      const Node node = stack.back();
+      stack.pop_back();
+      const ProofWide midpoint = std::midpoint(node.a, node.b);
+      bool accepted = false;
+      if (midpoint > node.a && midpoint < node.b) {
+        const auto z = rationalChartPoint(midpoint, node.sign, radius);
+        if (z) {
+          bool finiteMatrix = true;
+          for (Extent row = 0U; row < t.rows(); ++row) {
+            for (Extent column = 0U; column < t.columns(); ++column) {
+              ProofComplexInterval entry{
+                  row == column
+                      ? proofSubtract(z->re, proofPoint(t.at(row, column)))
+                      : proofNegate(proofPoint(t.at(row, column))),
+                  row == column ? z->im : proofPoint(0.0L)};
+              if (!std::isfinite(entry.re.lo) || !std::isfinite(entry.re.hi) ||
+                  !std::isfinite(entry.im.lo) || !std::isfinite(entry.im.hi)) {
+                finiteMatrix = false;
+                break;
+              }
+              const std::size_t index =
+                  static_cast<std::size_t>(row) * t.rows() + column;
+              enclosure[index] = entry;
+              const ProofWide zr = std::midpoint(entry.re.lo, entry.re.hi);
+              const ProofWide zi = std::midpoint(entry.im.lo, entry.im.hi);
+              pointMatrix[index] = {zr, zi};
+            }
+            if (!finiteMatrix)
+              break;
+          }
+          if (finiteMatrix) {
+            const auto inverse = invertComplexPoint(pointMatrix, t.rows());
+            if (inverse) {
+              const auto m =
+                  verifiedComplexInverseNorm(enclosure, *inverse, t.rows());
+              if (m) {
+                const ProofWide width = proofUp(node.b - node.a);
+                const ProofWide arcRadius = proofUp(2.0L * width * radius);
+                const ProofWide v = proofUp(*m * arcRadius);
+                if (std::isfinite(v) && v < 1.0L) {
+                  const ProofWide denominator = proofDown(1.0L - v);
+                  const ProofWide arcInverse = proofUp(*m / denominator);
+                  accepted = std::isfinite(arcInverse) &&
+                             proofUp(arcInverse * similarityError) < 1.0L;
+                }
+              }
+            }
+          }
+        }
+      }
+      if (accepted)
+        continue;
+      if (bisections >= cap)
+        return Result<Extent>::failure(ErrorCode::NoConvergence,
+                                       "unit-circle subdivision cap reached");
+      if (!(midpoint > node.a && midpoint < node.b))
+        return Result<Extent>::failure(ErrorCode::NoConvergence,
+                                       "unit-circle midpoint cannot be split");
+      if (stack.size() + 2U > maxStack)
+        return Result<Extent>::failure(
+            ErrorCode::ResourceLimit,
+            "unit-circle DFS stack exceeded its reservation");
+      ++bisections;
+      stack.push_back({midpoint, node.b, node.sign});
+      stack.push_back({node.a, midpoint, node.sign});
+    }
+    return Result<Extent>::success(bisections);
+  } catch (const std::bad_alloc&) {
+    return Result<Extent>::failure(ErrorCode::ResourceLimit,
+                                   "unit-circle proof allocation denied");
+  }
+}
+
+} // namespace
+
+Result<StateProof> verifySchurCandidate(ConstMatrixView original,
+                                        const SchurCandidate& candidate,
+                                        ConstMatrixView candidateInverseQ,
+                                        Limits limits, Extent bisectionCap) {
+  const Extent n = original.rows();
+  if (n != original.columns() || candidate.q.rows() != n ||
+      candidate.q.columns() != n || candidate.t.rows() != n ||
+      candidate.t.columns() != n || candidateInverseQ.rows() != n ||
+      candidateInverseQ.columns() != n) {
+    return Result<StateProof>::failure(
+        ErrorCode::DimensionMismatch,
+        "Schur verification requires equal square matrices");
+  }
+  if (n == 0U)
+    return Result<StateProof>::success(StateProof{0U, 0U, 0U, 0.0, 0U});
+  if (n > std::numeric_limits<std::size_t>::max() / n) {
+    return Result<StateProof>::failure(ErrorCode::SizeOverflow,
+                                       "Schur verification extent overflow");
+  }
+  const std::size_t square = static_cast<std::size_t>(n) * n;
+  constexpr std::size_t retainedMatrices = 4U;
+  constexpr std::size_t matrixMetadata =
+      2U * sizeof(Matrix) + sizeof(SchurCandidate);
+  if (square > std::numeric_limits<std::size_t>::max() / retainedMatrices ||
+      retainedMatrices * square >
+          (std::numeric_limits<std::size_t>::max() - matrixMetadata) /
+              sizeof(Scalar)) {
+    return Result<StateProof>::failure(ErrorCode::SizeOverflow,
+                                       "Schur verification workspace overflow");
+  }
+  const std::size_t retainedElements = retainedMatrices * square;
+  const std::size_t retainedBytes =
+      retainedElements * sizeof(Scalar) + matrixMetadata;
+  if (retainedElements > limits.elements || retainedBytes > limits.bytes) {
+    return Result<StateProof>::failure(
+        ErrorCode::ResourceLimit,
+        "Schur candidate and original-matrix workspace exceed limits");
+  }
+  const Limits proofLimits{.elements = limits.elements - retainedElements,
+                           .bytes = limits.bytes - retainedBytes,
+                           .evaluations = limits.evaluations};
+  try {
+    Matrix scaled(n, n);
+    Wide inputRadius = 0.0L;
+    for (Extent row = 0U; row < n; ++row) {
+      for (Extent column = 0U; column < n; ++column) {
+        const Scalar value = original.at(row, column);
+        if (!std::isfinite(value))
+          return Result<StateProof>::failure(ErrorCode::NonFiniteInput,
+                                             "Schur input must be finite");
+        const Wide scaledValue =
+            std::ldexp(static_cast<Wide>(value), -candidate.scaleExponent);
+        const Scalar stored = static_cast<Scalar>(scaledValue);
+        if (!std::isfinite(stored) || (value != 0.0 && stored == 0.0))
+          return Result<StateProof>::failure(
+              ErrorCode::NoConvergence,
+              "scaled original matrix cannot be represented for verification");
+        scaled.at(row, column) = stored;
+        const Wide scaleDifference =
+            std::abs(scaledValue - static_cast<Wide>(stored));
+        const Wide scaleDifferenceUpper =
+            scaleDifference == 0.0L
+                ? 0.0L
+                : std::nextafter(scaleDifference, positiveInfinity);
+        inputRadius = std::max(inputRadius, scaleDifferenceUpper);
+      }
+    }
+    Scalar scalarInputRadius = static_cast<Scalar>(inputRadius);
+    if (static_cast<Wide>(scalarInputRadius) < inputRadius)
+      scalarInputRadius = std::nextafter(scalarInputRadius, positiveInfinity);
+    if (!std::isfinite(scalarInputRadius))
+      return Result<StateProof>::failure(
+          ErrorCode::NoConvergence,
+          "scaled-input uncertainty cannot be represented");
+    const auto error = verifiedSimilarityErrorInfinityNorm(
+        scaled.view(), candidate.q.view(), candidateInverseQ,
+        candidate.t.view(), proofLimits, scalarInputRadius);
+    if (!error)
+      return Result<StateProof>::failure(
+          error.status().code(), "Schur similarity verification failed");
+    const auto roots = classifySchurBlocks(
+        candidate.t.view(), candidate.scaleExponent, proofLimits);
+    if (!roots)
+      return Result<StateProof>::failure(
+          roots.status().code(),
+          std::string("Schur block classification failed: ") +
+              std::string(roots.status().message()));
+    Extent bisections = 0U;
+    if (error.value() != 0.0) {
+      if (roots.value().boundary != 0U)
+        return Result<StateProof>::failure(
+            ErrorCode::NoConvergence,
+            "perturbed Schur candidate has a boundary root");
+      const Wide radius = std::ldexp(1.0L, -candidate.scaleExponent);
+      if (!(radius > 0.0L) || !std::isfinite(radius))
+        return Result<StateProof>::failure(
+            ErrorCode::NoConvergence, "stability radius is not representable");
+      const auto separation = proveCircleSeparation(
+          candidate.t.view(), radius, static_cast<Wide>(error.value()),
+          proofLimits, bisectionCap);
+      if (!separation)
+        return Result<StateProof>::failure(separation.status().code(),
+                                           "unit-circle separation failed");
+      bisections = separation.value();
+    }
+    return Result<StateProof>::success(
+        StateProof{roots.value().inside, roots.value().outside,
+                   roots.value().boundary, error.value(), bisections});
+  } catch (const std::bad_alloc&) {
+    return Result<StateProof>::failure(ErrorCode::ResourceLimit,
+                                       "Schur verification allocation denied");
+  }
+}
+
+Result<std::optional<bool>>
+classifyBlockUpperTriangularStability(ConstMatrixView matrix, Limits limits) {
+  if (matrix.rows() != matrix.columns())
+    return Result<std::optional<bool>>::success(std::nullopt);
   const Extent n = matrix.rows();
   for (Extent row = 0U; row < n; ++row) {
     for (Extent column = 0U; column < n; ++column) {
       if (!std::isfinite(matrix.at(row, column)))
-        return std::nullopt;
+        return Result<std::optional<bool>>::success(std::nullopt);
     }
   }
   Extent begin = 0U;
@@ -558,18 +1169,21 @@ classifyBlockUpperTriangularStability(ConstMatrixView matrix) {
     if (oneCut) {
       const auto stable = classifyOne(matrix, begin);
       if (!stable || !*stable)
-        return stable;
+        return Result<std::optional<bool>>::success(stable);
       begin = oneEnd;
       continue;
     }
     if (n - begin < 2U || !cut(matrix, begin + 2U))
-      return std::nullopt;
-    const auto stable = classifyTwo(matrix, begin);
+      return Result<std::optional<bool>>::success(std::nullopt);
+    const auto stableResult = classifyTwo(matrix, begin, limits);
+    if (!stableResult)
+      return stableResult;
+    const auto stable = stableResult.value();
     if (!stable || !*stable)
-      return stable;
+      return Result<std::optional<bool>>::success(stable);
     begin += 2U;
   }
-  return true;
+  return Result<std::optional<bool>>::success(true);
 }
 
 Result<bool> certifyContractivePower(ConstMatrixView matrix, Limits limits) {
@@ -649,6 +1263,7 @@ Result<bool> certifyContractivePower(ConstMatrixView matrix, Limits limits) {
 Result<Scalar> verifiedInverseInfinityNorm(ConstMatrixView matrix,
                                            ConstMatrixView candidateInverse,
                                            Limits limits, Scalar inputRadius) {
+  (void)limits; // The streamed inverse-defect proof allocates no workspace.
   const Extent n = matrix.rows();
   if (n != matrix.columns() || candidateInverse.rows() != n ||
       candidateInverse.columns() != n) {
@@ -671,16 +1286,6 @@ Result<Scalar> verifiedInverseInfinityNorm(ConstMatrixView matrix,
         ErrorCode::InvalidDomain,
         "inverse input radius must be finite and nonnegative");
   }
-  const std::size_t square = static_cast<std::size_t>(n) * n;
-  if (square > limits.elements ||
-      square >
-          std::numeric_limits<std::size_t>::max() / (3U * sizeof(Scalar)) ||
-      square * 3U * sizeof(Scalar) > limits.bytes) {
-    return Result<Scalar>::failure(
-        ErrorCode::ResourceLimit,
-        "inverse certificate exceeds its resource limits");
-  }
-
   Scalar inverseNorm = 0.0;
   Scalar residualNorm = 0.0;
   for (Extent row = 0U; row < n; ++row) {
@@ -786,11 +1391,10 @@ Result<Scalar> verifiedResidualInfinityNorm(ConstMatrixView matrix,
   return Result<Scalar>::success(norm);
 }
 
-Result<Scalar>
-verifiedSimilarityErrorInfinityNorm(ConstMatrixView original,
-                                    ConstMatrixView candidateQ,
-                                    ConstMatrixView candidateInverseQ,
-                                    ConstMatrixView candidateT, Limits limits) {
+Result<Scalar> verifiedSimilarityErrorInfinityNorm(
+    ConstMatrixView original, ConstMatrixView candidateQ,
+    ConstMatrixView candidateInverseQ, ConstMatrixView candidateT,
+    Limits limits, Scalar originalEntryRadius) {
   const Extent n = original.rows();
   if (n != original.columns() || candidateQ.rows() != n ||
       candidateQ.columns() != n || candidateInverseQ.rows() != n ||
@@ -799,6 +1403,11 @@ verifiedSimilarityErrorInfinityNorm(ConstMatrixView original,
     return Result<Scalar>::failure(
         ErrorCode::DimensionMismatch,
         "similarity certificate requires equal square matrices");
+  }
+  if (!std::isfinite(originalEntryRadius) || originalEntryRadius < 0.0) {
+    return Result<Scalar>::failure(
+        ErrorCode::InvalidDomain,
+        "original matrix radius must be finite and nonnegative");
   }
   for (Extent row = 0U; row < n; ++row) {
     for (Extent column = 0U; column < n; ++column) {
@@ -820,14 +1429,17 @@ verifiedSimilarityErrorInfinityNorm(ConstMatrixView original,
                                    "similarity basis inverse was not verified");
   }
 
-  const auto exactZero =
-      exactSimilarityResidualIsZero(original, candidateQ, candidateT, limits);
-  if (!exactZero) {
-    return Result<Scalar>::failure(exactZero.status().code(),
-                                   "exact similarity check was not completed");
+  if (originalEntryRadius == 0.0) {
+    const auto exactZero =
+        exactSimilarityResidualIsZero(original, candidateQ, candidateT, limits);
+    if (!exactZero) {
+      return Result<Scalar>::failure(
+          exactZero.status().code(),
+          "exact similarity check was not completed");
+    }
+    if (exactZero.value())
+      return Result<Scalar>::success(0.0);
   }
-  if (exactZero.value())
-    return Result<Scalar>::success(0.0);
 
   Scalar residualNorm = 0.0;
   for (Extent row = 0U; row < n; ++row) {
@@ -836,9 +1448,12 @@ verifiedSimilarityErrorInfinityNorm(ConstMatrixView original,
       Enclosure left{0.0, 0.0};
       Enclosure right{0.0, 0.0};
       for (Extent inner = 0U; inner < n; ++inner) {
+        const Scalar entry = original.at(row, inner);
+        const Enclosure originalEnclosure{
+            subtractDown(entry, originalEntryRadius),
+            addUp(entry, originalEntryRadius)};
         left = sum(left,
-                   multiply({original.at(row, inner), original.at(row, inner)},
-                            candidateQ.at(inner, column)));
+                   multiply(originalEnclosure, candidateQ.at(inner, column)));
         right =
             sum(right,
                 multiply({candidateQ.at(row, inner), candidateQ.at(row, inner)},
@@ -863,6 +1478,218 @@ verifiedSimilarityErrorInfinityNorm(ConstMatrixView original,
                                    "similarity error bound is not finite");
   }
   return Result<Scalar>::success(error);
+}
+
+namespace {
+using PhaseWide = long double;
+struct PhaseInterval final {
+  PhaseWide lower;
+  PhaseWide upper;
+};
+
+ExactInteger fixedArctangent(CertificateBudget& budget, std::uint32_t divisor,
+                             std::size_t precision, std::size_t& terms) {
+  ExactInteger term(budget, 1);
+  term.shiftLeft(precision);
+  (void)term.divideSmall(divisor);
+  ExactInteger sum(budget, 0);
+  for (std::size_t k = 0U; k < 6000U; ++k) {
+    if (term.isZero()) {
+      terms = k;
+      return sum;
+    }
+    if ((k & 1U) == 0U)
+      sum.add(term);
+    else
+      sum.subtract(term);
+    term.multiplySmall(static_cast<std::uint32_t>(2U * k + 1U));
+    (void)term.divideSmall(divisor * divisor);
+    (void)term.divideSmall(static_cast<std::uint32_t>(2U * k + 3U));
+  }
+  throw RefinementLimit{};
+}
+
+ExactInteger exactBinary64Product(CertificateBudget& budget, Scalar left,
+                                  Scalar right, std::size_t fractionalBits) {
+  const auto parts = [](Scalar value) {
+    const std::uint64_t bits = std::bit_cast<std::uint64_t>(value);
+    const std::uint64_t exponent = (bits >> 52U) & 0x7ffU;
+    std::uint64_t significand = bits & ((std::uint64_t{1U} << 52U) - 1U);
+    const int scale =
+        exponent == 0U ? -1074 : static_cast<int>(exponent) - 1075;
+    if (exponent != 0U)
+      significand |= std::uint64_t{1U} << 52U;
+    return std::pair{significand, scale};
+  };
+  const auto [a, ae] = parts(left);
+  const auto [b, be] = parts(right);
+  const int shift = ae + be + static_cast<int>(fractionalBits);
+  if (shift < 0)
+    throw RefinementLimit{};
+  ExactInteger product(budget, static_cast<std::int64_t>(a));
+  product.multiply(ExactInteger(budget, static_cast<std::int64_t>(b)));
+  product.shiftLeft(static_cast<std::size_t>(shift));
+  if (std::signbit(left) != std::signbit(right))
+    product.negate();
+  return product;
+}
+
+PhaseInterval phaseAdd(PhaseInterval a, PhaseInterval b) {
+  const PhaseWide lo = a.lower + b.lower, hi = a.upper + b.upper;
+  if (!std::isfinite(lo) || !std::isfinite(hi)) {
+    const auto nan = std::numeric_limits<PhaseWide>::quiet_NaN();
+    return {nan, nan};
+  }
+  return {std::nextafter(lo, -INFINITY), std::nextafter(hi, INFINITY)};
+}
+
+PhaseInterval phaseMultiply(PhaseInterval a, PhaseInterval b) {
+  const PhaseWide p[]{a.lower * b.lower, a.lower * b.upper, a.upper * b.lower,
+                      a.upper * b.upper};
+  for (const PhaseWide x : p)
+    if (!std::isfinite(x)) {
+      const auto nan = std::numeric_limits<PhaseWide>::quiet_NaN();
+      return {nan, nan};
+    }
+  const auto [lo, hi] = std::minmax_element(std::begin(p), std::end(p));
+  return {std::nextafter(*lo, -INFINITY), std::nextafter(*hi, INFINITY)};
+}
+
+PhaseInterval phaseDividePositive(PhaseInterval x, PhaseWide d) {
+  if (!(d > 0.0L) || !std::isfinite(d)) {
+    const auto nan = std::numeric_limits<PhaseWide>::quiet_NaN();
+    return {nan, nan};
+  }
+  const PhaseWide lo = x.lower / d, hi = x.upper / d;
+  if (!std::isfinite(lo) || !std::isfinite(hi)) {
+    const auto nan = std::numeric_limits<PhaseWide>::quiet_NaN();
+    return {nan, nan};
+  }
+  return {std::nextafter(lo, -INFINITY), std::nextafter(hi, INFINITY)};
+}
+
+std::optional<std::pair<PhaseInterval, PhaseInterval>>
+phaseTaylor(PhaseInterval x) {
+  const PhaseInterval x2 = phaseMultiply(x, x);
+  const PhaseInterval nx2{-x2.upper, -x2.lower};
+  PhaseInterval st = x, s = x, ct{1.0L, 1.0L}, c = ct;
+  for (std::size_t k = 1U; k <= 64U; ++k) {
+    st = phaseDividePositive(phaseMultiply(st, nx2),
+                             static_cast<PhaseWide>((2U * k) * (2U * k + 1U)));
+    ct = phaseDividePositive(phaseMultiply(ct, nx2),
+                             static_cast<PhaseWide>((2U * k - 1U) * (2U * k)));
+    s = phaseAdd(s, st);
+    c = phaseAdd(c, ct);
+  }
+  const auto sn = phaseDividePositive(phaseMultiply(st, nx2), 130.0L * 131.0L);
+  const auto cn = phaseDividePositive(phaseMultiply(ct, nx2), 129.0L * 130.0L);
+  if (!std::isfinite(sn.lower) || !std::isfinite(sn.upper) ||
+      !std::isfinite(cn.lower) || !std::isfinite(cn.upper))
+    return std::nullopt;
+  const PhaseWide se = 2.0L * std::max(std::abs(sn.lower), std::abs(sn.upper));
+  const PhaseWide ce = 2.0L * std::max(std::abs(cn.lower), std::abs(cn.upper));
+  s = {std::nextafter(s.lower - se, -INFINITY),
+       std::nextafter(s.upper + se, INFINITY)};
+  c = {std::nextafter(c.lower - ce, -INFINITY),
+       std::nextafter(c.upper + ce, INFINITY)};
+  return std::pair{c, s};
+}
+} // namespace
+
+Result<PhaseTrigEnclosure> certifiedPhaseTrig(Scalar omega, Scalar delay,
+                                              Limits limits) {
+  if (!std::isfinite(omega) || !std::isfinite(delay) || delay < 0.0)
+    return Result<PhaseTrigEnclosure>::failure(
+        ErrorCode::InvalidDomain,
+        "phase inputs must be finite and delay nonnegative");
+  if (omega == 0.0 || delay == 0.0)
+    return Result<PhaseTrigEnclosure>::success({1.0L, 0.0L, 0.0L, 0.0L});
+  if (!std::numeric_limits<PhaseWide>::is_iec559 ||
+      std::numeric_limits<PhaseWide>::radix != 2 ||
+      std::numeric_limits<PhaseWide>::digits <
+          std::numeric_limits<Scalar>::digits ||
+      std::numeric_limits<PhaseWide>::max_exponent <
+          std::numeric_limits<Scalar>::max_exponent ||
+      std::fegetround() != FE_TONEAREST)
+    return Result<PhaseTrigEnclosure>::failure(
+        ErrorCode::NoConvergence,
+        "certified phase requires binary round-to-nearest");
+  constexpr std::size_t precision = 2432U;
+  try {
+    CertificateBudget budget(limits.bytes, limits.elements, 1U);
+    std::size_t n5 = 0U, n239 = 0U;
+    ExactInteger pi(budget, 16);
+    pi.multiply(fixedArctangent(budget, 5U, precision, n5));
+    ExactInteger correction(budget, 4);
+    correction.multiply(fixedArctangent(budget, 239U, precision, n239));
+    pi.subtract(correction);
+    const std::size_t errorUnits = 16U * (3U * n5 + 1U) + 4U * (3U * n239 + 1U);
+    ExactInteger piLo(pi), piHi(pi);
+    piLo.subtract(ExactInteger(budget, static_cast<std::int64_t>(errorUnits)));
+    piHi.add(ExactInteger(budget, static_cast<std::int64_t>(errorUnits)));
+    if (piLo.sign() <= 0 || piHi.compare(piLo) <= 0)
+      return Result<PhaseTrigEnclosure>::failure(
+          ErrorCode::IllConditioned, "Machin-pi enclosure is invalid");
+    ExactInteger phase = exactBinary64Product(budget, omega, delay, precision);
+    const bool negative = phase.sign() < 0;
+    if (negative)
+      phase.negate();
+    ExactInteger twoLo(piLo), twoHi(piHi);
+    twoLo.multiplySmall(2U);
+    twoHi.multiplySmall(2U);
+    ExactInteger numLo(phase), numHi(phase);
+    numLo.add(piLo);
+    numHi.add(piHi);
+    const ExactInteger qLo = numLo.quotient(twoHi), qHi = numHi.quotient(twoLo);
+    ExactInteger qWidth(qHi);
+    qWidth.subtract(qLo);
+    if (qWidth.compare(ExactInteger(budget, 1)) > 0)
+      return Result<PhaseTrigEnclosure>::failure(
+          ErrorCode::IllConditioned, "phase quotient is not uniquely bounded");
+    PhaseWide cLo = 1.0L, cHi = -1.0L, sLo = 1.0L, sHi = -1.0L;
+    const auto evaluate = [&](const ExactInteger& q) {
+      ExactInteger qLoMultiple(twoLo), qHiMultiple(twoHi);
+      qLoMultiple.multiply(q);
+      qHiMultiple.multiply(q);
+      ExactInteger rLo(phase), rHi(phase);
+      rLo.subtract(qHiMultiple);
+      rHi.subtract(qLoMultiple);
+      const auto lo = rLo.scaledToWideInterval(precision);
+      const auto hi = rHi.scaledToWideInterval(precision);
+      PhaseInterval reduced{lo.first, hi.second};
+      if (negative)
+        reduced = {-reduced.upper, -reduced.lower};
+      const auto trig = phaseTaylor(reduced);
+      if (!trig)
+        return false;
+      cLo = std::min(cLo, trig->first.lower);
+      cHi = std::max(cHi, trig->first.upper);
+      sLo = std::min(sLo, trig->second.lower);
+      sHi = std::max(sHi, trig->second.upper);
+      return true;
+    };
+    if (!evaluate(qLo) ||
+        (qWidth.compare(ExactInteger(budget, 0)) != 0 && !evaluate(qHi)))
+      return Result<PhaseTrigEnclosure>::failure(
+          ErrorCode::IllConditioned, "phase Taylor enclosure failed");
+    const PhaseWide c = std::midpoint(cLo, cHi), s = std::midpoint(sLo, sHi);
+    const PhaseWide cr = std::nextafter(std::max(c - cLo, cHi - c), INFINITY);
+    const PhaseWide sr = std::nextafter(std::max(s - sLo, sHi - s), INFINITY);
+    if (!std::isfinite(c) || !std::isfinite(s) || !std::isfinite(cr) ||
+        !std::isfinite(sr))
+      return Result<PhaseTrigEnclosure>::failure(
+          ErrorCode::IllConditioned, "phase enclosure is not representable");
+    return Result<PhaseTrigEnclosure>::success({c, cr, s, sr});
+  } catch (const BudgetExceeded&) {
+    return Result<PhaseTrigEnclosure>::failure(
+        ErrorCode::ResourceLimit, "phase exact-integer budget exhausted");
+  } catch (const std::bad_alloc&) {
+    return Result<PhaseTrigEnclosure>::failure(ErrorCode::ResourceLimit,
+                                               "phase allocation denied");
+  } catch (const std::exception&) {
+    return Result<PhaseTrigEnclosure>::failure(
+        ErrorCode::IllConditioned, "phase reduction could not be bounded");
+  }
 }
 
 } // namespace vss::math::signal::detail

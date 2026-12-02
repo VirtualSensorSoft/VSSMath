@@ -110,9 +110,13 @@ public:
   void add(const ExactInteger& other);
   void subtract(const ExactInteger& other);
   void multiply(const ExactInteger& other);
+  void multiplySmall(std::uint32_t value);
+  [[nodiscard]] std::uint32_t divideSmall(std::uint32_t divisor);
   [[nodiscard]] ExactInteger quotient(const ExactInteger& divisor) const;
   [[nodiscard]] ExactInteger remainder(const ExactInteger& divisor) const;
   [[nodiscard]] ExactInteger gcd(const ExactInteger& other) const;
+  [[nodiscard]] std::pair<long double, long double>
+  scaledToWideInterval(std::size_t denominatorBits) const noexcept;
   void shiftLeft(std::size_t bits);
   void negate() noexcept {
     if (!isZero()) {
