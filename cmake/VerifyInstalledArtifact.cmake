@@ -146,6 +146,7 @@ set(vss_expected_files
   include/vss/math/signal/Fourier.hpp
   include/vss/math/signal/Spectral.hpp
   include/vss/math/signal/TimeFrequency.hpp
+  include/vss/math/signal/Timing.hpp
   include/vss/math/signal/Wavelet.hpp
   include/vss/math/signal/LaggedMoments.hpp
   include/vss/math/signal/Resampling.hpp

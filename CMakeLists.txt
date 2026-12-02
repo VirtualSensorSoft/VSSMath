@@ -57,8 +57,10 @@ add_library(vss_math STATIC
   src/signal/detail/ExactInteger.cpp
   src/signal/detail/ExactRational.cpp
   src/signal/detail/ResponseCertificate.cpp
+  src/signal/detail/StateCertificate.cpp
   src/signal/Filtering.cpp
   src/signal/FilteringTransforms.cpp
+  src/signal/Timing.cpp
   src/ScientificExtras.cpp
   src/FirstMoment.cpp
   src/FourthMoment.cpp
@@ -159,6 +161,11 @@ target_include_directories(vss_math
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_include_directories(vss_math PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/src")
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  set_source_files_properties(src/signal/detail/StateCertificate.cpp
+    src/signal/Timing.cpp
+    PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
 
 vss_math_enable_warnings(vss_math)
 vss_math_enable_clang_tidy(vss_math)
