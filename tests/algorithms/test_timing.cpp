@@ -3,8 +3,8 @@
 #include <array>
 #include <cmath>
 #include <complex>
+#include <cstddef>
 #include <cstdint>
-#include <initializer_list>
 #include <iostream>
 #include <limits>
 #include <numbers>
@@ -12,26 +12,28 @@
 #include <span>
 #include <stdexcept>
 #include <vector>
+#include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Interpolation.hpp>
 #include <vss/math/Limits.hpp>
 #include <vss/math/Matrix.hpp>
+#include <vss/math/Result.hpp>
 #include <vss/math/Vector.hpp>
-#include <vss/math/linear/RankAware.hpp>
-#include <vss/math/linear/Structured.hpp>
+#include <vss/math/covariance/PropagationResult.hpp>
+#include <vss/math/linear/SolvePolicy.hpp>
 #include <vss/math/signal/Filtering.hpp>
 #include <vss/math/signal/Series.hpp>
 #include <vss/math/signal/Spectral.hpp>
 #include <vss/math/signal/Timing.hpp>
-#include <vss/math/statistics/Weighted.hpp>
 
 using namespace vss::math;
 using namespace vss::math::signal;
 
 namespace {
 
-constexpr Limits ample{
-    .elements = 100'000U, .bytes = 8U * 1024U * 1024U, .evaluations = 10'000U};
+constexpr Limits ample{.elements = 100'000U,
+                       .bytes = std::size_t{8U} * 1024U * 1024U,
+                       .evaluations = 10'000U};
 
 void close(Scalar actual, Scalar expected, Scalar tolerance = 1.0e-12) {
   if (std::abs(actual - expected) > tolerance) {
@@ -273,7 +275,7 @@ void lombScargleHandlesIrregularWeightedAndTrendCases() {
   Matrix harmonic(5U, 1U);
   const std::array<Scalar, 5U> harmonicValues{8.0, 5.0, 2.0, 5.0, 8.0};
   for (Index i = 0U; i < harmonicValues.size(); ++i) {
-    harmonic.at(i, 0U) = harmonicValues[i];
+    harmonic.at(i, 0U) = harmonicValues.at(i);
   }
   const Vector weights{std::array<Scalar, 5U>{1.0, 2.0, 3.0, 4.0, 5.0}};
   const WeightSpec weighted{
@@ -289,7 +291,7 @@ void lombScargleHandlesIrregularWeightedAndTrendCases() {
   Matrix trend(5U, 1U);
   const std::array<Scalar, 5U> trendValues{8.0, 7.0, 6.0, 11.0, 24.0};
   for (Index i = 0U; i < trendValues.size(); ++i) {
-    trend.at(i, 0U) = trendValues[i];
+    trend.at(i, 0U) = trendValues.at(i);
   }
   const auto withTrend =
       lombScargle(SeriesView{times.view(), trend.view()}, frequencies.view(),
@@ -423,12 +425,14 @@ void transferResponseAppliesDelaysAndRejectsUnstableSystems() {
   }
 
   Matrix denseStable(3U, 3U);
-  const Scalar denseCoefficients[3U][3U] = {{3.0 / 8.0, -1.0 / 8.0, 1.0 / 8.0},
-                                            {3.0 / 8.0, -1.0 / 8.0, -3.0 / 8.0},
-                                            {1.0 / 2.0, -1.0 / 2.0, 0.0}};
+  const std::array<std::array<Scalar, 3U>, 3U> denseCoefficients{{
+      {{3.0 / 8.0, -1.0 / 8.0, 1.0 / 8.0}},
+      {{3.0 / 8.0, -1.0 / 8.0, -3.0 / 8.0}},
+      {{1.0 / 2.0, -1.0 / 2.0, 0.0}},
+  }};
   for (Index row = 0U; row < 3U; ++row) {
     for (Index column = 0U; column < 3U; ++column) {
-      denseStable.at(row, column) = denseCoefficients[row][column];
+      denseStable.at(row, column) = denseCoefficients.at(row).at(column);
     }
   }
   const Vector denseInput(std::array<Scalar, 3U>{1.0, 0.0, 0.0});
@@ -443,11 +447,14 @@ void transferResponseAppliesDelaysAndRejectsUnstableSystems() {
   }
 
   Matrix denseNonnormal(3U, 3U);
-  const Scalar nonnormalCoefficients[3U][3U] = {
-      {1.75, -0.5, -0.75}, {1.5, -0.25, -0.75}, {1.625, -0.5, -0.625}};
+  const std::array<std::array<Scalar, 3U>, 3U> nonnormalCoefficients{{
+      {{1.75, -0.5, -0.75}},
+      {{1.5, -0.25, -0.75}},
+      {{1.625, -0.5, -0.625}},
+  }};
   for (Index row = 0U; row < 3U; ++row) {
     for (Index column = 0U; column < 3U; ++column) {
-      denseNonnormal.at(row, column) = nonnormalCoefficients[row][column];
+      denseNonnormal.at(row, column) = nonnormalCoefficients.at(row).at(column);
     }
   }
   const Vector denseOnes(3U, 1.0);
