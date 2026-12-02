@@ -3,9 +3,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <exception>
 #include <iostream>
 #include <limits>
-#include <numbers>
+#include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
 #include <vss/math/Matrix.hpp>
 #include <vss/math/Vector.hpp>
 
@@ -16,47 +20,55 @@ vss::math::Matrix approximateInverse(const vss::math::Matrix& matrix) {
   const Extent n = matrix.rows();
   Matrix augmented(n, 2U * n);
   for (Extent row = 0U; row < n; ++row) {
-    for (Extent column = 0U; column < n; ++column)
+    for (Extent column = 0U; column < n; ++column) {
       augmented.at(row, column) = matrix.at(row, column);
+    }
     augmented.at(row, n + row) = 1.0;
   }
   for (Extent pivot = 0U; pivot < n; ++pivot) {
     Extent best = pivot;
     for (Extent row = pivot + 1U; row < n; ++row) {
       if (std::abs(augmented.at(row, pivot)) >
-          std::abs(augmented.at(best, pivot)))
+          std::abs(augmented.at(best, pivot))) {
         best = row;
+      }
     }
-    for (Extent column = 0U; column < 2U * n; ++column)
+    for (Extent column = 0U; column < 2U * n; ++column) {
       std::swap(augmented.at(pivot, column), augmented.at(best, column));
+    }
     const Scalar diagonal = augmented.at(pivot, pivot);
-    for (Extent column = 0U; column < 2U * n; ++column)
+    for (Extent column = 0U; column < 2U * n; ++column) {
       augmented.at(pivot, column) /= diagonal;
+    }
     for (Extent row = 0U; row < n; ++row) {
-      if (row == pivot)
+      if (row == pivot) {
         continue;
+      }
       const Scalar factor = augmented.at(row, pivot);
-      for (Extent column = 0U; column < 2U * n; ++column)
+      for (Extent column = 0U; column < 2U * n; ++column) {
         augmented.at(row, column) -= factor * augmented.at(pivot, column);
+      }
     }
   }
   Matrix inverse(n, n);
   for (Extent row = 0U; row < n; ++row) {
-    for (Extent column = 0U; column < n; ++column)
+    for (Extent column = 0U; column < n; ++column) {
       inverse.at(row, column) = augmented.at(row, n + column);
+    }
   }
   return inverse;
 }
 
 } // namespace
 
-int main() {
+static int runStateCertificateChecks() {
   using namespace vss::math;
   using namespace vss::math::signal::detail;
   constexpr Limits limits{.elements = 128U, .bytes = 4096U, .evaluations = 0U};
 
-  constexpr Limits phaseLimits{
-      .elements = 65536U, .bytes = 4U * 1024U * 1024U, .evaluations = 0U};
+  constexpr Limits phaseLimits{.elements = 65536U,
+                               .bytes = std::size_t{4U} * 1024U * 1024U,
+                               .evaluations = 0U};
   const auto ordinaryPhase = certifiedPhaseTrig(0.5, 0.5, phaseLimits);
   if (!ordinaryPhase ||
       std::abs(ordinaryPhase.value().cosine - std::cos(0.25L)) > 1.0e-17L ||
@@ -208,11 +220,15 @@ int main() {
     return 1;
   }
   Matrix denseSchurInput(3U, 3U);
-  const Scalar denseStableValues[3U][3U] = {
-      {1.75, -0.5, -0.75}, {1.5, -0.25, -0.75}, {1.625, -0.5, -0.625}};
+  const std::array<std::array<Scalar, 3U>, 3U> denseStableValues{{
+      {{1.75, -0.5, -0.75}},
+      {{1.5, -0.25, -0.75}},
+      {{1.625, -0.5, -0.625}},
+  }};
   for (Extent row = 0U; row < 3U; ++row) {
-    for (Extent column = 0U; column < 3U; ++column)
-      denseSchurInput.at(row, column) = denseStableValues[row][column];
+    for (Extent column = 0U; column < 3U; ++column) {
+      denseSchurInput.at(row, column) = denseStableValues.at(row).at(column);
+    }
   }
   const auto generatedCandidate =
       makeSchurCandidate(denseSchurInput.view(), phaseLimits);
@@ -233,8 +249,9 @@ int main() {
     return 1;
   }
   Matrix fiveQ(5U, 5U);
-  for (Extent i = 0U; i < 5U; ++i)
+  for (Extent i = 0U; i < 5U; ++i) {
     fiveQ.at(i, i) = 1.0;
+  }
   fiveQ.at(0U, 1U) = 0.25;
   fiveQ.at(1U, 2U) = -0.125;
   fiveQ.at(2U, 3U) = 0.25;
@@ -244,8 +261,9 @@ int main() {
   constexpr std::array<Scalar, 5U> fiveEigenvalues{0.5, 0.25, 0.125, -0.25,
                                                    0.375};
   Matrix fiveD(5U, 5U);
-  for (Extent i = 0U; i < fiveEigenvalues.size(); ++i)
-    fiveD.at(i, i) = fiveEigenvalues[i];
+  for (Extent i = 0U; i < fiveEigenvalues.size(); ++i) {
+    fiveD.at(i, i) = fiveEigenvalues.at(i);
+  }
   Matrix fiveDense(5U, 5U);
   for (Extent row = 0U; row < 5U; ++row) {
     for (Extent column = 0U; column < 5U; ++column) {
@@ -270,8 +288,9 @@ int main() {
   if (!fiveProof || fiveProof.value().inside != 5U ||
       fiveProof.value().outside != 0U || fiveProof.value().boundary != 0U) {
     std::cerr << "five-dimensional dense candidate was not certified";
-    if (!fiveProof)
+    if (!fiveProof) {
       std::cerr << ": " << fiveProof.status().message();
+    }
     std::cerr << '\n';
     return 1;
   }
@@ -360,12 +379,14 @@ int main() {
   }
 
   Matrix denseStable(3U, 3U);
-  const Scalar denseCoefficients[3U][3U] = {{3.0 / 8.0, -1.0 / 8.0, 1.0 / 8.0},
-                                            {3.0 / 8.0, -1.0 / 8.0, -3.0 / 8.0},
-                                            {1.0 / 2.0, -1.0 / 2.0, 0.0}};
+  const std::array<std::array<Scalar, 3U>, 3U> denseCoefficients{{
+      {{3.0 / 8.0, -1.0 / 8.0, 1.0 / 8.0}},
+      {{3.0 / 8.0, -1.0 / 8.0, -3.0 / 8.0}},
+      {{1.0 / 2.0, -1.0 / 2.0, 0.0}},
+  }};
   for (Extent row = 0U; row < 3U; ++row) {
     for (Extent column = 0U; column < 3U; ++column) {
-      denseStable.at(row, column) = denseCoefficients[row][column];
+      denseStable.at(row, column) = denseCoefficients.at(row).at(column);
     }
   }
   const auto denseCertificate =
@@ -400,8 +421,9 @@ int main() {
   if (!denseResidual || denseResidual.value() > 1.0e-12) {
     std::cerr << "Francis candidate failed original-matrix similarity check"
               << " (status=" << static_cast<int>(denseResidual.status().code());
-    if (denseResidual)
+    if (denseResidual) {
       std::cerr << ", bound=" << denseResidual.value();
+    }
     std::cerr << ")\n";
     return 1;
   }
@@ -550,4 +572,13 @@ int main() {
     return 1;
   }
   return 0;
+}
+
+int main() noexcept {
+  try {
+    return runStateCertificateChecks();
+  } catch (const std::exception& error) {
+    std::cerr << "state-certificate test threw: " << error.what() << '\n';
+    return 1;
+  }
 }
