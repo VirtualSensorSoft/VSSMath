@@ -24,9 +24,9 @@ enum class BandKind : std::uint8_t { low, high, pass };
 ///          and high-pass designs and required for band-pass designs.
 struct BandSpec final {
   /// @brief Low-pass, high-pass, or band-pass response kind.
-  BandKind kind;
+  BandKind kind{BandKind::low};
   /// @brief Cutoff or lower cutoff in cycles per sample.
-  Scalar low;
+  Scalar low{0.0};
   /// @brief Optional upper band-pass cutoff in cycles per sample.
   std::optional<Scalar> high;
 };
@@ -57,7 +57,7 @@ struct BandSpec final {
 ///          owned. Work and storage are O(N), with simultaneous outputs and
 ///          scratch checked against limits before allocation.
 [[nodiscard]] Result<FilterResponse>
-estimateTransfer(const CrossSpectrum& input_output, Limits limits);
+estimateTransfer(const CrossSpectrum& inputOutput, Limits limits);
 } // namespace vss::math::signal
 
 #endif

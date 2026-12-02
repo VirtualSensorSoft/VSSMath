@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cmath>
-#include <complex>
 #include <limits>
 #include <new>
 #include <numbers>
@@ -8,8 +7,17 @@
 #include <stdexcept>
 #include <utility>
 #include <vector>
+#include <vss/math/Array.hpp>
+#include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
+#include <vss/math/Result.hpp>
+#include <vss/math/Vector.hpp>
+#include <vss/math/VectorView.hpp>
 #include <vss/math/signal/FilterDesign.hpp>
+#include <vss/math/signal/Fourier.hpp>
+#include <vss/math/signal/Spectral.hpp>
+#include <vss/math/signal/Timing.hpp>
 
 namespace vss::math::signal {
 namespace {
@@ -53,36 +61,56 @@ Scalar scaledDivide(Scalar numerator, Scalar positiveDenominator) {
 Result<Vector> windowCoefficients(Index length, WindowKind kind,
                                   WindowConvention convention,
                                   Limits limits) try {
-  if (length == 0U)
+  if (length == 0U) {
     return Result<Vector>::failure(ErrorCode::InvalidExtent,
                                    "window length must be positive");
+  }
   if (kind != WindowKind::hann && kind != WindowKind::hamming &&
-      kind != WindowKind::blackman)
+      kind != WindowKind::blackman) {
     return Result<Vector>::failure(ErrorCode::InvalidDomain,
                                    "unsupported window kind or convention");
+  }
   if (convention != WindowConvention::symmetric &&
-      convention != WindowConvention::periodic)
+      convention != WindowConvention::periodic) {
     return Result<Vector>::failure(ErrorCode::InvalidDomain,
                                    "unsupported window kind or convention");
-  if (length > limits.elements || length > limits.bytes / sizeof(Scalar))
+  }
+  if (length > limits.elements || length > limits.bytes / sizeof(Scalar)) {
     return Result<Vector>::failure(ErrorCode::ResourceLimit,
                                    "window exceeds configured storage limits");
+  }
   Vector result(length);
-  const Scalar denominator =
-      static_cast<Scalar>(convention == WindowConvention::symmetric
-                              ? (length > 1U ? length - 1U : 1U)
-                              : length);
-  const Scalar a0 = kind == WindowKind::hann
-                        ? 0.5
-                        : (kind == WindowKind::hamming ? 0.54 : 0.42);
-  const Scalar a1 = kind == WindowKind::hann
-                        ? 0.5
-                        : (kind == WindowKind::hamming ? 0.46 : 0.5);
-  const Scalar a2 = kind == WindowKind::blackman ? 0.08 : 0.0;
+  Index denominatorIndex = length;
+  if (convention == WindowConvention::symmetric) {
+    if (length > 1U) {
+      denominatorIndex = length - 1U;
+    } else {
+      denominatorIndex = 1U;
+    }
+  }
+  const auto denominator = static_cast<Scalar>(denominatorIndex);
+  Scalar a0 = 0.0;
+  Scalar a1 = 0.0;
+  Scalar a2 = 0.0;
+  switch (kind) {
+  case WindowKind::hann:
+    a0 = 0.5;
+    a1 = 0.5;
+    break;
+  case WindowKind::hamming:
+    a0 = 0.54;
+    a1 = 0.46;
+    break;
+  case WindowKind::blackman:
+    a0 = 0.42;
+    a1 = 0.5;
+    a2 = 0.08;
+    break;
+  }
   for (Index i = 0; i < length; ++i) {
     const Scalar phase =
         2.0 * std::numbers::pi_v<Scalar> * static_cast<Scalar>(i) / denominator;
-    result.at(i) = a0 - a1 * std::cos(phase) + a2 * std::cos(2.0 * phase);
+    result.at(i) = a0 - (a1 * std::cos(phase)) + (a2 * std::cos(2.0 * phase));
   }
   return Result<Vector>::success(std::move(result));
 } catch (const std::bad_alloc&) {
@@ -118,28 +146,33 @@ Result<Vector> designWindowedFIR(Index length, const BandSpec& band,
   }
 
   Scalar referenceFrequency = 0.0;
+  Scalar upperCutoff = 0.0;
   switch (band.kind) {
   case BandKind::low:
-    if (band.high || !(band.low > 0.0 && band.low < 0.5)) {
+    if (band.high.has_value() || band.low <= 0.0 || band.low >= 0.5) {
       return fail<Vector>(ErrorCode::InvalidDomain,
                           "low-pass band requires one cutoff in (0, 1/2)");
     }
     break;
   case BandKind::high:
-    if (band.high || !(band.low > 0.0 && band.low < 0.5)) {
+    if (band.high.has_value() || band.low <= 0.0 || band.low >= 0.5) {
       return fail<Vector>(ErrorCode::InvalidDomain,
                           "high-pass band requires one cutoff in (0, 1/2)");
     }
     referenceFrequency = 0.5;
     break;
   case BandKind::pass:
-    if (!band.high ||
-        !(band.low > 0.0 && band.low < *band.high && *band.high < 0.5)) {
+    if (!band.high.has_value()) {
+      return fail<Vector>(ErrorCode::InvalidDomain,
+                          "band-pass design requires an upper cutoff");
+    }
+    upperCutoff = band.high.value();
+    if (band.low <= 0.0 || band.low >= upperCutoff || upperCutoff >= 0.5) {
       return fail<Vector>(
           ErrorCode::InvalidDomain,
           "band-pass cutoffs must satisfy 0 < low < high < 1/2");
     }
-    referenceFrequency = 0.5 * (band.low + *band.high);
+    referenceFrequency = 0.5 * (band.low + upperCutoff);
     break;
   default:
     return fail<Vector>(ErrorCode::InvalidDomain, "unsupported FIR band kind");
@@ -151,8 +184,8 @@ Result<Vector> designWindowedFIR(Index length, const BandSpec& band,
     const Scalar left = window.at(i);
     const Scalar right = window.at(length - 1U - i);
     const Scalar pairScale = std::max({1.0, std::abs(left), std::abs(right)});
-    if (std::abs(left / pairScale - right / pairScale) >
-        absTolerance / pairScale + relTolerance) {
+    if (std::abs((left / pairScale) - (right / pairScale)) >
+        (absTolerance / pairScale) + relTolerance) {
       return fail<Vector>(ErrorCode::InvalidDomain,
                           "FIR design requires a symmetric window");
     }
@@ -180,14 +213,15 @@ Result<Vector> designWindowedFIR(Index length, const BandSpec& band,
       prototype = (i == midpoint ? 1.0 : 0.0) - lowpass(band.low, offset);
       break;
     case BandKind::pass:
-      prototype = lowpass(*band.high, offset) - lowpass(band.low, offset);
+      prototype = lowpass(upperCutoff, offset) - lowpass(band.low, offset);
       break;
     default:
       break;
     }
     const Scalar pairedWindow =
-        i == midpoint ? window.at(i)
-                      : 0.5 * window.at(i) + 0.5 * window.at(length - 1U - i);
+        i == midpoint
+            ? window.at(i)
+            : (0.5 * window.at(i)) + (0.5 * window.at(length - 1U - i));
     const Scalar tap = prototype * pairedWindow;
     if (!finite(tap)) {
       return fail<Vector>(ErrorCode::NonFiniteResult,
@@ -246,19 +280,22 @@ Result<FilterResponse> estimateTransfer(const CrossSpectrum& inputOutput,
         ErrorCode::DimensionMismatch,
         "cross-spectrum arrays must have equal extents");
   }
-  Index outputElements = 0U;
+  if (count > std::numeric_limits<Index>::max() / 2U) {
+    return fail<FilterResponse>(ErrorCode::ResourceLimit,
+                                "transfer output element count overflows");
+  }
+  const Index outputElements = 2U * count;
   Index outputBytes = 0U;
   Index complexBytes = 0U;
   Index totalBytes = 0U;
-  if (count > std::numeric_limits<Index>::max() / 2U ||
-      (outputElements = 2U * count) > limits.elements ||
+  if (outputElements > limits.elements ||
       !checkedBytes(count, sizeof(Scalar), outputBytes) ||
       !checkedBytes(count, sizeof(Complex), complexBytes) ||
       complexBytes > (std::numeric_limits<Index>::max() - outputBytes) / 2U) {
     return fail<FilterResponse>(ErrorCode::ResourceLimit,
                                 "transfer output exceeds configured limits");
   }
-  totalBytes = outputBytes + 2U * complexBytes;
+  totalBytes = outputBytes + (2U * complexBytes);
   if (totalBytes > limits.bytes) {
     return fail<FilterResponse>(
         ErrorCode::ResourceLimit,

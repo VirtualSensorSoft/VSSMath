@@ -2,18 +2,21 @@
 
 #include <array>
 #include <cmath>
-#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <numbers>
 #include <optional>
 #include <span>
+#include <vss/math/Array.hpp>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
 #include <vss/math/Vector.hpp>
+#include <vss/math/linear/Complex.hpp>
 #include <vss/math/signal/FilterDesign.hpp>
+#include <vss/math/signal/Fourier.hpp>
+#include <vss/math/signal/Spectral.hpp>
 
 namespace {
 using vss::math::Array;
@@ -27,6 +30,13 @@ using vss::math::signal::BandSpec;
 using vss::math::signal::CrossSpectrum;
 using vss::math::signal::WindowConvention;
 using vss::math::signal::WindowKind;
+
+template <class Enum> Enum invalidEnumValue() {
+  volatile const std::uint8_t rawValue = 255U;
+  // Deliberately construct an out-of-range value for invalid-enumerator tests.
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+  return static_cast<Enum>(rawValue);
+}
 
 constexpr Limits ample{.elements = 100000U,
                        .bytes = static_cast<std::size_t>(16U) * 1024U * 1024U,
@@ -59,11 +69,11 @@ void checkWindowConventions() {
     VSS_CHECK(blackman.value().at(0U) == blackman.value().at(4U));
   }
   const auto invalidKind = vss::math::signal::windowCoefficients(
-      3U, static_cast<WindowKind>(255U), WindowConvention::symmetric, ample);
+      3U, invalidEnumValue<WindowKind>(), WindowConvention::symmetric, ample);
   VSS_CHECK(!invalidKind.hasValue());
   VSS_CHECK(invalidKind.status().code() == ErrorCode::InvalidDomain);
   const auto invalidConvention = vss::math::signal::windowCoefficients(
-      3U, WindowKind::hann, static_cast<WindowConvention>(255U), ample);
+      3U, WindowKind::hann, invalidEnumValue<WindowConvention>(), ample);
   VSS_CHECK(!invalidConvention.hasValue());
   VSS_CHECK(invalidConvention.status().code() == ErrorCode::InvalidDomain);
   const auto noWindow = vss::math::signal::windowCoefficients(
@@ -80,8 +90,8 @@ void checkWindowConventions() {
   VSS_CHECK(periodicBlackman.hasValue());
   if (periodicBlackman.hasValue()) {
     const Scalar expected =
-        0.42 - 0.5 * std::cos(2.0 * std::numbers::pi_v<Scalar> / 3.0) +
-        0.08 * std::cos(4.0 * std::numbers::pi_v<Scalar> / 3.0);
+        (0.42 - (0.5 * std::cos(2.0 * std::numbers::pi_v<Scalar> / 3.0))) +
+        (0.08 * std::cos(4.0 * std::numbers::pi_v<Scalar> / 3.0));
     VSS_CHECK(std::abs(periodicBlackman.value().at(1U) - expected) < 1e-14);
   }
 
@@ -100,23 +110,25 @@ void checkWindowedFirDesign() {
   const std::array<Scalar, 3> flat{1.0, 1.0, 1.0};
   const Vector window{std::span<const Scalar>{flat}};
   const auto low = vss::math::signal::designWindowedFIR(
-      3U, BandSpec{BandKind::low, 0.25, std::nullopt}, window.view(), ample);
+      3U, BandSpec{.kind = BandKind::low, .low = 0.25, .high = std::nullopt},
+      window.view(), ample);
   VSS_CHECK(low.hasValue());
   if (low.hasValue()) {
     const auto values = low.value().view();
     VSS_CHECK(values.size() == 3U);
     VSS_CHECK(values.at(0U) == values.at(2U));
     VSS_CHECK(std::abs(values.at(0U) -
-                       2.0 / (4.0 + std::numbers::pi_v<Scalar>)) < 1e-12);
-    VSS_CHECK(std::abs(values.at(1U) - std::numbers::pi_v<Scalar> /
-                                           (4.0 + std::numbers::pi_v<Scalar>)) <
+                       (2.0 / (4.0 + std::numbers::pi_v<Scalar>))) < 1e-12);
+    VSS_CHECK(std::abs(values.at(1U) - (std::numbers::pi_v<Scalar> /
+                                        (4.0 + std::numbers::pi_v<Scalar>))) <
               1e-12);
     VSS_CHECK(std::abs(values.at(0U) + values.at(1U) + values.at(2U) - 1.0) <
               1e-12);
   }
 
   const auto high = vss::math::signal::designWindowedFIR(
-      3U, BandSpec{BandKind::high, 0.25, std::nullopt}, window.view(), ample);
+      3U, BandSpec{.kind = BandKind::high, .low = 0.25, .high = std::nullopt},
+      window.view(), ample);
   VSS_CHECK(high.hasValue());
   if (high.hasValue()) {
     const auto values = high.value().view();
@@ -126,54 +138,59 @@ void checkWindowedFirDesign() {
   }
 
   const auto pass = vss::math::signal::designWindowedFIR(
-      3U, BandSpec{BandKind::pass, 0.125, 0.375}, window.view(), ample);
+      3U, BandSpec{.kind = BandKind::pass, .low = 0.125, .high = 0.375},
+      window.view(), ample);
   VSS_CHECK(pass.hasValue());
   if (pass.hasValue()) {
     const auto values = pass.value().view();
     const Scalar gain =
-        values.at(1U) +
-        2.0 * values.at(0U) * std::cos(2.0 * std::numbers::pi_v<Scalar> * 0.25);
+        values.at(1U) + ((2.0 * values.at(0U)) *
+                         std::cos(2.0 * std::numbers::pi_v<Scalar> * 0.25));
     VSS_CHECK(std::abs(gain - 1.0) < 1e-12);
   }
 
   const auto even = vss::math::signal::designWindowedFIR(
-      2U, BandSpec{BandKind::low, 0.25, std::nullopt}, window.view(), ample);
+      2U, BandSpec{.kind = BandKind::low, .low = 0.25, .high = std::nullopt},
+      window.view(), ample);
   VSS_CHECK(!even.hasValue());
   VSS_CHECK(even.status().code() == ErrorCode::InvalidExtent);
   const auto zeroWindow = Vector(3U);
   const auto zero = vss::math::signal::designWindowedFIR(
-      3U, BandSpec{BandKind::low, 0.25, std::nullopt}, zeroWindow.view(),
-      ample);
+      3U, BandSpec{.kind = BandKind::low, .low = 0.25, .high = std::nullopt},
+      zeroWindow.view(), ample);
   VSS_CHECK(!zero.hasValue());
   VSS_CHECK(zero.status().code() == ErrorCode::InvalidDomain);
 
   const auto wrongExtent = vss::math::signal::designWindowedFIR(
-      5U, BandSpec{BandKind::low, 0.25, std::nullopt}, window.view(), ample);
+      5U, BandSpec{.kind = BandKind::low, .low = 0.25, .high = std::nullopt},
+      window.view(), ample);
   VSS_CHECK(!wrongExtent.hasValue());
   VSS_CHECK(wrongExtent.status().code() == ErrorCode::DimensionMismatch);
   const auto invalidBand = vss::math::signal::designWindowedFIR(
-      3U, BandSpec{BandKind::pass, 0.375, 0.125}, window.view(), ample);
+      3U, BandSpec{.kind = BandKind::pass, .low = 0.375, .high = 0.125},
+      window.view(), ample);
   VSS_CHECK(!invalidBand.hasValue());
   VSS_CHECK(invalidBand.status().code() == ErrorCode::InvalidDomain);
   const auto nonfiniteCutoff = vss::math::signal::designWindowedFIR(
       3U,
-      BandSpec{BandKind::low, std::numeric_limits<Scalar>::quiet_NaN(),
-               std::nullopt},
+      BandSpec{.kind = BandKind::low,
+               .low = std::numeric_limits<Scalar>::quiet_NaN(),
+               .high = std::nullopt},
       window.view(), ample);
   VSS_CHECK(!nonfiniteCutoff.hasValue());
   VSS_CHECK(nonfiniteCutoff.status().code() == ErrorCode::NonFiniteInput);
   const std::array<Scalar, 3> asymmetricValues{1.0, 0.5, 0.9};
   const Vector asymmetric{std::span<const Scalar>{asymmetricValues}};
   const auto asymmetricResult = vss::math::signal::designWindowedFIR(
-      3U, BandSpec{BandKind::low, 0.25, std::nullopt}, asymmetric.view(),
-      ample);
+      3U, BandSpec{.kind = BandKind::low, .low = 0.25, .high = std::nullopt},
+      asymmetric.view(), ample);
   VSS_CHECK(!asymmetricResult.hasValue());
   VSS_CHECK(asymmetricResult.status().code() == ErrorCode::InvalidDomain);
   const std::array<Scalar, 3> nearSymmetricValues{1.0, 0.5, 1.0 + 1.0e-11};
   const Vector nearSymmetric{std::span<const Scalar>{nearSymmetricValues}};
   const auto averaged = vss::math::signal::designWindowedFIR(
-      3U, BandSpec{BandKind::low, 0.25, std::nullopt}, nearSymmetric.view(),
-      ample);
+      3U, BandSpec{.kind = BandKind::low, .low = 0.25, .high = std::nullopt},
+      nearSymmetric.view(), ample);
   VSS_CHECK(averaged.hasValue());
   if (averaged.hasValue()) {
     VSS_CHECK(averaged.value().at(0U) == averaged.value().at(2U));
@@ -182,13 +199,13 @@ void checkWindowedFirDesign() {
       1.0, std::numeric_limits<Scalar>::infinity(), 1.0};
   const Vector nonfiniteWindow{std::span<const Scalar>{nonfiniteValues}};
   const auto nonfinite = vss::math::signal::designWindowedFIR(
-      3U, BandSpec{BandKind::low, 0.25, std::nullopt}, nonfiniteWindow.view(),
-      ample);
+      3U, BandSpec{.kind = BandKind::low, .low = 0.25, .high = std::nullopt},
+      nonfiniteWindow.view(), ample);
   VSS_CHECK(!nonfinite.hasValue());
   VSS_CHECK(nonfinite.status().code() == ErrorCode::NonFiniteInput);
   const auto denied = vss::math::signal::designWindowedFIR(
-      3U, BandSpec{BandKind::low, 0.25, std::nullopt}, window.view(),
-      Limits{.elements = 2U, .bytes = 1024U, .evaluations = 0U});
+      3U, BandSpec{.kind = BandKind::low, .low = 0.25, .high = std::nullopt},
+      window.view(), Limits{.elements = 2U, .bytes = 1024U, .evaluations = 0U});
   VSS_CHECK(!denied.hasValue());
   VSS_CHECK(denied.status().code() == ErrorCode::ResourceLimit);
 }
@@ -211,7 +228,7 @@ void checkTransferEstimate() {
     const auto response = result.value().response.view();
     VSS_CHECK(omega.size() == 2U && response.size() == 2U);
     VSS_CHECK(omega.at(0U) == 0.0);
-    VSS_CHECK(std::abs(omega.at(1U) - std::numbers::pi_v<Scalar> / 2.0) <
+    VSS_CHECK(std::abs(omega.at(1U) - (std::numbers::pi_v<Scalar> / 2.0)) <
               1e-12);
     VSS_CHECK(response[0].real() == 0.5 && response[0].imag() == 0.0);
     VSS_CHECK(response[1].real() == 0.0 && response[1].imag() == -2.0);
@@ -270,7 +287,7 @@ void checkTransferEstimate() {
   VSS_CHECK(!unordered.hasValue());
   VSS_CHECK(unordered.status().code() == ErrorCode::InvalidDomain);
 
-  CrossSpectrum empty{};
+  const CrossSpectrum empty{};
   const auto emptyResult = vss::math::signal::estimateTransfer(empty, ample);
   VSS_CHECK(emptyResult.hasValue());
   if (emptyResult.hasValue()) {

@@ -10,6 +10,7 @@
 #include <sstream>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vss/math/AffineMaps.hpp>
 #include <vss/math/Array.hpp>
 #include <vss/math/Core.hpp>
@@ -2271,20 +2272,24 @@ int main() {
     return 1;
   }
 
-  constexpr Limits filterDesignLimits{128U, 8192U, 0U};
+  constexpr Limits filterDesignLimits{
+      .elements = 128U, .bytes = 8192U, .evaluations = 0U};
   const auto installedWindow = signal::windowCoefficients(
       3U, signal::WindowKind::hann, signal::WindowConvention::symmetric,
       filterDesignLimits);
   const Vector filterWindow{std::array<Scalar, 3U>{1.0, 1.0, 1.0}};
   const auto installedFir = signal::designWindowedFIR(
-      3U, signal::BandSpec{signal::BandKind::low, 0.25, std::nullopt},
+      3U,
+      signal::BandSpec{
+          .kind = signal::BandKind::low, .low = 0.25, .high = std::nullopt},
       filterWindow.view(), filterDesignLimits);
   if (!require(installedWindow.hasValue() && installedFir.hasValue() &&
                    installedWindow.value().size() == 3U &&
                    installedWindow.value().at(1U) == 1.0 &&
-                   std::abs(installedFir.value().at(0U) +
-                            installedFir.value().at(1U) +
-                            installedFir.value().at(2U) - 1.0) < 1.0e-12,
+                   std::abs((installedFir.value().at(0U) +
+                             installedFir.value().at(1U) +
+                             installedFir.value().at(2U)) -
+                            1.0) < 1.0e-12,
                "installed C118 window/FIR API failed")) {
     return 1;
   }
@@ -2304,7 +2309,7 @@ int main() {
       signal::estimateTransfer(installedCross, filterDesignLimits);
   if (!require(installedTransfer.hasValue() &&
                    std::abs(installedTransfer.value().angular_frequency.at(0U) -
-                            std::numbers::pi_v<Scalar> / 2.0) < 1.0e-12 &&
+                            (std::numbers::pi_v<Scalar> / 2.0)) < 1.0e-12 &&
                    installedTransfer.value().response.view()[0U].real() ==
                        0.0 &&
                    installedTransfer.value().response.view()[0U].imag() == -2.0,
