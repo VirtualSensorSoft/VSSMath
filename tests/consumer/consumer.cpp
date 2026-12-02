@@ -48,6 +48,7 @@
 #include <vss/math/probability/MomentBounds.hpp>
 #include <vss/math/probability/SamplingDesign.hpp>
 #include <vss/math/signal/Dependence.hpp>
+#include <vss/math/signal/FilterDesign.hpp>
 #include <vss/math/signal/Filtering.hpp>
 #include <vss/math/signal/Fourier.hpp>
 #include <vss/math/signal/LaggedMoments.hpp>
@@ -2267,6 +2268,47 @@ int main() {
                        1.0e-12 &&
                    std::abs(spectralCoherence.value().at(1U) - 1.0) < 1.0e-12,
                "installed C051 coherence API failed")) {
+    return 1;
+  }
+
+  constexpr Limits filterDesignLimits{128U, 8192U, 0U};
+  const auto installedWindow = signal::windowCoefficients(
+      3U, signal::WindowKind::hann, signal::WindowConvention::symmetric,
+      filterDesignLimits);
+  const Vector filterWindow{std::array<Scalar, 3U>{1.0, 1.0, 1.0}};
+  const auto installedFir = signal::designWindowedFIR(
+      3U, signal::BandSpec{signal::BandKind::low, 0.25, std::nullopt},
+      filterWindow.view(), filterDesignLimits);
+  if (!require(installedWindow.hasValue() && installedFir.hasValue() &&
+                   installedWindow.value().size() == 3U &&
+                   installedWindow.value().at(1U) == 1.0 &&
+                   std::abs(installedFir.value().at(0U) +
+                            installedFir.value().at(1U) +
+                            installedFir.value().at(2U) - 1.0) < 1.0e-12,
+               "installed C118 window/FIR API failed")) {
+    return 1;
+  }
+  signal::CrossSpectrum installedCross{};
+  installedCross.frequencies = Vector{std::array<Scalar, 1U>{0.25}};
+  installedCross.xx = Vector{std::array<Scalar, 1U>{2.0}};
+  installedCross.yy = Vector{std::array<Scalar, 1U>{3.0}};
+  const std::array<signal::Complex, 1U> crossValue{signal::Complex{0.0, -4.0}};
+  auto installedCrossValues = Array<Complex>::copy(
+      std::span<const Complex>{crossValue}, filterDesignLimits);
+  if (!require(installedCrossValues.hasValue(),
+               "installed C118 cross-spectrum fixture setup failed")) {
+    return 1;
+  }
+  installedCross.cross = std::move(installedCrossValues).value();
+  const auto installedTransfer =
+      signal::estimateTransfer(installedCross, filterDesignLimits);
+  if (!require(installedTransfer.hasValue() &&
+                   std::abs(installedTransfer.value().angular_frequency.at(0U) -
+                            std::numbers::pi_v<Scalar> / 2.0) < 1.0e-12 &&
+                   installedTransfer.value().response.view()[0U].real() ==
+                       0.0 &&
+                   installedTransfer.value().response.view()[0U].imag() == -2.0,
+               "installed C118 transfer API failed")) {
     return 1;
   }
 
