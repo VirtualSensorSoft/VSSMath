@@ -1,4 +1,13 @@
 #include "signal/detail/StateCertificate.hpp"
+#include "vss/math/Core.hpp"
+#include "vss/math/Interpolation.hpp"
+#include "vss/math/Limits.hpp"
+#include "vss/math/covariance/PropagationResult.hpp"
+#include "vss/math/linear/SolvePolicy.hpp"
+#include "vss/math/signal/Filtering.hpp"
+#include "vss/math/signal/Fourier.hpp"
+#include "vss/math/signal/Series.hpp"
+#include "vss/math/signal/Spectral.hpp"
 
 #include <algorithm>
 #include <array>
@@ -12,12 +21,11 @@
 #include <new>
 #include <numbers>
 #include <numeric>
+#include <optional>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
-#include <vss/math/Array.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Matrix.hpp>
 #include <vss/math/Result.hpp>
@@ -179,7 +187,7 @@ interpolateTimeDifferential(const SeriesView& series,
     Index lower = 0U;
     Index upper = n;
     while (lower < upper) {
-      const Index middle = lower + (upper - lower) / 2U;
+      const Index middle = lower + ((upper - lower) / 2U);
       if (times.at(middle) < s) {
         lower = middle + 1U;
       } else {
@@ -236,11 +244,11 @@ interpolateTimeDifferential(const SeriesView& series,
     }
     const Wide q = hold ? 0.0L : (static_cast<Wide>(s) - ta) / h;
     for (Index channel = 0U; channel < d; ++channel) {
-      const Index out = target * d + channel;
+      const Index out = (target * d) + channel;
       const Wide ya = rows.at(a, channel);
       const Wide yb = rows.at(b, channel);
       const Wide slope = hold ? 0.0L : (yb - ya) / h;
-      const Wide y = hold ? ya : (1.0L - q) * ya + q * yb;
+      const Wide y = hold ? ya : ((1.0L - q) * ya) + (q * yb);
       if (!std::isfinite(y) ||
           std::abs(y) > std::numeric_limits<Scalar>::max() ||
           !std::isfinite(slope) ||
@@ -251,20 +259,22 @@ interpolateTimeDifferential(const SeriesView& series,
       }
       values.at(out) = static_cast<Scalar>(y);
       if (hold) {
-        jacobian.at(out, a * d + channel) = 1.0;
+        jacobian.at(out, (a * d) + channel) = 1.0;
         continue;
       }
       const std::array<Wide, 5U> derivatives{1.0L - q, q, -(1.0L - q) * slope,
                                              -q * slope, slope};
-      for (Wide derivative : derivatives) {
+      for (Wide const derivative : derivatives) {
         if (!std::isfinite(derivative) ||
             std::abs(derivative) > std::numeric_limits<Scalar>::max()) {
           return interpolateFailure(ErrorCode::NonFiniteResult,
                                     "timing Jacobian is not representable");
         }
       }
-      jacobian.at(out, a * d + channel) = static_cast<Scalar>(derivatives[0U]);
-      jacobian.at(out, b * d + channel) = static_cast<Scalar>(derivatives[1U]);
+      jacobian.at(out, (a * d) + channel) =
+          static_cast<Scalar>(derivatives[0U]);
+      jacobian.at(out, (b * d) + channel) =
+          static_cast<Scalar>(derivatives[1U]);
       jacobian.at(out, nd + a) = static_cast<Scalar>(derivatives[2U]);
       jacobian.at(out, nd + b) = static_cast<Scalar>(derivatives[3U]);
       jacobian.at(out, nd + n + target) = static_cast<Scalar>(derivatives[4U]);
@@ -329,7 +339,7 @@ Result<Vector> tikhonovDeconvolve(const LinearMap& response,
   }
   Index responseElements = 0U;
   Index responseBytes = 0U;
-  Index rhsElements = observed.size();
+  Index const rhsElements = observed.size();
   Index rhsBytes = 0U;
   Index callWorkspaceElements = 0U;
   Index callWorkspaceBytes = 0U;
@@ -454,7 +464,7 @@ Result<Wide> residualNorm(const std::vector<std::vector<Wide>>& design,
   }
   if (columns == 0U) {
     Wide sum = 0.0L;
-    for (Wide value : observations) {
+    for (Wide const value : observations) {
       sum = std::hypot(sum, value);
     }
     return Result<Wide>::success(sum);
@@ -585,8 +595,8 @@ void phaseSinCos(Wide cycles, Wide& cosine, Wide& sine) {
 }
 
 Wide exactFractionalProduct(Scalar left, Scalar right) {
-  const std::uint64_t leftBits = std::bit_cast<std::uint64_t>(left);
-  const std::uint64_t rightBits = std::bit_cast<std::uint64_t>(right);
+  const auto leftBits = std::bit_cast<std::uint64_t>(left);
+  const auto rightBits = std::bit_cast<std::uint64_t>(right);
   const bool negative = ((leftBits ^ rightBits) >> 63U) != 0U;
   const std::uint64_t leftExponent = (leftBits >> 52U) & 0x7ffU;
   const std::uint64_t rightExponent = (rightBits >> 52U) & 0x7ffU;
@@ -635,8 +645,7 @@ Wide exactFractionalProduct(Scalar left, Scalar right) {
   } else if (denominatorBits == 64) {
     high = 0U;
   } else if (denominatorBits < 128) {
-    const unsigned retainedHighBits =
-        static_cast<unsigned>(denominatorBits - 64);
+    const auto retainedHighBits = static_cast<unsigned>(denominatorBits - 64);
     high &= (std::uint64_t{1U} << retainedHighBits) - 1U;
   }
   const Wide significand =
@@ -697,6 +706,16 @@ Result<Spectrum> lombScargle(const SeriesView& series,
     return fail<Spectrum>(ErrorCode::InvalidDomain,
                           "weight policy is incompatible with Lomb-Scargle");
   }
+  const auto weightForRow = [rowWeighted, frequencyWeighted,
+                             &weights](Index index) {
+    if (rowWeighted) {
+      return static_cast<Wide>(weights.rowWeights->at(index));
+    }
+    if (frequencyWeighted) {
+      return static_cast<Wide>(weights.frequencyCounts[index]);
+    }
+    return 1.0L;
+  };
   for (Index i = 0U; i < times.size(); ++i) {
     if (!std::isfinite(times.at(i))) {
       return fail<Spectrum>(ErrorCode::NonFiniteInput,
@@ -745,10 +764,12 @@ Result<Spectrum> lombScargle(const SeriesView& series,
     maxWeight = std::max(maxWeight, weight);
     retainedCount += weight > 0.0L ? 1U : 0U;
   }
-  const Index baselineColumns =
-      policy.detrend == Detrend::none
-          ? 0U
-          : (policy.detrend == Detrend::constant ? 1U : 2U);
+  Index baselineColumns = 0U;
+  if (policy.detrend == Detrend::constant) {
+    baselineColumns = 1U;
+  } else if (policy.detrend == Detrend::linear) {
+    baselineColumns = 2U;
+  }
   const Index modelColumns = baselineColumns + 2U;
   if (!frequencies.empty() && retainedCount < modelColumns) {
     return fail<Spectrum>(ErrorCode::InsufficientSamples,
@@ -763,7 +784,7 @@ Result<Spectrum> lombScargle(const SeriesView& series,
   if (!multiplySize(retainedCount, sizeof(WeightedObservation),
                     retainedBytes) ||
       !multiplySize(retainedCount,
-                    15U * sizeof(Wide) + 6U * sizeof(std::vector<Wide>),
+                    (15U * sizeof(Wide)) + (6U * sizeof(std::vector<Wide>)),
                     designBytes) ||
       !multiplySize(frequencies.size(), 2U * sizeof(Scalar), outputBytes) ||
       !multiplySize(frequencies.size(), 2U, outputElements) ||
@@ -786,11 +807,7 @@ Result<Spectrum> lombScargle(const SeriesView& series,
     if (!mask.empty() && mask[i] == 0U) {
       continue;
     }
-    const Wide weight =
-        rowWeighted
-            ? static_cast<Wide>(weights.rowWeights->at(i))
-            : (frequencyWeighted ? static_cast<Wide>(weights.frequencyCounts[i])
-                                 : 1.0L);
+    const Wide weight = weightForRow(i);
     if (weight > 0.0L) {
       scaledMass += weight / maxWeight;
     }
@@ -801,11 +818,7 @@ Result<Spectrum> lombScargle(const SeriesView& series,
     if (!mask.empty() && mask[i] == 0U) {
       continue;
     }
-    const Wide weight =
-        rowWeighted
-            ? static_cast<Wide>(weights.rowWeights->at(i))
-            : (frequencyWeighted ? static_cast<Wide>(weights.frequencyCounts[i])
-                                 : 1.0L);
+    const Wide weight = weightForRow(i);
     if (weight > 0.0L) {
       observations.push_back(
           WeightedObservation{.time = static_cast<Wide>(times.at(i)),
@@ -827,7 +840,7 @@ Result<Spectrum> lombScargle(const SeriesView& series,
   }
   const Wide origin = observations.front().time;
   const Wide span = observations.back().time - origin;
-  const Wide center = origin + span * 0.5L;
+  const Wide center = origin + (span * 0.5L);
   const Wide timeScale = span == 0.0L ? 1.0L : span * 0.5L;
   std::vector<Wide> weightedValues(retainedCount);
   Wide observationNorm = 0.0L;
@@ -918,58 +931,72 @@ struct WideInterval final {
 };
 
 WideInterval wideAdd(WideInterval a, WideInterval b) {
-  if (a.lower == 0.0L && a.upper == 0.0L)
+  if (a.lower == 0.0L && a.upper == 0.0L) {
     return b;
-  if (b.lower == 0.0L && b.upper == 0.0L)
+  }
+  if (b.lower == 0.0L && b.upper == 0.0L) {
     return a;
-  if (a.lower == a.upper && b.lower == b.upper && a.lower == -b.lower)
-    return {0.0L, 0.0L};
-  return {
-      std::nextafter(a.lower + b.lower, -std::numeric_limits<Wide>::infinity()),
-      std::nextafter(a.upper + b.upper, std::numeric_limits<Wide>::infinity())};
+  }
+  if (a.lower == a.upper && b.lower == b.upper && a.lower == -b.lower) {
+    return {.lower = 0.0L, .upper = 0.0L};
+  }
+  return {.lower = std::nextafter(a.lower + b.lower,
+                                  -std::numeric_limits<Wide>::infinity()),
+          .upper = std::nextafter(a.upper + b.upper,
+                                  std::numeric_limits<Wide>::infinity())};
 }
 
-WideInterval wideNegate(WideInterval a) { return {-a.upper, -a.lower}; }
+WideInterval wideNegate(WideInterval a) {
+  return {.lower = -a.upper, .upper = -a.lower};
+}
 
 WideInterval wideSubtract(WideInterval a, WideInterval b) {
-  if (a.lower == a.upper && b.lower == b.upper && a.lower == b.lower)
-    return {0.0L, 0.0L};
+  if (a.lower == a.upper && b.lower == b.upper && a.lower == b.lower) {
+    return {.lower = 0.0L, .upper = 0.0L};
+  }
   return wideAdd(a, wideNegate(b));
 }
 
 WideInterval wideMultiply(WideInterval a, WideInterval b) {
   if ((a.lower == 0.0L && a.upper == 0.0L) ||
-      (b.lower == 0.0L && b.upper == 0.0L))
-    return {0.0L, 0.0L};
-  if (a.lower == a.upper && (a.lower == 1.0L || a.lower == -1.0L))
+      (b.lower == 0.0L && b.upper == 0.0L)) {
+    return {.lower = 0.0L, .upper = 0.0L};
+  }
+  if (a.lower == a.upper && (a.lower == 1.0L || a.lower == -1.0L)) {
     return a.lower == 1.0L ? b : wideNegate(b);
-  if (b.lower == b.upper && (b.lower == 1.0L || b.lower == -1.0L))
+  }
+  if (b.lower == b.upper && (b.lower == 1.0L || b.lower == -1.0L)) {
     return b.lower == 1.0L ? a : wideNegate(a);
-  const Wide values[]{a.lower * b.lower, a.lower * b.upper, a.upper * b.lower,
-                      a.upper * b.upper};
-  for (const Wide value : values)
-    if (!std::isfinite(value))
-      return {std::numeric_limits<Wide>::quiet_NaN(),
-              std::numeric_limits<Wide>::quiet_NaN()};
-  const auto [low, high] =
-      std::minmax_element(std::begin(values), std::end(values));
-  return {std::nextafter(*low, -std::numeric_limits<Wide>::infinity()),
-          std::nextafter(*high, std::numeric_limits<Wide>::infinity())};
+  }
+  const std::array<Wide, 4U> values{a.lower * b.lower, a.lower * b.upper,
+                                    a.upper * b.lower, a.upper * b.upper};
+  for (const Wide value : values) {
+    if (!std::isfinite(value)) {
+      return {.lower = std::numeric_limits<Wide>::quiet_NaN(),
+              .upper = std::numeric_limits<Wide>::quiet_NaN()};
+    }
+  }
+  const auto [low, high] = std::ranges::minmax_element(values);
+  return {.lower = std::nextafter(*low, -std::numeric_limits<Wide>::infinity()),
+          .upper =
+              std::nextafter(*high, std::numeric_limits<Wide>::infinity())};
 }
 
 WideInterval wideSquare(WideInterval value) {
   const Wide a = value.lower * value.lower;
   const Wide b = value.upper * value.upper;
-  if (!std::isfinite(a) || !std::isfinite(b))
-    return {std::numeric_limits<Wide>::quiet_NaN(),
-            std::numeric_limits<Wide>::quiet_NaN()};
+  if (!std::isfinite(a) || !std::isfinite(b)) {
+    return {.lower = std::numeric_limits<Wide>::quiet_NaN(),
+            .upper = std::numeric_limits<Wide>::quiet_NaN()};
+  }
   const Wide lower =
       value.lower <= 0.0L && value.upper >= 0.0L ? 0.0L : std::min(a, b);
-  return {
-      lower == 0.0L
-          ? 0.0L
-          : std::nextafter(lower, -std::numeric_limits<Wide>::infinity()),
-      std::nextafter(std::max(a, b), std::numeric_limits<Wide>::infinity())};
+  return {.lower = lower == 0.0L
+                       ? 0.0L
+                       : std::nextafter(lower,
+                                        -std::numeric_limits<Wide>::infinity()),
+          .upper = std::nextafter(std::max(a, b),
+                                  std::numeric_limits<Wide>::infinity())};
 }
 
 struct WideComplexInterval final {
@@ -979,7 +1006,7 @@ struct WideComplexInterval final {
 
 WideComplexInterval wideComplexAdd(WideComplexInterval a,
                                    WideComplexInterval b) {
-  return {wideAdd(a.re, b.re), wideAdd(a.im, b.im)};
+  return {.re = wideAdd(a.re, b.re), .im = wideAdd(a.im, b.im)};
 }
 WideComplexInterval wideComplexMultiply(WideComplexInterval a,
                                         WideComplexInterval b) {
@@ -987,23 +1014,24 @@ WideComplexInterval wideComplexMultiply(WideComplexInterval a,
   const auto ii = wideMultiply(a.im, b.im);
   const auto ri = wideMultiply(a.re, b.im);
   const auto ir = wideMultiply(a.im, b.re);
-  return {wideSubtract(rr, ii), wideAdd(ri, ir)};
+  return {.re = wideSubtract(rr, ii), .im = wideAdd(ri, ir)};
 }
 WideComplexInterval wideComplexScale(WideComplexInterval value, Wide factor) {
-  return {wideMultiply(value.re, {factor, factor}),
-          wideMultiply(value.im, {factor, factor})};
+  return {.re = wideMultiply(value.re, {.lower = factor, .upper = factor}),
+          .im = wideMultiply(value.im, {.lower = factor, .upper = factor})};
 }
 WideInterval wideDividePositive(WideInterval value, WideInterval denominator);
 std::optional<WideComplexInterval> wideComplexDivide(WideComplexInterval a,
                                                      WideComplexInterval b) {
   const auto norm = wideAdd(wideSquare(b.re), wideSquare(b.im));
-  if (!(norm.lower > 0.0L) || !std::isfinite(norm.upper))
+  if (!(norm.lower > 0.0L) || !std::isfinite(norm.upper)) {
     return std::nullopt;
-  const WideComplexInterval conjugate{b.re, wideNegate(b.im)};
+  }
+  const WideComplexInterval conjugate{.re = b.re, .im = wideNegate(b.im)};
   const auto numerator = wideComplexMultiply(a, conjugate);
   const auto re = wideDividePositive(numerator.re, norm);
   const auto im = wideDividePositive(numerator.im, norm);
-  return WideComplexInterval{re, im};
+  return WideComplexInterval{.re = re, .im = im};
 }
 
 bool finite(WideComplexInterval value) {
@@ -1012,14 +1040,15 @@ bool finite(WideComplexInterval value) {
 }
 
 WideInterval wideDividePositive(WideInterval value, WideInterval denominator) {
-  if (!(denominator.lower > 0.0L))
-    return {std::numeric_limits<Wide>::quiet_NaN(),
-            std::numeric_limits<Wide>::quiet_NaN()};
+  if (!(denominator.lower > 0.0L)) {
+    return {.lower = std::numeric_limits<Wide>::quiet_NaN(),
+            .upper = std::numeric_limits<Wide>::quiet_NaN()};
+  }
   const WideInterval reciprocal{
-      std::nextafter(1.0L / denominator.upper,
-                     -std::numeric_limits<Wide>::infinity()),
-      std::nextafter(1.0L / denominator.lower,
-                     std::numeric_limits<Wide>::infinity())};
+      .lower = std::nextafter(1.0L / denominator.upper,
+                              -std::numeric_limits<Wide>::infinity()),
+      .upper = std::nextafter(1.0L / denominator.lower,
+                              std::numeric_limits<Wide>::infinity())};
   return wideMultiply(value, reciprocal);
 }
 
@@ -1032,14 +1061,16 @@ struct BoundedTrig final {
 
 Result<BoundedTrig> boundedTrig(Scalar angle, Limits limits) {
   const auto enclosure = detail::certifiedPhaseTrig(angle, 1.0, limits);
-  if (!enclosure)
+  if (!enclosure) {
     return Result<BoundedTrig>::failure(
         enclosure.status().code(), std::string(enclosure.status().message()));
+  }
   const auto toCenterRadius =
       [](Wide center, Wide radius) -> std::optional<std::pair<Scalar, Scalar>> {
-    const Scalar point = static_cast<Scalar>(center);
-    if (!std::isfinite(point))
+    const auto point = static_cast<Scalar>(center);
+    if (!std::isfinite(point)) {
       return std::nullopt;
+    }
     const Wide centerConversion = std::abs(center - static_cast<Wide>(point));
     const Wide combinedRadius = radius + centerConversion;
     const Wide totalRadius =
@@ -1047,58 +1078,70 @@ Result<BoundedTrig> boundedTrig(Scalar angle, Limits limits) {
             ? 0.0L
             : std::nextafter(combinedRadius,
                              std::numeric_limits<Wide>::infinity());
-    Scalar scalarRadius = static_cast<Scalar>(totalRadius);
-    if (!std::isfinite(scalarRadius))
+    auto scalarRadius = static_cast<Scalar>(totalRadius);
+    if (!std::isfinite(scalarRadius)) {
       return std::nullopt;
-    if (static_cast<Wide>(scalarRadius) < totalRadius)
+    }
+    if (static_cast<Wide>(scalarRadius) < totalRadius) {
       scalarRadius =
           std::nextafter(scalarRadius, std::numeric_limits<Scalar>::infinity());
-    if (scalarRadius != 0.0)
+    }
+    if (scalarRadius != 0.0) {
       scalarRadius =
           std::nextafter(scalarRadius, std::numeric_limits<Scalar>::infinity());
+    }
     return std::pair{point, scalarRadius};
   };
   const auto cosine =
       toCenterRadius(enclosure.value().cosine, enclosure.value().cosineRadius);
   const auto sine =
       toCenterRadius(enclosure.value().sine, enclosure.value().sineRadius);
-  if (!cosine || !sine)
+  if (!cosine || !sine) {
     return Result<BoundedTrig>::failure(
         ErrorCode::NoConvergence,
         "certified phase enclosure cannot be represented in binary64");
-  return Result<BoundedTrig>::success(
-      {cosine->first, cosine->second, sine->first, sine->second});
+  }
+  return Result<BoundedTrig>::success({.cosine = cosine->first,
+                                       .cosineRadius = cosine->second,
+                                       .sine = sine->first,
+                                       .sineRadius = sine->second});
 }
 
 Result<Matrix> inverseCandidate(ConstMatrixView source, Limits limits) {
   const Index n = source.rows();
-  if (n != source.columns())
+  if (n != source.columns()) {
     return fail<Matrix>(ErrorCode::DimensionMismatch,
                         "inverse requires square matrix");
-  if (n != 0U && n > std::numeric_limits<Index>::max() / n)
+  }
+  if (n != 0U && n > std::numeric_limits<Index>::max() / n) {
     return fail<Matrix>(ErrorCode::SizeOverflow, "inverse extent overflow");
+  }
   const Index square = n * n;
-  if (square > (std::numeric_limits<Index>::max() / sizeof(Scalar) - n) / 2U)
+  if (square > (std::numeric_limits<Index>::max() / sizeof(Scalar) - n) / 2U) {
     return fail<Matrix>(ErrorCode::SizeOverflow,
                         "inverse byte extent overflow");
-  const Index elements = 2U * square + n;
+  }
+  const Index elements = (2U * square) + n;
   const Index bytes = elements * sizeof(Scalar);
   constexpr std::size_t metadata =
-      2U * sizeof(Matrix) + sizeof(std::vector<Scalar>);
+      (2U * sizeof(Matrix)) + sizeof(std::vector<Scalar>);
   if (elements > limits.elements || metadata > limits.bytes ||
-      bytes > limits.bytes - metadata)
+      bytes > limits.bytes - metadata) {
     return fail<Matrix>(ErrorCode::ResourceLimit,
                         "inverse workspace exceeds limits");
+  }
   try {
-    Matrix work(n, n), inverse(n, n);
+    Matrix work(n, n);
+    Matrix inverse(n, n);
     std::vector<Scalar> rowScales(n, 0.0);
     for (Index i = 0U; i < n; ++i) {
       for (Index j = 0U; j < n; ++j) {
         work.at(i, j) = source.at(i, j);
         inverse.at(i, j) = i == j ? 1.0 : 0.0;
-        if (!std::isfinite(work.at(i, j)))
+        if (!std::isfinite(work.at(i, j))) {
           return fail<Matrix>(ErrorCode::NonFiniteInput,
                               "inverse candidate matrix must be finite");
+        }
         rowScales[i] = std::max(rowScales[i], std::abs(work.at(i, j)));
       }
     }
@@ -1116,8 +1159,9 @@ Result<Matrix> inverseCandidate(ConstMatrixView source, Limits limits) {
           ratio = candidateRatio;
         }
       }
-      if (!(magnitude > 0.0) || !std::isfinite(magnitude))
+      if (!(magnitude > 0.0) || !std::isfinite(magnitude)) {
         return fail<Matrix>(ErrorCode::Singular, "inverse pivot is unresolved");
+      }
       if (pivot != k) {
         for (Index j = 0U; j < n; ++j) {
           std::swap(work.at(pivot, j), work.at(k, j));
@@ -1131,8 +1175,9 @@ Result<Matrix> inverseCandidate(ConstMatrixView source, Limits limits) {
         inverse.at(k, j) /= diagonal;
       }
       for (Index i = 0U; i < n; ++i) {
-        if (i == k)
+        if (i == k) {
           continue;
+        }
         const Scalar factor = work.at(i, k);
         for (Index j = 0U; j < n; ++j) {
           work.at(i, j) -= factor * work.at(k, j);
@@ -1156,14 +1201,14 @@ struct ExactSignedSum final {
 
 void addExactWord(ExactLimbs& limbs, Index index, std::uint64_t word) {
   for (; index < limbs.size() && word != 0U; ++index) {
-    const std::uint64_t before = limbs[index];
-    limbs[index] += word;
-    word = limbs[index] < before ? 1U : 0U;
+    const std::uint64_t before = limbs.at(index);
+    limbs.at(index) += word;
+    word = limbs.at(index) < before ? 1U : 0U;
   }
 }
 
 void addExactScalar(ExactSignedSum& sum, Scalar value, bool negate = false) {
-  const std::uint64_t bits = std::bit_cast<std::uint64_t>(value);
+  const auto bits = std::bit_cast<std::uint64_t>(value);
   const bool negative = (((bits >> 63U) != 0U) != negate);
   const std::uint64_t exponent = (bits >> 52U) & 0x7ffU;
   std::uint64_t significand = bits & ((std::uint64_t{1U} << 52U) - 1U);
@@ -1177,7 +1222,7 @@ void addExactScalar(ExactSignedSum& sum, Scalar value, bool negate = false) {
   }
   ExactLimbs& target = negative ? sum.negative : sum.positive;
   const Index limb = shift / 64U;
-  const unsigned bit = static_cast<unsigned>(shift % 64U);
+  const auto bit = static_cast<unsigned>(shift % 64U);
   addExactWord(target, limb, significand << bit);
   if (bit != 0U) {
     addExactWord(target, limb + 1U, significand >> (64U - bit));
@@ -1186,8 +1231,8 @@ void addExactScalar(ExactSignedSum& sum, Scalar value, bool negate = false) {
 
 int compareExact(const ExactLimbs& left, const ExactLimbs& right) {
   for (Index i = left.size(); i-- > 0U;) {
-    if (left[i] != right[i]) {
-      return left[i] < right[i] ? -1 : 1;
+    if (left.at(i) != right.at(i)) {
+      return left.at(i) < right.at(i) ? -1 : 1;
     }
   }
   return 0;
@@ -1245,10 +1290,11 @@ Result<std::optional<bool>> certifiesStateStability(ConstMatrixView state,
         std::string("state Schur candidate construction failed: ") +
             std::string(candidate.status().message()));
   }
-  const std::size_t dimensionSize = static_cast<std::size_t>(dimension);
-  if (dimensionSize > std::numeric_limits<std::size_t>::max() / dimensionSize)
+  const auto dimensionSize = static_cast<std::size_t>(dimension);
+  if (dimensionSize > std::numeric_limits<std::size_t>::max() / dimensionSize) {
     return Result<std::optional<bool>>::failure(
         ErrorCode::SizeOverflow, "state inverse extent overflow");
+  }
   const std::size_t candidateSquare = dimensionSize * dimensionSize;
   if (candidateSquare > std::numeric_limits<std::size_t>::max() / 2U ||
       2U * candidateSquare >
@@ -1259,8 +1305,8 @@ Result<std::optional<bool>> certifiesStateStability(ConstMatrixView state,
         ErrorCode::SizeOverflow, "state candidate storage overflow");
   }
   const std::size_t candidateElements = 2U * candidateSquare;
-  const std::size_t candidateBytes = candidateElements * sizeof(Scalar) +
-                                     2U * sizeof(Matrix) +
+  const std::size_t candidateBytes = (candidateElements * sizeof(Scalar)) +
+                                     (2U * sizeof(Matrix)) +
                                      sizeof(detail::SchurCandidate);
   if (candidateElements > limits.elements || candidateBytes > limits.bytes) {
     return Result<std::optional<bool>>::failure(
@@ -1313,14 +1359,15 @@ Result<CertifiedWideResponse> solveState(ConstMatrixView state,
         "state response requires IEEE round-to-nearest");
   }
   const auto trigResult = boundedTrig(omega, limits);
-  if (!trigResult)
+  if (!trigResult) {
     return Result<CertifiedWideResponse>::failure(
         trigResult.status().code(), std::string(trigResult.status().message()));
+  }
   const BoundedTrig trig = trigResult.value();
   std::vector<WideComplex> matrix(static_cast<std::size_t>(dimension) *
                                   dimension);
   const auto at = [&](Index row, Index column) -> WideComplex& {
-    return matrix[static_cast<std::size_t>(row) * dimension + column];
+    return matrix[(static_cast<std::size_t>(row) * dimension) + column];
   };
   std::vector<WideComplex> rhs(dimension);
   const WideComplex z{static_cast<Wide>(trig.cosine),
@@ -1409,14 +1456,16 @@ Result<CertifiedWideResponse> solveState(ConstMatrixView state,
                              imagUncertainty));
     }
   }
-  Scalar constructionRadius = static_cast<Scalar>(constructionRadiusWide);
-  if (static_cast<Wide>(constructionRadius) < constructionRadiusWide)
+  auto constructionRadius = static_cast<Scalar>(constructionRadiusWide);
+  if (static_cast<Wide>(constructionRadius) < constructionRadiusWide) {
     constructionRadius = std::nextafter(
         constructionRadius, std::numeric_limits<Scalar>::infinity());
-  if (!std::isfinite(constructionRadius))
+  }
+  if (!std::isfinite(constructionRadius)) {
     return fail<CertifiedWideResponse>(
         ErrorCode::NoConvergence,
         "state resolvent uncertainty cannot be represented");
+  }
   auto inverse = inverseCandidate(realBlock.view(), limits);
   if (!inverse) {
     const ErrorCode code =
@@ -1440,8 +1489,8 @@ Result<CertifiedWideResponse> solveState(ConstMatrixView state,
   Vector candidate(doubled);
   Vector rightHandSide(doubled);
   for (Index row = 0U; row < dimension; ++row) {
-    const Scalar real = static_cast<Scalar>(solution[row].real());
-    const Scalar imag = static_cast<Scalar>(solution[row].imag());
+    const auto real = static_cast<Scalar>(solution[row].real());
+    const auto imag = static_cast<Scalar>(solution[row].imag());
     if (!std::isfinite(real) || !std::isfinite(imag)) {
       return fail<CertifiedWideResponse>(
           ErrorCode::IllConditioned,
@@ -1469,25 +1518,28 @@ Result<CertifiedWideResponse> solveState(ConstMatrixView state,
     outputNorm =
         outwardUp(outputNorm + std::abs(static_cast<Wide>(output.at(row))));
   }
-  WideInterval hReal{static_cast<Wide>(direct), static_cast<Wide>(direct)};
-  WideInterval hImag{0.0L, 0.0L};
+  WideInterval hReal{.lower = static_cast<Wide>(direct),
+                     .upper = static_cast<Wide>(direct)};
+  WideInterval hImag{.lower = 0.0L, .upper = 0.0L};
   for (Index row = 0U; row < dimension; ++row) {
     const Wide coefficient = static_cast<Wide>(output.at(row));
-    hReal =
-        wideAdd(hReal, wideMultiply({coefficient, coefficient},
-                                    {static_cast<Wide>(candidate.at(row)),
-                                     static_cast<Wide>(candidate.at(row))}));
+    hReal = wideAdd(
+        hReal, wideMultiply({.lower = coefficient, .upper = coefficient},
+                            {.lower = static_cast<Wide>(candidate.at(row)),
+                             .upper = static_cast<Wide>(candidate.at(row))}));
     hImag = wideAdd(
         hImag,
-        wideMultiply({coefficient, coefficient},
-                     {static_cast<Wide>(candidate.at(dimension + row)),
-                      static_cast<Wide>(candidate.at(dimension + row))}));
+        wideMultiply(
+            {.lower = coefficient, .upper = coefficient},
+            {.lower = static_cast<Wide>(candidate.at(dimension + row)),
+             .upper = static_cast<Wide>(candidate.at(dimension + row))}));
   }
   if (!std::isfinite(hReal.lower) || !std::isfinite(hReal.upper) ||
-      !std::isfinite(hImag.lower) || !std::isfinite(hImag.upper))
+      !std::isfinite(hImag.lower) || !std::isfinite(hImag.upper)) {
     return fail<CertifiedWideResponse>(
         ErrorCode::IllConditioned,
         "state response center could not be enclosed");
+  }
   const Wide centerReal = std::midpoint(hReal.lower, hReal.upper);
   const Wide centerImag = std::midpoint(hImag.lower, hImag.upper);
   const Wide arithmeticError =
@@ -1497,12 +1549,13 @@ Result<CertifiedWideResponse> solveState(ConstMatrixView state,
                                    std::abs(hImag.upper - centerImag))) +
                 outwardUp(2.0L * outputNorm * solutionError));
   if (!std::isfinite(centerReal) || !std::isfinite(centerImag) ||
-      !std::isfinite(arithmeticError))
+      !std::isfinite(arithmeticError)) {
     return fail<CertifiedWideResponse>(
         ErrorCode::IllConditioned,
         "state response forward-error enclosure is not finite");
+  }
   return Result<CertifiedWideResponse>::success(
-      {{centerReal, centerImag}, arithmeticError});
+      {.center = {centerReal, centerImag}, .errorL1 = arithmeticError});
 }
 
 } // namespace
@@ -1557,7 +1610,7 @@ Result<FilterResponse> transferResponse(const LinearSystem& system,
           "frequency is outside the signed principal band");
     }
   }
-  Index dimension = stateSpace ? state.rows() : system.sections.size();
+  Index const dimension = stateSpace ? state.rows() : system.sections.size();
   for (const SOS& section : system.sections) {
     if (!std::isfinite(section.b0) || !std::isfinite(section.b1) ||
         !std::isfinite(section.b2) || !std::isfinite(section.a1) ||
@@ -1606,7 +1659,7 @@ Result<FilterResponse> transferResponse(const LinearSystem& system,
   const bool needsStateWorkspace = stateSpace && dimension != 0U;
   if (!multiplySize(frequencyRadians.size(), 5U, outputElements) ||
       !multiplySize(frequencyRadians.size(),
-                    sizeof(Scalar) + 2U * sizeof(Complex), outputBytes) ||
+                    sizeof(Scalar) + (2U * sizeof(Complex)), outputBytes) ||
       !multiplySize(dimension, dimension, stateElements) ||
       // Peak inside solveState: one WideComplex resolvent matrix, its two
       // vectors, a 2d real block (4d² Scalars), the pivoted inverse's work and
@@ -1626,9 +1679,10 @@ Result<FilterResponse> transferResponse(const LinearSystem& system,
       !addSize(stateArrayBytes, stateComplexVectorBytes) ||
       !addSize(stateArrayBytes, stateScalarVectorBytes) ||
       (needsStateWorkspace &&
-       !addSize(stateContainerBytes,
-                3U * sizeof(std::vector<WideComplex>) + 3U * sizeof(Matrix) +
-                    2U * sizeof(Vector) + sizeof(std::vector<Scalar>))) ||
+       !addSize(stateContainerBytes, (3U * sizeof(std::vector<WideComplex>)) +
+                                         (3U * sizeof(Matrix)) +
+                                         (2U * sizeof(Vector)) +
+                                         sizeof(std::vector<Scalar>))) ||
       !addSize(stateBytes, stateArrayBytes) ||
       !addSize(stateBytes, stateContainerBytes) ||
       !addSize(combinedElements, outputElements) ||
@@ -1660,23 +1714,24 @@ Result<FilterResponse> transferResponse(const LinearSystem& system,
       return Result<FilterResponse>::failure(
           stability.status().code(), std::string(stability.status().message()));
     }
-    if (!stability.value() || !*stability.value()) {
-      if (stability.value() && !*stability.value()) {
-        return fail<FilterResponse>(
-            ErrorCode::InvalidDomain,
-            "state-space system is unstable or marginal");
-      }
+    const std::optional<bool> stabilityValue = stability.value();
+    if (!stabilityValue) {
       return fail<FilterResponse>(
           ErrorCode::NoConvergence,
           "state-space stability could not be certified");
+    }
+    if (!*stabilityValue) {
+      return fail<FilterResponse>(ErrorCode::InvalidDomain,
+                                  "state-space system is unstable or marginal");
     }
   }
   Vector angular(frequencyRadians.size());
   std::vector<Complex> response(frequencyRadians.size());
   for (Index i = 0U; i < frequencyRadians.size(); ++i) {
     WideComplexInterval valueEnclosure{
-        {static_cast<Wide>(system.direct), static_cast<Wide>(system.direct)},
-        {0.0L, 0.0L}};
+        .re = {.lower = static_cast<Wide>(system.direct),
+               .upper = static_cast<Wide>(system.direct)},
+        .im = {.lower = 0.0L, .upper = 0.0L}};
     if (stateSpace) {
       bool zeroInput = true;
       bool zeroOutput = true;
@@ -1685,8 +1740,8 @@ Result<FilterResponse> transferResponse(const LinearSystem& system,
         zeroOutput = zeroOutput && output.at(row) == 0.0;
       }
       if (zeroInput || zeroOutput) {
-        valueEnclosure.re = {static_cast<Wide>(system.direct),
-                             static_cast<Wide>(system.direct)};
+        valueEnclosure.re = {.lower = static_cast<Wide>(system.direct),
+                             .upper = static_cast<Wide>(system.direct)};
       } else {
         auto solved = solveState(state, input, output, system.direct,
                                  frequencyRadians.at(i), phaseLimits);
@@ -1696,94 +1751,106 @@ Result<FilterResponse> transferResponse(const LinearSystem& system,
         }
         const Wide error = solved.value().errorL1;
         const auto bound = [error](Wide center) {
-          if (error == 0.0L)
-            return WideInterval{center, center};
+          if (error == 0.0L) {
+            return WideInterval{.lower = center, .upper = center};
+          }
           return WideInterval{
-              std::nextafter(center - error,
-                             -std::numeric_limits<Wide>::infinity()),
-              std::nextafter(center + error,
-                             std::numeric_limits<Wide>::infinity())};
+              .lower = std::nextafter(center - error,
+                                      -std::numeric_limits<Wide>::infinity()),
+              .upper = std::nextafter(center + error,
+                                      std::numeric_limits<Wide>::infinity())};
         };
-        valueEnclosure = {bound(solved.value().center.real()),
-                          bound(solved.value().center.imag())};
+        valueEnclosure = {.re = bound(solved.value().center.real()),
+                          .im = bound(solved.value().center.imag())};
       }
     } else if (!system.sections.empty()) {
       const auto phase =
           detail::certifiedPhaseTrig(frequencyRadians.at(i), 1.0, phaseLimits);
-      if (!phase)
+      if (!phase) {
         return Result<FilterResponse>::failure(
             phase.status().code(), std::string(phase.status().message()));
+      }
       const auto phaseInterval = [](Wide center, Wide radius) {
-        if (radius == 0.0L)
-          return WideInterval{center, center};
+        if (radius == 0.0L) {
+          return WideInterval{.lower = center, .upper = center};
+        }
         return WideInterval{
-            std::nextafter(center - radius,
-                           -std::numeric_limits<Wide>::infinity()),
-            std::nextafter(center + radius,
-                           std::numeric_limits<Wide>::infinity())};
+            .lower = std::nextafter(center - radius,
+                                    -std::numeric_limits<Wide>::infinity()),
+            .upper = std::nextafter(center + radius,
+                                    std::numeric_limits<Wide>::infinity())};
       };
       const WideComplexInterval inverseZ{
-          phaseInterval(phase.value().cosine, phase.value().cosineRadius),
-          wideNegate(
+          .re = phaseInterval(phase.value().cosine, phase.value().cosineRadius),
+          .im = wideNegate(
               phaseInterval(phase.value().sine, phase.value().sineRadius))};
       const WideComplexInterval inverseZ2 =
           wideComplexMultiply(inverseZ, inverseZ);
-      valueEnclosure = {{1.0L, 1.0L}, {0.0L, 0.0L}};
+      valueEnclosure = {.re = {.lower = 1.0L, .upper = 1.0L},
+                        .im = {.lower = 0.0L, .upper = 0.0L}};
       for (const SOS& section : system.sections) {
         const WideComplexInterval numerator = wideComplexAdd(
             wideComplexAdd(
-                {{static_cast<Wide>(section.b0), static_cast<Wide>(section.b0)},
-                 {0.0L, 0.0L}},
+                {.re = {.lower = static_cast<Wide>(section.b0),
+                        .upper = static_cast<Wide>(section.b0)},
+                 .im = {.lower = 0.0L, .upper = 0.0L}},
                 wideComplexScale(inverseZ, static_cast<Wide>(section.b1))),
             wideComplexScale(inverseZ2, static_cast<Wide>(section.b2)));
         const WideComplexInterval denominator = wideComplexAdd(
             wideComplexAdd(
-                {{1.0L, 1.0L}, {0.0L, 0.0L}},
+                {.re = {.lower = 1.0L, .upper = 1.0L},
+                 .im = {.lower = 0.0L, .upper = 0.0L}},
                 wideComplexScale(inverseZ, static_cast<Wide>(section.a1))),
             wideComplexScale(inverseZ2, static_cast<Wide>(section.a2)));
         const auto sectionValue = wideComplexDivide(numerator, denominator);
-        if (!sectionValue)
+        if (!sectionValue) {
           return fail<FilterResponse>(
               ErrorCode::IllConditioned,
               "SOS denominator could not be separated from zero");
+        }
         valueEnclosure = wideComplexMultiply(valueEnclosure, *sectionValue);
-        if (!finite(valueEnclosure))
+        if (!finite(valueEnclosure)) {
           return fail<FilterResponse>(ErrorCode::IllConditioned,
                                       "SOS response interval is not finite");
+        }
       }
     } else {
-      valueEnclosure = {{1.0L, 1.0L}, {0.0L, 0.0L}};
+      valueEnclosure = {.re = {.lower = 1.0L, .upper = 1.0L},
+                        .im = {.lower = 0.0L, .upper = 0.0L}};
     }
     const auto delayPhase = detail::certifiedPhaseTrig(
         frequencyRadians.at(i), system.delay_samples, phaseLimits);
-    if (!delayPhase)
+    if (!delayPhase) {
       return Result<FilterResponse>::failure(
           delayPhase.status().code(),
           std::string(delayPhase.status().message()));
+    }
     const auto phaseInterval = [](Wide center, Wide radius) {
-      if (radius == 0.0L)
-        return WideInterval{center, center};
+      if (radius == 0.0L) {
+        return WideInterval{.lower = center, .upper = center};
+      }
       return WideInterval{
-          std::nextafter(center - radius,
-                         -std::numeric_limits<Wide>::infinity()),
-          std::nextafter(center + radius,
-                         std::numeric_limits<Wide>::infinity())};
+          .lower = std::nextafter(center - radius,
+                                  -std::numeric_limits<Wide>::infinity()),
+          .upper = std::nextafter(center + radius,
+                                  std::numeric_limits<Wide>::infinity())};
     };
     const WideComplexInterval delayFactor{
-        phaseInterval(delayPhase.value().cosine,
-                      delayPhase.value().cosineRadius),
-        wideNegate(phaseInterval(delayPhase.value().sine,
-                                 delayPhase.value().sineRadius))};
+        .re = phaseInterval(delayPhase.value().cosine,
+                            delayPhase.value().cosineRadius),
+        .im = wideNegate(phaseInterval(delayPhase.value().sine,
+                                       delayPhase.value().sineRadius))};
     valueEnclosure = wideComplexMultiply(valueEnclosure, delayFactor);
-    if (!finite(valueEnclosure))
+    if (!finite(valueEnclosure)) {
       return fail<FilterResponse>(ErrorCode::IllConditioned,
                                   "complex response enclosure is not finite");
+    }
     const Wide centerReal =
         std::midpoint(valueEnclosure.re.lower, valueEnclosure.re.upper);
     const Wide centerImag =
         std::midpoint(valueEnclosure.im.lower, valueEnclosure.im.upper);
-    const Scalar storedReal = static_cast<Scalar>(centerReal);
-    const Scalar storedImag = static_cast<Scalar>(centerImag);
+    const auto storedReal = static_cast<Scalar>(centerReal);
+    const auto storedImag = static_cast<Scalar>(centerImag);
     if (!std::isfinite(storedReal) || !std::isfinite(storedImag)) {
       const Wide maxValue =
           static_cast<Wide>(std::numeric_limits<Scalar>::max());
@@ -1810,13 +1877,14 @@ Result<FilterResponse> transferResponse(const LinearSystem& system,
                  std::abs(static_cast<Wide>(storedImag)));
     const Wide relativeBase = std::max(0.0L, magnitudeLower - error);
     const Wide tolerance =
-        std::nextafter(std::nextafter(1.0e-12L + 1.0e-10L * relativeBase,
+        std::nextafter(std::nextafter(1.0e-12L + (1.0e-10L * relativeBase),
                                       -std::numeric_limits<Wide>::infinity()),
                        -std::numeric_limits<Wide>::infinity());
-    if (!(error <= tolerance))
+    if (!(error <= tolerance)) {
       return fail<FilterResponse>(
           ErrorCode::IllConditioned,
           "complex response error exceeds the Euclidean accuracy contract");
+    }
     angular.at(i) = frequencyRadians.at(i);
     response[i] = Complex{storedReal, storedImag};
   }

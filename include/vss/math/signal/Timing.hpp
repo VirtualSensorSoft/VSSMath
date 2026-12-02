@@ -3,12 +3,21 @@
 
 #include <optional>
 #include <span>
+#include <vss/math/Core.hpp>
 #include <vss/math/Interpolation.hpp>
+#include <vss/math/Limits.hpp>
+#include <vss/math/MatrixView.hpp>
+#include <vss/math/Result.hpp>
+#include <vss/math/Vector.hpp>
+#include <vss/math/VectorView.hpp>
+#include <vss/math/linear/SolvePolicy.hpp>
 #include <vss/math/linear/Structured.hpp>
 #include <vss/math/signal/Filtering.hpp>
+#include <vss/math/signal/Fourier.hpp>
 #include <vss/math/signal/Series.hpp>
 #include <vss/math/signal/Spectral.hpp>
 #include <vss/math/statistics/RatioEstimate.hpp>
+#include <vss/math/statistics/Weighted.hpp>
 
 namespace vss::math::signal {
 
@@ -21,11 +30,11 @@ using statistics::VectorDifferential;
 ///          Lomb–Scargle has no bandwidth estimate and rejects density mode.
 struct PeriodogramSpec final {
   /// @brief Statistical weighting applied to each observation.
-  statistics::WeightSpec weights;
+  statistics::WeightSpec weights{};
   /// @brief Deterministic trend removal performed before the fit.
-  Detrend detrend;
+  Detrend detrend{Detrend::none};
   /// @brief Request density scaling; unsupported by irregular Lomb–Scargle.
-  bool density;
+  bool density{};
 };
 
 /// @brief Borrowed rational or state-space discrete-time system description.
