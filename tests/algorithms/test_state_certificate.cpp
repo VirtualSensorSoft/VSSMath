@@ -59,9 +59,7 @@ vss::math::Matrix approximateInverse(const vss::math::Matrix& matrix) {
   return inverse;
 }
 
-} // namespace
-
-static int runStateCertificateChecks() {
+int runStateCertificateChecks() {
   using namespace vss::math;
   using namespace vss::math::signal::detail;
   constexpr Limits limits{.elements = 128U, .bytes = 4096U, .evaluations = 0U};
@@ -573,6 +571,8 @@ static int runStateCertificateChecks() {
   }
   return 0;
 }
+
+} // namespace
 
 int main() noexcept {
   try {
