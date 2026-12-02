@@ -20,8 +20,11 @@ using statistics::VectorDifferential;
 ///          retained for API symmetry with spectral estimates, but irregular
 ///          Lomb–Scargle has no bandwidth estimate and rejects density mode.
 struct PeriodogramSpec final {
+  /// @brief Statistical weighting applied to each observation.
   statistics::WeightSpec weights;
+  /// @brief Deterministic trend removal performed before the fit.
   Detrend detrend;
+  /// @brief Request density scaling; unsupported by irregular Lomb–Scargle.
   bool density;
 };
 
@@ -30,17 +33,25 @@ struct PeriodogramSpec final {
 ///          views and the section span are borrowed for the duration of the
 ///          response evaluation.
 struct LinearSystem final {
+  /// @brief Borrowed second-order sections for a cascade representation.
   std::span<const SOS> sections;
+  /// @brief Optional square state-transition matrix A.
   std::optional<ConstMatrixView> state;
+  /// @brief Optional state-input vector B, required when A is present.
   std::optional<ConstVectorView> input;
+  /// @brief Optional state-output vector C, required when A is present.
   std::optional<ConstVectorView> output;
+  /// @brief Direct gain D for a state-space representation.
   Scalar direct;
+  /// @brief Nonnegative delay measured in samples.
   Scalar delay_samples;
 };
 
 /// @brief Owned complex response on the requested angular-frequency grid.
 struct FilterResponse final {
+  /// @brief Input angular frequencies in radians per sample, in request order.
   Vector angular_frequency;
+  /// @brief Complex response corresponding elementwise to angular_frequency.
   ComplexVector response;
 };
 
