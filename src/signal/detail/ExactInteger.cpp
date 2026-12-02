@@ -251,8 +251,9 @@ void ExactInteger::multiplySmall(std::uint32_t value) {
     *this = std::move(zero);
     return;
   }
-  if (size_ == std::numeric_limits<std::size_t>::max())
+  if (size_ == std::numeric_limits<std::size_t>::max()) {
     throw BudgetExceeded{};
+  }
   reserve(size_ + 1U);
   std::uint64_t carry = 0U;
   for (std::size_t i = 0U; i < size_; ++i) {
@@ -261,13 +262,15 @@ void ExactInteger::multiplySmall(std::uint32_t value) {
     limbs_.at(i) = static_cast<std::uint32_t>(product);
     carry = product >> 32U;
   }
-  if (carry != 0U)
+  if (carry != 0U) {
     limbs_.at(size_++) = static_cast<std::uint32_t>(carry);
+  }
 }
 
 std::uint32_t ExactInteger::divideSmall(std::uint32_t divisor) {
-  if (divisor == 0U)
+  if (divisor == 0U) {
     throw std::domain_error("division by zero");
+  }
   std::uint64_t remainder = 0U;
   for (std::size_t offset = 0U; offset < size_; ++offset) {
     const std::size_t i = size_ - 1U - offset;
@@ -373,8 +376,9 @@ ExactInteger ExactInteger::gcd(const ExactInteger& other) const {
 
 std::pair<long double, long double>
 ExactInteger::scaledToWideInterval(std::size_t denominatorBits) const noexcept {
-  if (isZero())
+  if (isZero()) {
     return {0.0L, 0.0L};
+  }
   if (size_ > std::numeric_limits<std::size_t>::max() / 32U) {
     const long double nan = std::numeric_limits<long double>::quiet_NaN();
     return {nan, nan};
@@ -395,8 +399,9 @@ ExactInteger::scaledToWideInterval(std::size_t denominatorBits) const noexcept {
   std::uint64_t mantissa = 0U;
   for (std::size_t offset = 0U; offset < keep; ++offset) {
     const std::size_t bit = shift + offset;
-    if ((limbs_.at(bit / 32U) & (std::uint32_t{1U} << (bit % 32U))) != 0U)
+    if ((limbs_.at(bit / 32U) & (std::uint32_t{1U} << (bit % 32U))) != 0U) {
       mantissa |= std::uint64_t{1U} << offset;
+    }
   }
   const long long exponent =
       static_cast<long long>(shift) - static_cast<long long>(denominatorBits);
@@ -407,8 +412,9 @@ ExactInteger::scaledToWideInterval(std::size_t denominatorBits) const noexcept {
   }
   long double point = std::ldexp(static_cast<long double>(mantissa),
                                  static_cast<int>(exponent));
-  if (sign_ < 0)
+  if (sign_ < 0) {
     point = -point;
+  }
   if (!std::isfinite(point)) {
     const long double nan = std::numeric_limits<long double>::quiet_NaN();
     return {nan, nan};
