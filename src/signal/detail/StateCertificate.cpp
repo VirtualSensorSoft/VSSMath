@@ -1071,15 +1071,16 @@ Result<Extent> proveCircleSeparation(ConstMatrixView t, ProofWide radius,
       if (midpoint > node.a && midpoint < node.b) {
         const auto z = rationalChartPoint(midpoint, node.sign, radius);
         if (z) {
+          const ProofComplexInterval zValue = *z;
           bool finiteMatrix = true;
           for (Extent row = 0U; row < t.rows(); ++row) {
             for (Extent column = 0U; column < t.columns(); ++column) {
               ProofComplexInterval const entry{
-                  .re =
-                      row == column
-                          ? proofSubtract(z->re, proofPoint(t.at(row, column)))
-                          : proofNegate(proofPoint(t.at(row, column))),
-                  .im = row == column ? z->im : proofPoint(0.0L)};
+                  .re = row == column
+                            ? proofSubtract(zValue.re,
+                                            proofPoint(t.at(row, column)))
+                            : proofNegate(proofPoint(t.at(row, column))),
+                  .im = row == column ? zValue.im : proofPoint(0.0L)};
               if (!std::isfinite(entry.re.lo) || !std::isfinite(entry.re.hi) ||
                   !std::isfinite(entry.im.lo) || !std::isfinite(entry.im.hi)) {
                 finiteMatrix = false;
