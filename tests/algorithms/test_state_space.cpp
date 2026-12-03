@@ -237,7 +237,7 @@ void innovationUpdateWithNoObservationsLeavesPriorUnchanged() {
   close(update.value().posterior.state.at(0U), 2.0);
   close(update.value().posterior.state.at(1U), -1.0);
   VSS_CHECK(update.value().posterior.covariance.rows() == 2U);
-  VSS_CHECK(update.value().diagnostics.residual.size() == 0U);
+  VSS_CHECK(update.value().diagnostics.residual.empty());
   VSS_CHECK(update.value().diagnostics.rank == 0U);
   close(update.value().diagnostics.squared_mahalanobis, 0.0);
 }
