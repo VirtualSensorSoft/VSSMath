@@ -8,6 +8,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
@@ -16,9 +17,12 @@
 #include <vss/math/MatrixView.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/Tensor.hpp>
+#include <vss/math/TensorLimits.hpp>
 #include <vss/math/TensorShape.hpp>
+#include <vss/math/VectorView.hpp>
 #include <vss/math/covariance/Covariance.hpp>
 #include <vss/math/linear/RankAware.hpp>
+#include <vss/math/linear/SolvePolicy.hpp>
 #include <vss/math/signal/Autoregression.hpp>
 
 namespace vss::math::signal {
@@ -505,16 +509,18 @@ forecastVAR(ConstMatrixView coefficients, ConstMatrixView history,
       }
     }
     for (Index row = 0U; row < state_size; ++row) {
-      for (Index column = 0U; column < state_size; ++column) {
+      for (Index covariance_column = 0U; covariance_column < state_size;
+           ++covariance_column) {
         const auto value = scaledSum(state_size + 1U, [&](Index term) {
           if (term == state_size) {
-            return row < channels && column < channels
-                       ? scaledScalar(innovation_covariance.at(row, column))
+            return row < channels && covariance_column < channels
+                       ? scaledScalar(
+                             innovation_covariance.at(row, covariance_column))
                        : ScaledTerm{};
           }
           return scaledProduct(
               propagated[static_cast<std::size_t>(row) * state_size + term],
-              companion.at(column, term));
+              companion.at(covariance_column, term));
         });
         if (!value) {
           return fail<AutoregressionForecast>(
@@ -527,7 +533,7 @@ forecastVAR(ConstMatrixView coefficients, ConstMatrixView history,
               ErrorCode::NonFiniteResult,
               "forecast covariance is not representable");
         }
-        state_covariance.at(row, column) = *represented;
+        state_covariance.at(row, covariance_column) = *represented;
       }
     }
     for (Index channel = 0U; channel < channels; ++channel) {
