@@ -3,12 +3,22 @@
 #include <cstddef>
 #include <initializer_list>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+#include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
+#include <vss/math/Matrix.hpp>
+#include <vss/math/MatrixView.hpp>
 #include <vss/math/Operations.hpp>
+#include <vss/math/Result.hpp>
+#include <vss/math/Vector.hpp>
+#include <vss/math/VectorView.hpp>
 #include <vss/math/covariance/Conditioning.hpp>
 #include <vss/math/covariance/Covariance.hpp>
+#include <vss/math/linear/SolvePolicy.hpp>
 #include <vss/math/signal/StateSpace.hpp>
 
 namespace vss::math::signal {
@@ -140,13 +150,13 @@ Status covarianceStatus(ConstMatrixView value) {
                          "covariance is not positive semidefinite");
 }
 
-Wide canonical(ConstMatrixView value, Index row, Index column) noexcept {
-  return static_cast<Wide>(row >= column ? value.at(row, column)
-                                         : value.at(column, row));
+Wide canonical(ConstMatrixView value, Index row, Index column) {
+  return static_cast<Wide>(
+      value.at(std::max(row, column), std::min(row, column)));
 }
 
 template <class Left, class Right>
-bool scaledDot(Index count, Left&& left, Right&& right, Wide& result) noexcept {
+bool scaledDot(Index count, Left left, Right right, Wide& result) {
   int maximumExponent = std::numeric_limits<int>::min();
   for (Index index = 0U; index < count; ++index) {
     const Wide lhs = left(index);
@@ -213,14 +223,21 @@ public:
   }
 
 private:
-  Index rows_;
-  Index columns_;
+  Index rows_{};
+  Index columns_{};
   std::vector<Wide> values_;
 };
 
+template <class MatrixLike>
+auto transposedEntry(const MatrixLike& matrix, Index row, Index column) {
+  const Index transposedRow = column;
+  const Index transposedColumn = row;
+  return matrix.at(transposedRow, transposedColumn);
+}
+
 template <class Left, class Right>
-bool product(Index rows, Index shared, Index columns, Left&& left,
-             Right&& right, WideMatrix& output) {
+bool product(Index rows, Index shared, Index columns, Left left, Right right,
+             WideMatrix& output) {
   output = WideMatrix(rows, columns);
   for (Index row = 0U; row < rows; ++row) {
     for (Index column = 0U; column < columns; ++column) {
@@ -251,16 +268,18 @@ bool materializeSymmetric(const WideMatrix& input, Matrix& output) {
   }
   output = Matrix(input.rows(), input.columns(), 0.0);
   for (Index row = 0U; row < input.rows(); ++row) {
-    for (Index column = 0U; column <= row; ++column) {
-      const Wide value = row == column ? input.at(row, column)
-                                       : input.at(row, column) / 2.0L +
-                                             input.at(column, row) / 2.0L;
+    for (Index column = 0U; column < input.columns(); ++column) {
+      const Wide value =
+          row == column
+              ? input.at(row, column)
+              : input.at(std::max(row, column), std::min(row, column)) / 2.0L +
+                    input.at(std::min(row, column), std::max(row, column)) /
+                        2.0L;
       Scalar rounded = 0.0;
       if (!toScalar(value, rounded)) {
         return false;
       }
       output.at(row, column) = rounded;
-      output.at(column, row) = rounded;
     }
   }
   return true;
@@ -417,7 +436,7 @@ Result<StateEstimate> stateSpacePredict(const StateEstimate& prior,
           outputSize, stateSize, outputSize,
           [&](Index row, Index column) { return propagated.at(row, column); },
           [&](Index row, Index column) {
-            return static_cast<Wide>(transition.at(column, row));
+            return static_cast<Wide>(transposedEntry(transition, row, column));
           },
           covarianceWide)) {
     return failure<StateEstimate>(
@@ -558,7 +577,8 @@ Result<Innovation> innovationUpdate(const StateEstimate& prior,
           observationSize, stateSize, observationSize,
           [&](Index row, Index column) { return hp.at(row, column); },
           [&](Index row, Index column) {
-            return static_cast<Wide>(observationMatrix.at(column, row));
+            return static_cast<Wide>(
+                transposedEntry(observationMatrix, row, column));
           },
           innovationWide)) {
     return failure<Innovation>(ErrorCode::NonFiniteResult,
@@ -612,7 +632,8 @@ Result<Innovation> innovationUpdate(const StateEstimate& prior,
             return canonical(prior.covariance.view(), row, column);
           },
           [&](Index row, Index column) {
-            return static_cast<Wide>(observationMatrix.at(column, row));
+            return static_cast<Wide>(
+                transposedEntry(observationMatrix, row, column));
           },
           priorObservation) ||
       !product(
@@ -621,14 +642,14 @@ Result<Innovation> innovationUpdate(const StateEstimate& prior,
             return priorObservation.at(row, column);
           },
           [&](Index row, Index column) {
-            return static_cast<Wide>(whiteningMap.at(column, row));
+            return static_cast<Wide>(whiteningMap.at(row, column));
           },
           gainMiddle) ||
       !product(
           stateSize, observationSize, observationSize,
           [&](Index row, Index column) { return gainMiddle.at(row, column); },
           [&](Index row, Index column) {
-            return static_cast<Wide>(whiteningMap.at(column, row));
+            return static_cast<Wide>(whiteningMap.at(row, column));
           },
           gainWide)) {
     return failure<Innovation>(ErrorCode::NonFiniteResult,
@@ -699,7 +720,9 @@ Result<Innovation> innovationUpdate(const StateEstimate& prior,
       !product(
           stateSize, stateSize, stateSize,
           [&](Index row, Index column) { return ap.at(row, column); },
-          [&](Index row, Index column) { return a.at(column, row); },
+          [&](Index row, Index column) {
+            return transposedEntry(a, row, column);
+          },
           josephPrior) ||
       !product(
           stateSize, observationSize, observationSize,
@@ -714,7 +737,7 @@ Result<Innovation> innovationUpdate(const StateEstimate& prior,
           stateSize, observationSize, stateSize,
           [&](Index row, Index column) { return gainNoise.at(row, column); },
           [&](Index row, Index column) {
-            return static_cast<Wide>(gain.at(column, row));
+            return static_cast<Wide>(transposedEntry(gain, row, column));
           },
           josephNoise)) {
     return failure<Innovation>(ErrorCode::NonFiniteResult,
