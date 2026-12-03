@@ -59,6 +59,7 @@
 #include <vss/math/signal/Smoothing.hpp>
 #include <vss/math/signal/Spectral.hpp>
 #include <vss/math/signal/Stability.hpp>
+#include <vss/math/signal/StateSpace.hpp>
 #include <vss/math/signal/TemporalUtilities.hpp>
 #include <vss/math/signal/TimeFrequency.hpp>
 #include <vss/math/signal/Wavelet.hpp>
@@ -536,6 +537,33 @@ bool verifyWeightedPopulationContracts() {
                      equalMean.value().diagnostics.global.effective_count ==
                          3.0,
                  "installed equal-mass effective sample count is incorrect");
+}
+
+bool verifyInstalledInnovationStatisticsContract() {
+  using namespace vss::math;
+  const signal::StateEstimate prior{Vector(1U, 3.0), Matrix(1U, 1U, 9.0)};
+  const Vector observation(1U, 7.0);
+  const Matrix observationMatrix(1U, 1U, 1.0);
+  const Matrix observationCovariance(1U, 1U, 3.0);
+  SolvePolicy policy{};
+  policy.iteration.abs = 1.0e-12;
+  policy.iteration.rel = 1.0e-10;
+  policy.iteration.max_iterations = 64U;
+  policy.iteration.max_evaluations = 10'000U;
+  policy.rank_rel = 1.0e-12;
+  constexpr Limits limits{4096U, 262144U, 0U};
+  const auto statistics = signal::innovationStatistics(
+      observation.view(), observationMatrix.view(), prior,
+      observationCovariance.view(), policy, limits);
+  return require(
+      statistics.hasValue() &&
+          std::abs(statistics.value().residual.at(0U) - 4.0) < 1.0e-12 &&
+          std::abs(statistics.value().covariance.at(0U, 0U) - 12.0) < 1.0e-12 &&
+          std::abs(statistics.value().squared_mahalanobis - 4.0 / 3.0) <
+              1.0e-12 &&
+          statistics.value().rank == 1U &&
+          !statistics.value().log_likelihood.has_value(),
+      "installed innovation-statistics API failed");
 }
 
 bool verifyInstalledMomentStateContracts() {
@@ -1219,6 +1247,9 @@ int main() {
     return 1;
   }
   if (!verifyWeightedPopulationContracts()) {
+    return 1;
+  }
+  if (!verifyInstalledInnovationStatisticsContract()) {
     return 1;
   }
   if (!verifyInstalledMomentStateContracts()) {

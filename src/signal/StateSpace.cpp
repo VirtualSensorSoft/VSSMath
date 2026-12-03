@@ -385,6 +385,209 @@ bool updateBudget(Index stateSize, Index observationSize,
                                {stateSize, sizeof(Index)}});
 }
 
+struct InnovationPreparation final {
+  InnovationStats statistics;
+  Matrix whitening_map;
+};
+
+bool statisticsBudget(Index stateSize, Index observationSize,
+                      Limits limits) noexcept {
+  std::size_t stateSquare = 0U;
+  std::size_t observationSquare = 0U;
+  std::size_t cross = 0U;
+  if (!square(stateSize, stateSquare) ||
+      !square(observationSize, observationSquare) ||
+      !checkedMultiply(stateSize, observationSize, cross)) {
+    return false;
+  }
+  std::size_t productWide = 0U;
+  if (!checkedAdd(cross, observationSquare, productWide)) {
+    return false;
+  }
+  std::size_t whiteningScratch = 0U;
+  std::size_t whiteningLinear = 0U;
+  std::size_t outputAndWhitening = 0U;
+  if (!checkedMultiply(observationSquare, 11U, whiteningScratch) ||
+      !checkedMultiply(observationSize, 7U, whiteningLinear) ||
+      !checkedAdd(whiteningScratch, whiteningLinear, whiteningScratch) ||
+      !checkedAdd(whiteningScratch, observationSquare, outputAndWhitening) ||
+      !checkedAdd(outputAndWhitening, observationSize, outputAndWhitening)) {
+    return false;
+  }
+  return covarianceValidationFits(stateSize, limits) &&
+         covarianceValidationFits(observationSize, limits) &&
+         withinLimits(limits, {{productWide, sizeof(Wide)},
+                               {observationSquare, sizeof(Wide)},
+                               {observationSquare, sizeof(Scalar)},
+                               {observationSize, sizeof(Scalar)}}) &&
+         withinLimits(limits, {{outputAndWhitening, sizeof(Scalar)},
+                               {observationSize, sizeof(Index)}});
+}
+
+Result<InnovationPreparation> prepareInnovationStatistics(
+    const StateEstimate& prior, ConstVectorView observation,
+    ConstMatrixView observationMatrix, ConstMatrixView observationCovariance,
+    SolvePolicy policy, Limits limits, bool forUpdate) {
+  if (!validSolvePolicy(policy)) {
+    return failure<InnovationPreparation>(
+        ErrorCode::InvalidTolerance,
+        forUpdate ? "innovation update solve policy is invalid"
+                  : "innovation solve policy is invalid");
+  }
+  const Index stateSize = prior.state.size();
+  const Index observationSize = observation.size();
+  if (prior.covariance.rows() != stateSize ||
+      prior.covariance.columns() != stateSize ||
+      observationMatrix.rows() != observationSize ||
+      observationMatrix.columns() != stateSize ||
+      observationCovariance.rows() != observationSize ||
+      observationCovariance.columns() != observationSize) {
+    return failure<InnovationPreparation>(
+        ErrorCode::DimensionMismatch,
+        forUpdate ? "innovation update dimensions are incompatible"
+                  : "innovation statistics dimensions are incompatible");
+  }
+  const bool fits = forUpdate
+                        ? updateBudget(stateSize, observationSize, limits)
+                        : statisticsBudget(stateSize, observationSize, limits);
+  if (!fits) {
+    return failure<InnovationPreparation>(
+        ErrorCode::ResourceLimit,
+        forUpdate ? "innovation update exceeds resource limits"
+                  : "innovation statistics exceed resource limits");
+  }
+  if (!finite(prior.state.view()) || !finite(prior.covariance.view()) ||
+      !finite(observation) || !finite(observationMatrix) ||
+      !finite(observationCovariance)) {
+    return failure<InnovationPreparation>(
+        ErrorCode::NonFiniteInput,
+        forUpdate ? "innovation update input is non-finite"
+                  : "innovation statistics input is non-finite");
+  }
+  const Status priorStatus = covarianceStatus(prior.covariance.view());
+  if (!priorStatus.ok()) {
+    return copyFailure<InnovationPreparation>(priorStatus);
+  }
+  const Status observationStatus = covarianceStatus(observationCovariance);
+  if (!observationStatus.ok()) {
+    return copyFailure<InnovationPreparation>(observationStatus);
+  }
+  if (observationSize == 0U) {
+    InnovationStats statistics{.residual = Vector{},
+                               .covariance = Matrix(0U, 0U),
+                               .whitened = Vector{},
+                               .squared_mahalanobis = 0.0,
+                               .rank = 0U,
+                               .log_likelihood = std::nullopt};
+    return Result<InnovationPreparation>::success(
+        InnovationPreparation{std::move(statistics), Matrix{}});
+  }
+
+  Vector residual(observationSize, 0.0);
+  for (Index row = 0U; row < observationSize; ++row) {
+    Wide prediction = 0.0L;
+    if (!scaledDot(
+            stateSize,
+            [&](Index column) {
+              return static_cast<Wide>(observationMatrix.at(row, column));
+            },
+            [&](Index column) {
+              return static_cast<Wide>(prior.state.at(column));
+            },
+            prediction)) {
+      return failure<InnovationPreparation>(
+          ErrorCode::NonFiniteResult,
+          forUpdate ? "observation prediction is not finite"
+                    : "innovation observation prediction is not finite");
+    }
+    if (!toScalar(static_cast<Wide>(observation.at(row)) - prediction,
+                  residual.at(row))) {
+      return failure<InnovationPreparation>(
+          ErrorCode::NonFiniteResult,
+          forUpdate ? "innovation residual exceeds scalar range"
+                    : "innovation statistics residual exceeds scalar range");
+    }
+  }
+
+  WideMatrix hp;
+  WideMatrix innovationWide;
+  if (!product(
+          observationSize, stateSize, stateSize,
+          [&](Index row, Index column) {
+            return static_cast<Wide>(observationMatrix.at(row, column));
+          },
+          [&](Index row, Index column) {
+            return canonical(prior.covariance.view(), row, column);
+          },
+          hp) ||
+      !product(
+          observationSize, stateSize, observationSize,
+          [&](Index row, Index column) { return hp.at(row, column); },
+          [&](Index row, Index column) {
+            return static_cast<Wide>(
+                transposedEntry(observationMatrix, row, column));
+          },
+          innovationWide)) {
+    return failure<InnovationPreparation>(
+        ErrorCode::NonFiniteResult,
+        forUpdate ? "innovation covariance product is not finite"
+                  : "innovation statistics covariance product is not finite");
+  }
+  for (Index row = 0U; row < observationSize; ++row) {
+    for (Index column = 0U; column < observationSize; ++column) {
+      innovationWide.at(row, column) +=
+          canonical(observationCovariance, row, column);
+      if (!std::isfinite(innovationWide.at(row, column))) {
+        return failure<InnovationPreparation>(
+            ErrorCode::NonFiniteResult,
+            forUpdate ? "innovation covariance is not finite"
+                      : "innovation statistics covariance is not finite");
+      }
+    }
+  }
+  Matrix covarianceResult;
+  if (!materializeSymmetric(innovationWide, covarianceResult)) {
+    return failure<InnovationPreparation>(
+        ErrorCode::NonFiniteResult,
+        forUpdate ? "innovation covariance exceeds scalar range"
+                  : "innovation statistics covariance exceeds scalar range");
+  }
+  hp = WideMatrix{};
+  innovationWide = WideMatrix{};
+
+  auto whitening = covariance::whitenSupported(covarianceResult.view(),
+                                               residual.view(), policy, limits);
+  if (!whitening.hasValue()) {
+    return copyFailure<InnovationPreparation>(whitening);
+  }
+  auto whitenedNorm = norm2(whitening.value().value.view());
+  if (!whitenedNorm.hasValue()) {
+    return copyFailure<InnovationPreparation>(whitenedNorm);
+  }
+  Scalar squaredMahalanobis = 0.0;
+  if (whitenedNorm.value() != 0.0) {
+    const Scalar maximum = std::numeric_limits<Scalar>::max();
+    if (whitenedNorm.value() > maximum / whitenedNorm.value()) {
+      return failure<InnovationPreparation>(
+          ErrorCode::NonFiniteResult,
+          forUpdate
+              ? "squared innovation norm exceeds scalar range"
+              : "squared innovation statistics norm exceeds scalar range");
+    }
+    squaredMahalanobis = whitenedNorm.value() * whitenedNorm.value();
+  }
+  const Index rank = whitening.value().rank;
+  Matrix whiteningMap = std::move(whitening.value().map);
+  InnovationStats statistics{.residual = std::move(residual),
+                             .covariance = std::move(covarianceResult),
+                             .whitened = std::move(whitening.value().value),
+                             .squared_mahalanobis = squaredMahalanobis,
+                             .rank = rank,
+                             .log_likelihood = std::nullopt};
+  return Result<InnovationPreparation>::success(
+      InnovationPreparation{std::move(statistics), std::move(whiteningMap)});
+}
+
 } // namespace
 
 Result<StateEstimate> stateSpacePredict(const StateEstimate& prior,
@@ -491,141 +694,44 @@ Result<StateEstimate> stateSpacePredict(const StateEstimate& prior,
       StateEstimate{std::move(stateResult), std::move(covarianceResult)});
 }
 
+Result<InnovationStats> innovationStatistics(
+    ConstVectorView observation, ConstMatrixView observationMatrix,
+    const StateEstimate& prior, ConstMatrixView observationCovariance,
+    SolvePolicy policy, Limits limits) {
+  auto prepared =
+      prepareInnovationStatistics(prior, observation, observationMatrix,
+                                  observationCovariance, policy, limits, false);
+  if (!prepared.hasValue()) {
+    return copyFailure<InnovationStats>(prepared);
+  }
+  return Result<InnovationStats>::success(
+      std::move(prepared.value().statistics));
+}
+
 Result<Innovation> innovationUpdate(const StateEstimate& prior,
                                     ConstVectorView observation,
                                     ConstMatrixView observationMatrix,
                                     ConstMatrixView observationCovariance,
                                     SolvePolicy policy, Limits limits) {
-  if (!validSolvePolicy(policy)) {
-    return failure<Innovation>(ErrorCode::InvalidTolerance,
-                               "innovation solve policy is invalid");
+  auto prepared =
+      prepareInnovationStatistics(prior, observation, observationMatrix,
+                                  observationCovariance, policy, limits, true);
+  if (!prepared.hasValue()) {
+    return copyFailure<Innovation>(prepared);
   }
+  InnovationStats statistics = std::move(prepared.value().statistics);
+  Matrix whiteningMapOwned = std::move(prepared.value().whitening_map);
   const Index stateSize = prior.state.size();
   const Index observationSize = observation.size();
-  if (prior.covariance.rows() != stateSize ||
-      prior.covariance.columns() != stateSize ||
-      observationMatrix.rows() != observationSize ||
-      observationMatrix.columns() != stateSize ||
-      observationCovariance.rows() != observationSize ||
-      observationCovariance.columns() != observationSize) {
-    return failure<Innovation>(ErrorCode::DimensionMismatch,
-                               "innovation update dimensions are incompatible");
-  }
-  if (!updateBudget(stateSize, observationSize, limits)) {
-    return failure<Innovation>(ErrorCode::ResourceLimit,
-                               "innovation update exceeds resource limits");
-  }
-  if (!finite(prior.state.view()) || !finite(prior.covariance.view()) ||
-      !finite(observation) || !finite(observationMatrix) ||
-      !finite(observationCovariance)) {
-    return failure<Innovation>(ErrorCode::NonFiniteInput,
-                               "innovation update input is non-finite");
-  }
-  const Status priorStatus = covarianceStatus(prior.covariance.view());
-  if (!priorStatus.ok()) {
-    return copyFailure<Innovation>(priorStatus);
-  }
-  const Status observationStatus = covarianceStatus(observationCovariance);
-  if (!observationStatus.ok()) {
-    return copyFailure<Innovation>(observationStatus);
-  }
   if (observationSize == 0U) {
-    InnovationStats stats{.residual = Vector{},
-                          .covariance = Matrix(0U, 0U),
-                          .whitened = Vector{},
-                          .squared_mahalanobis = 0.0,
-                          .rank = 0U,
-                          .log_likelihood = std::nullopt};
     return Result<Innovation>::success(Innovation{
-        StateEstimate{prior.state, prior.covariance}, std::move(stats)});
+        StateEstimate{prior.state, prior.covariance}, std::move(statistics)});
   }
-
-  Vector residual(observationSize, 0.0);
-  for (Index row = 0U; row < observationSize; ++row) {
-    Wide prediction = 0.0L;
-    if (!scaledDot(
-            stateSize,
-            [&](Index column) {
-              return static_cast<Wide>(observationMatrix.at(row, column));
-            },
-            [&](Index column) {
-              return static_cast<Wide>(prior.state.at(column));
-            },
-            prediction)) {
-      return failure<Innovation>(ErrorCode::NonFiniteResult,
-                                 "observation prediction is not finite");
-    }
-    const Wide value = static_cast<Wide>(observation.at(row)) - prediction;
-    if (!toScalar(value, residual.at(row))) {
-      return failure<Innovation>(ErrorCode::NonFiniteResult,
-                                 "innovation residual exceeds scalar range");
-    }
-  }
-
-  WideMatrix hp;
-  WideMatrix innovationWide;
-  if (!product(
-          observationSize, stateSize, stateSize,
-          [&](Index row, Index column) {
-            return static_cast<Wide>(observationMatrix.at(row, column));
-          },
-          [&](Index row, Index column) {
-            return canonical(prior.covariance.view(), row, column);
-          },
-          hp) ||
-      !product(
-          observationSize, stateSize, observationSize,
-          [&](Index row, Index column) { return hp.at(row, column); },
-          [&](Index row, Index column) {
-            return static_cast<Wide>(
-                transposedEntry(observationMatrix, row, column));
-          },
-          innovationWide)) {
-    return failure<Innovation>(ErrorCode::NonFiniteResult,
-                               "innovation covariance product is not finite");
-  }
-  for (Index row = 0U; row < observationSize; ++row) {
-    for (Index column = 0U; column < observationSize; ++column) {
-      innovationWide.at(row, column) +=
-          canonical(observationCovariance, row, column);
-      if (!std::isfinite(innovationWide.at(row, column))) {
-        return failure<Innovation>(ErrorCode::NonFiniteResult,
-                                   "innovation covariance is not finite");
-      }
-    }
-  }
-  Matrix innovationCovarianceResult;
-  if (!materializeSymmetric(innovationWide, innovationCovarianceResult)) {
-    return failure<Innovation>(ErrorCode::NonFiniteResult,
-                               "innovation covariance exceeds scalar range");
-  }
-  hp = WideMatrix{};
-  innovationWide = WideMatrix{};
-
-  auto whitening = covariance::whitenSupported(
-      innovationCovarianceResult.view(), residual.view(), policy, limits);
-  if (!whitening.hasValue()) {
-    return copyFailure<Innovation>(whitening);
-  }
-  auto whitenedNorm = norm2(whitening.value().value.view());
-  if (!whitenedNorm.hasValue()) {
-    return copyFailure<Innovation>(whitenedNorm);
-  }
-  Scalar squaredMahalanobis = 0.0;
-  if (whitenedNorm.value() != 0.0) {
-    const Scalar maximum = std::numeric_limits<Scalar>::max();
-    if (whitenedNorm.value() > maximum / whitenedNorm.value()) {
-      return failure<Innovation>(
-          ErrorCode::NonFiniteResult,
-          "squared innovation norm exceeds scalar range");
-    }
-    squaredMahalanobis = whitenedNorm.value() * whitenedNorm.value();
-  }
+  const ConstMatrixView whiteningMap = whiteningMapOwned.view();
 
   WideMatrix priorObservation;
   WideMatrix gainMiddle;
   WideMatrix gainWide;
-  const ConstMatrixView whiteningMap = whitening.value().map.view();
   if (!product(
           stateSize, stateSize, observationSize,
           [&](Index row, Index column) {
@@ -665,8 +771,7 @@ Result<Innovation> innovationUpdate(const StateEstimate& prior,
   gainWide = WideMatrix{};
   // The support basis and inverse-square-root map are no longer needed; free
   // them before allocating the Joseph update workspace.
-  whitening.value().map = Matrix{};
-  whitening.value().support_basis = Matrix{};
+  whiteningMapOwned = Matrix{};
 
   Vector posteriorState(stateSize, 0.0);
   for (Index row = 0U; row < stateSize; ++row) {
@@ -677,7 +782,7 @@ Result<Innovation> innovationUpdate(const StateEstimate& prior,
               return static_cast<Wide>(gain.at(row, column));
             },
             [&](Index column) {
-              return static_cast<Wide>(residual.at(column));
+              return static_cast<Wide>(statistics.residual.at(column));
             },
             correction) ||
         !toScalar(static_cast<Wide>(prior.state.at(row)) + correction,
@@ -768,15 +873,9 @@ Result<Innovation> innovationUpdate(const StateEstimate& prior,
     return copyFailure<Innovation>(posteriorStatus);
   }
 
-  InnovationStats stats{.residual = std::move(residual),
-                        .covariance = std::move(innovationCovarianceResult),
-                        .whitened = std::move(whitening.value().value),
-                        .squared_mahalanobis = squaredMahalanobis,
-                        .rank = whitening.value().rank,
-                        .log_likelihood = std::nullopt};
   return Result<Innovation>::success(Innovation{
       StateEstimate{std::move(posteriorState), std::move(posteriorCovariance)},
-      std::move(stats)});
+      std::move(statistics)});
 }
 
 } // namespace vss::math::signal

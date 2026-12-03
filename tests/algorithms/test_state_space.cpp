@@ -242,6 +242,98 @@ void innovationUpdateWithNoObservationsLeavesPriorUnchanged() {
   close(update.value().diagnostics.squared_mahalanobis, 0.0);
 }
 
+void innovationStatisticsMatchesNormalAndRedundantCases() {
+  const StateEstimate prior{Vector(1U, 3.0), Matrix(1U, 1U, 9.0)};
+  const Vector observation(1U, 7.0);
+  const Matrix map(1U, 1U, 1.0);
+  const Matrix noise(1U, 1U, 3.0);
+  const auto statistics =
+      innovationStatistics(observation.view(), map.view(), prior, noise.view(),
+                           solvePolicy(), ample);
+  VSS_CHECK(statistics.hasValue());
+  close(statistics.value().residual.at(0U), 4.0);
+  close(statistics.value().covariance.at(0U, 0U), 12.0);
+  close(statistics.value().whitened.at(0U), 4.0 / std::sqrt(12.0));
+  close(statistics.value().squared_mahalanobis, 4.0 / 3.0);
+  VSS_CHECK(statistics.value().rank == 1U);
+  VSS_CHECK(!statistics.value().log_likelihood.has_value());
+
+  fails(innovationStatistics(Vector(2U, 7.0).view(), map.view(), prior,
+                             noise.view(), solvePolicy(), ample),
+        ErrorCode::DimensionMismatch);
+
+  const StateEstimate redundantPrior{Vector(1U, 1.0), Matrix(1U, 1U, 2.0)};
+  const Vector agreeing{std::array<Scalar, 2U>{3.0, 3.0}};
+  const Matrix repeated(2U, 1U, 1.0);
+  const Matrix exactNoise(2U, 2U, 0.0);
+  const auto redundant = innovationStatistics(
+      agreeing.view(), repeated.view(), redundantPrior, exactNoise.view(),
+      solvePolicy(RankPolicy::supported_subspace), ample);
+  VSS_CHECK(redundant.hasValue());
+  VSS_CHECK(redundant.value().rank == 1U);
+  close(redundant.value().squared_mahalanobis, 2.0);
+  VSS_CHECK(!redundant.value().log_likelihood.has_value());
+}
+
+void innovationStatisticsHandlesSupportEmptyAndFailureCases() {
+  const StateEstimate prior{Vector(1U, 1.0), Matrix(1U, 1U, 2.0)};
+  const Matrix repeated(2U, 1U, 1.0);
+  const Matrix exactNoise(2U, 2U, 0.0);
+  const Vector agreeing{std::array<Scalar, 2U>{3.0, 3.0}};
+  fails(innovationStatistics(agreeing.view(), repeated.view(), prior,
+                             exactNoise.view(), solvePolicy(), ample),
+        ErrorCode::RankDeficient);
+  const Vector contradiction{std::array<Scalar, 2U>{3.0, 4.0}};
+  fails(innovationStatistics(
+            contradiction.view(), repeated.view(), prior, exactNoise.view(),
+            solvePolicy(RankPolicy::supported_subspace), ample),
+        ErrorCode::InvalidDomain);
+
+  const StateEstimate deterministic{Vector(1U, 7.0), Matrix(1U, 1U, 0.0)};
+  const Matrix identity(1U, 1U, 1.0);
+  const Matrix noNoise(1U, 1U, 0.0);
+  const auto rankZero = innovationStatistics(
+      Vector(1U, 7.0).view(), identity.view(), deterministic, noNoise.view(),
+      solvePolicy(RankPolicy::supported_subspace), ample);
+  VSS_CHECK(rankZero.hasValue());
+  VSS_CHECK(rankZero.value().rank == 0U);
+  close(rankZero.value().squared_mahalanobis, 0.0);
+  fails(innovationStatistics(
+            Vector(1U, 8.0).view(), identity.view(), deterministic,
+            noNoise.view(), solvePolicy(RankPolicy::supported_subspace), ample),
+        ErrorCode::InvalidDomain);
+
+  const auto empty =
+      innovationStatistics(Vector{}.view(), Matrix(0U, 1U).view(), prior,
+                           Matrix(0U, 0U).view(), solvePolicy(), ample);
+  VSS_CHECK(empty.hasValue());
+  VSS_CHECK(empty.value().residual.empty());
+  VSS_CHECK(empty.value().covariance.rows() == 0U);
+  VSS_CHECK(empty.value().whitened.empty());
+  VSS_CHECK(empty.value().rank == 0U);
+  close(empty.value().squared_mahalanobis, 0.0);
+
+  fails(innovationStatistics(
+            Vector(1U, 7.0).view(), identity.view(), prior, noNoise.view(),
+            solvePolicy(),
+            Limits{.elements = 1U, .bytes = sizeof(Scalar), .evaluations = 0U}),
+        ErrorCode::ResourceLimit);
+  fails(innovationStatistics(
+            Vector(1U, std::numeric_limits<Scalar>::infinity()).view(),
+            identity.view(), prior, Matrix(1U, 1U, 1.0).view(), solvePolicy(),
+            ample),
+        ErrorCode::NonFiniteInput);
+  fails(innovationStatistics(Vector(1U, 7.0).view(), identity.view(), prior,
+                             Matrix(1U, 1U, -1.0).view(), solvePolicy(), ample),
+        ErrorCode::NotPositiveSemidefinite);
+  const Scalar maximum = std::numeric_limits<Scalar>::max();
+  const StateEstimate extreme{Vector(1U, -maximum), Matrix(1U, 1U, 1.0)};
+  fails(innovationStatistics(Vector(1U, maximum).view(), identity.view(),
+                             extreme, Matrix(1U, 1U, 0.0).view(), solvePolicy(),
+                             ample),
+        ErrorCode::NonFiniteResult);
+}
+
 void stateSpaceValidatesShapesCovariancesFinitenessAndResources() {
   const StateEstimate prior{Vector(1U, 0.0), Matrix(1U, 1U, 1.0)};
   fails(stateSpacePredict(prior, Matrix(2U, 1U, 1.0).view(),
@@ -312,6 +404,8 @@ int main() {
   innovationUpdateSupportsRedundantExactObservations();
   innovationUpdateHandlesMixedSupportAndRankZeroCases();
   innovationUpdateWithNoObservationsLeavesPriorUnchanged();
+  innovationStatisticsMatchesNormalAndRedundantCases();
+  innovationStatisticsHandlesSupportEmptyAndFailureCases();
   stateSpaceValidatesShapesCovariancesFinitenessAndResources();
   stateSpaceRejectsFiniteInputsWithUnrepresentableResults();
 }
