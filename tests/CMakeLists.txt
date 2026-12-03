@@ -77,6 +77,9 @@ vss_math_add_algorithm_test(test_autoregression
 vss_math_add_algorithm_test(test_state_space
                              algorithms/test_state_space.cpp
                              math.signal.state_space)
+vss_math_add_algorithm_test(test_change_point
+                             algorithms/test_change_point.cpp
+                             math.signal.change_point)
 vss_math_add_algorithm_test(test_filter_design algorithms/test_filter_design.cpp
                              math.signal.filter_design)
 vss_math_add_algorithm_test(test_filtering algorithms/test_filtering.cpp

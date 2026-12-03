@@ -49,6 +49,7 @@
 #include <vss/math/probability/MomentBounds.hpp>
 #include <vss/math/probability/SamplingDesign.hpp>
 #include <vss/math/signal/Autoregression.hpp>
+#include <vss/math/signal/ChangePoint.hpp>
 #include <vss/math/signal/Dependence.hpp>
 #include <vss/math/signal/FilterDesign.hpp>
 #include <vss/math/signal/Filtering.hpp>
@@ -984,6 +985,29 @@ int main() {
                      forecast.value().marginal_covariance.at(
                          std::array<Index, 3U>{1U, 0U, 0U}) == 2.5,
                  "installed autoregression fit/forecast APIs failed")) {
+      return 1;
+    }
+  }
+
+  {
+    const Vector observations{
+        std::array<Scalar, 6U>{0.0, 0.0, 0.0, 1.0, 1.0, 1.0}};
+    probability::Rng rng(41U);
+    const statistics::BootstrapPolicy calibration{
+        .kind = statistics::BootstrapKind::iid,
+        .block_length = 1U,
+        .draws = 127U,
+        .confidence = 0.95,
+        .interval = statistics::QuantileInterval::percentile,
+        .invalid = statistics::InvalidDraw::reject};
+    const auto test = signal::changePointTest(
+        observations.view(), {2U, calibration}, rng,
+        Limits{.elements = 64U, .bytes = 4096U, .evaluations = 127U});
+    if (!require(test.hasValue() && test.value().p_value.has_value() &&
+                     std::abs(test.value().statistic - std::sqrt(6.0)) <
+                         1.0e-12 &&
+                     !test.value().effective_df,
+                 "installed C058 change-point API failed")) {
       return 1;
     }
   }
