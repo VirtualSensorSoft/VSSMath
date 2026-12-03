@@ -141,6 +141,7 @@ set(vss_expected_files
   include/vss/math/Tolerance.hpp
   include/vss/math/Tensor.hpp
   include/vss/math/TensorDecomposition.hpp
+  include/vss/math/signal/Autoregression.hpp
   include/vss/math/signal/Dependence.hpp
   include/vss/math/signal/Filtering.hpp
   include/vss/math/signal/FilterDesign.hpp

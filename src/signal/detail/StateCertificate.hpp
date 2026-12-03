@@ -99,6 +99,13 @@ classifyBlockUpperTriangularStability(ConstMatrixView matrix, Limits limits);
 [[nodiscard]] Result<bool> certifyContractivePower(ConstMatrixView matrix,
                                                    Limits limits);
 
+/// @brief Classifies strict stability of a real state-transition matrix using
+///        the same budgeted C100 Schur certificate used by timing analysis.
+/// @return An engaged value only when stable or unstable is certified.
+[[nodiscard]] Result<std::optional<bool>>
+certifyStateStability(ConstMatrixView state, Limits limits,
+                      Extent sweepCap = std::numeric_limits<Extent>::max());
+
 } // namespace vss::math::signal::detail
 
 #endif

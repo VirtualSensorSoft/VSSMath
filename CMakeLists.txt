@@ -62,6 +62,7 @@ add_library(vss_math STATIC
   src/signal/Filtering.cpp
   src/signal/FilteringTransforms.cpp
   src/signal/Timing.cpp
+  src/signal/Autoregression.cpp
   src/ScientificExtras.cpp
   src/FirstMoment.cpp
   src/FourthMoment.cpp
