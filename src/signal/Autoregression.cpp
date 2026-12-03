@@ -518,9 +518,11 @@ forecastVAR(ConstMatrixView coefficients, ConstMatrixView history,
                              innovation_covariance.at(row, covariance_column))
                        : ScaledTerm{};
           }
+          const Index matrix_row = covariance_column;
+          const Index matrix_column = term;
           return scaledProduct(
               propagated[static_cast<std::size_t>(row) * state_size + term],
-              companion.at(covariance_column, term));
+              companion.at(matrix_row, matrix_column));
         });
         if (!value) {
           return fail<AutoregressionForecast>(
