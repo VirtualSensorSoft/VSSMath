@@ -1255,8 +1255,9 @@ Wide outwardUp(Wide value) {
   return std::nextafter(value, std::numeric_limits<Wide>::infinity());
 }
 
-Result<std::optional<bool>> certifiesStateStability(ConstMatrixView state,
-                                                    Limits limits) {
+Result<std::optional<bool>>
+certifiesStateStability(ConstMatrixView state, Limits limits,
+                        Index sweepCap = std::numeric_limits<Index>::max()) {
   const auto blockResult =
       detail::classifyBlockUpperTriangularStability(state, limits);
   if (!blockResult) {
@@ -1283,7 +1284,7 @@ Result<std::optional<bool>> certifiesStateStability(ConstMatrixView state,
   if (maximumRowBound < 1.0L) {
     return Result<std::optional<bool>>::success(true);
   }
-  const auto candidate = detail::makeSchurCandidate(state, limits);
+  const auto candidate = detail::makeSchurCandidate(state, limits, sweepCap);
   if (!candidate) {
     return Result<std::optional<bool>>::failure(
         candidate.status().code(),
@@ -1559,6 +1560,15 @@ Result<CertifiedWideResponse> solveState(ConstMatrixView state,
 }
 
 } // namespace
+
+namespace detail {
+
+Result<std::optional<bool>>
+certifyStateStability(ConstMatrixView state, Limits limits, Extent sweepCap) {
+  return certifiesStateStability(state, limits, sweepCap);
+}
+
+} // namespace detail
 
 Result<FilterResponse> transferResponse(const LinearSystem& system,
                                         ConstVectorView frequencyRadians,

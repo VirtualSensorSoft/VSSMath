@@ -48,6 +48,7 @@
 #include <vss/math/probability/Composite.hpp>
 #include <vss/math/probability/MomentBounds.hpp>
 #include <vss/math/probability/SamplingDesign.hpp>
+#include <vss/math/signal/Autoregression.hpp>
 #include <vss/math/signal/Dependence.hpp>
 #include <vss/math/signal/FilterDesign.hpp>
 #include <vss/math/signal/Filtering.hpp>
@@ -950,6 +951,39 @@ int main() {
                      allan.value().eligible_pairs.view().front() == 1U &&
                      !allan.value().intervals,
                  "installed Allan deviation API failed")) {
+      return 1;
+    }
+  }
+
+  {
+    const Vector observations{
+        std::array<Scalar, 6U>{0.0, 1.0, 1.5, 1.75, 1.875, 1.9375}};
+    SolvePolicy solve{};
+    solve.iteration.max_iterations = 128U;
+    solve.rank = RankPolicy::reject;
+    const auto estimate = signal::fitAR(
+        observations.view(), 1U, solve,
+        Limits{.elements = 4096U, .bytes = 64U * 1024U, .evaluations = 0U});
+    Matrix coefficients(2U, 1U);
+    coefficients.at(0U, 0U) = 1.0;
+    coefficients.at(1U, 0U) = 0.5;
+    Matrix history(1U, 1U, 4.0);
+    Matrix innovation(1U, 1U, 2.0);
+    const auto forecast = signal::forecastVAR(
+        coefficients.view(), history.view(), innovation.view(), 2U, solve,
+        Limits{.elements = 128U, .bytes = 8192U, .evaluations = 0U});
+    if (!require(estimate.hasValue() &&
+                     std::abs(estimate.value().parameters.at(0U, 0U) - 1.0) <
+                         1.0e-12 &&
+                     std::abs(estimate.value().parameters.at(1U, 0U) - 0.5) <
+                         1.0e-12 &&
+                     forecast.hasValue() &&
+                     forecast.value().mean.at(0U, 0U) == 3.0 &&
+                     forecast.value().mean.at(1U, 0U) == 2.5 &&
+                     forecast.value().stable_dynamics &&
+                     forecast.value().marginal_covariance.at(
+                         std::array<Index, 3U>{1U, 0U, 0U}) == 2.5,
+                 "installed autoregression fit/forecast APIs failed")) {
       return 1;
     }
   }
