@@ -5,12 +5,21 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
+#include <vss/math/Result.hpp>
+#include <vss/math/Vector.hpp>
+#include <vss/math/VectorView.hpp>
+#include <vss/math/probability/Distribution.hpp>
 #include <vss/math/signal/ChangePoint.hpp>
+#include <vss/math/statistics/Bootstrap.hpp>
+#include <vss/math/statistics/Inference.hpp>
 
 namespace vss::math::signal {
 namespace {
@@ -71,8 +80,8 @@ long double scaledDifference(Scalar left, Scalar right,
   if (sameSign) {
     return static_cast<long double>(left - right) / scale;
   }
-  return static_cast<long double>(left) / scale -
-         static_cast<long double>(right) / scale;
+  return (static_cast<long double>(left) / scale) -
+         (static_cast<long double>(right) / scale);
 }
 
 CusumScale makeCusumScale(ConstVectorView values, Scalar target,
@@ -87,13 +96,15 @@ CusumScale makeCusumScale(ConstVectorView values, Scalar target,
   if (scale == 0.0L) {
     scale = 1.0L;
   }
-  return {scale, target, static_cast<long double>(allowance) / scale,
-          static_cast<long double>(threshold) / scale};
+  return {.scale = scale,
+          .target = target,
+          .allowance = static_cast<long double>(allowance) / scale,
+          .threshold = static_cast<long double>(threshold) / scale};
 }
 
 template <class Emit>
 Result<Index> scanCusum(ConstVectorView values, const CusumScale& scale,
-                        Emit&& emit) {
+                        Emit emit) {
   long double positive = 0.0L;
   long double negative = 0.0L;
   Index alarms = 0U;
@@ -130,8 +141,8 @@ struct SplitScore final {
 
 SplitScore maximumSplitScore(ConstVectorView values,
                              const std::vector<Index>& order,
-                             Index minimumSegment) noexcept {
-  const Index count = static_cast<Index>(order.size());
+                             Index minimumSegment) {
+  const auto count = static_cast<Index>(order.size());
   const Scalar origin = values.at(order[0U]);
   long double scale = 0.0L;
   for (const auto index : order) {
@@ -303,16 +314,19 @@ Result<ChangePoints> cusum(ConstVectorView values, Scalar target,
   Vector statisticsValues(count, 0.0);
   const auto fillResult = scanCusum(
       values, scale,
-      [&indices, &statisticsValues](Index index, Scalar value, Index& alarm) {
-        array_internal::ArrayBuilder<Index>::set(indices, alarm, index);
-        statisticsValues.at(alarm) = value;
+      [&indices, &statisticsValues](Index sampleIndex, Scalar statisticValue,
+                                    Index& alarmIndex) {
+        array_internal::ArrayBuilder<Index>::set(indices, alarmIndex,
+                                                 sampleIndex);
+        statisticsValues.at(alarmIndex) = statisticValue;
       });
   if (!fillResult.hasValue()) {
     return fail<ChangePoints>(fillResult.status().code(),
                               "CUSUM result is not representable");
   }
   return Result<ChangePoints>::success(
-      {std::move(indices), std::move(statisticsValues)});
+      {.indices = std::move(indices),
+       .statistics = std::move(statisticsValues)});
 }
 
 Result<statistics::TestResult>
@@ -344,12 +358,18 @@ changePointTest(ConstVectorView values, const ChangeTestSpec& specification,
                                         "change-point draw count is too large");
   }
 
-  const std::string_view methodName =
-      policy.kind == statistics::BootstrapKind::iid
-          ? "iid_fisher_yates_permutation"
-      : policy.kind == statistics::BootstrapKind::moving_block
-          ? "moving_block_bootstrap"
-          : "circular_block_bootstrap";
+  std::string_view methodName;
+  switch (policy.kind) {
+  case statistics::BootstrapKind::iid:
+    methodName = "iid_fisher_yates_permutation";
+    break;
+  case statistics::BootstrapKind::moving_block:
+    methodName = "moving_block_bootstrap";
+    break;
+  case statistics::BootstrapKind::circular_block:
+    methodName = "circular_block_bootstrap";
+    break;
+  }
   if (!changePointFits(count, methodName.size(), limits)) {
     return fail<statistics::TestResult>(
         ErrorCode::ResourceLimit, "change-point workspace exceeds limits");
@@ -380,7 +400,7 @@ changePointTest(ConstVectorView values, const ChangeTestSpec& specification,
     }
   }
 
-  const long double draws = static_cast<long double>(policy.draws);
+  const auto draws = static_cast<long double>(policy.draws);
   const long double q = static_cast<long double>(exceedances) / draws;
   const long double p =
       (static_cast<long double>(exceedances) + 1.0L) / (draws + 1.0L);
