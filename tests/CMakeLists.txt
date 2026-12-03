@@ -74,6 +74,9 @@ vss_math_add_algorithm_test(test_spectral algorithms/test_spectral.cpp
 vss_math_add_algorithm_test(test_autoregression
                              algorithms/test_autoregression.cpp
                              math.signal.autoregression)
+vss_math_add_algorithm_test(test_state_space
+                             algorithms/test_state_space.cpp
+                             math.signal.state_space)
 vss_math_add_algorithm_test(test_filter_design algorithms/test_filter_design.cpp
                              math.signal.filter_design)
 vss_math_add_algorithm_test(test_filtering algorithms/test_filtering.cpp
