@@ -286,6 +286,22 @@ void stateSpaceValidatesShapesCovariancesFinitenessAndResources() {
         ErrorCode::NonFiniteInput);
 }
 
+void stateSpaceRejectsFiniteInputsWithUnrepresentableResults() {
+  const Scalar maximum = std::numeric_limits<Scalar>::max();
+  const StateEstimate prior{Vector(1U, 2.0), Matrix(1U, 1U, 0.0)};
+  fails(stateSpacePredict(prior, Matrix(1U, 1U, maximum).view(),
+                          Vector(1U, 0.0).view(), Matrix(1U, 1U, 0.0).view(),
+                          ample),
+        ErrorCode::NonFiniteResult);
+
+  const StateEstimate negativeMaximum{Vector(1U, -maximum),
+                                      Matrix(1U, 1U, 1.0)};
+  fails(innovationUpdate(negativeMaximum, Vector(1U, maximum).view(),
+                         Matrix(1U, 1U, 1.0).view(), Matrix(1U, 1U, 1.0).view(),
+                         solvePolicy(), ample),
+        ErrorCode::NonFiniteResult);
+}
+
 } // namespace
 
 int main() {
@@ -297,4 +313,5 @@ int main() {
   innovationUpdateHandlesMixedSupportAndRankZeroCases();
   innovationUpdateWithNoObservationsLeavesPriorUnchanged();
   stateSpaceValidatesShapesCovariancesFinitenessAndResources();
+  stateSpaceRejectsFiniteInputsWithUnrepresentableResults();
 }
