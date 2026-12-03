@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <span>
 #include <vss/math/Core.hpp>
@@ -9,6 +10,7 @@
 #include <vss/math/Limits.hpp>
 #include <vss/math/Matrix.hpp>
 #include <vss/math/Tensor.hpp>
+#include <vss/math/Vector.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
 #include <vss/math/signal/Autoregression.hpp>
 
@@ -25,7 +27,9 @@ SolvePolicy fullRankPolicy() {
 }
 
 constexpr Limits generousLimits() {
-  return {.elements = 100'000U, .bytes = 8U * 1024U * 1024U, .evaluations = 0U};
+  return {.elements = 100'000U,
+          .bytes = std::size_t{8U} * 1024U * 1024U,
+          .evaluations = 0U};
 }
 
 void fitUnivariateAffineRecurrence() {
