@@ -416,12 +416,17 @@ bool statisticsBudget(Index stateSize, Index observationSize,
   }
   return covarianceValidationFits(stateSize, limits) &&
          covarianceValidationFits(observationSize, limits) &&
-         withinLimits(limits, {{productWide, sizeof(Wide)},
-                               {observationSquare, sizeof(Wide)},
-                               {observationSquare, sizeof(Scalar)},
-                               {observationSize, sizeof(Scalar)}}) &&
-         withinLimits(limits, {{outputAndWhitening, sizeof(Scalar)},
-                               {observationSize, sizeof(Index)}});
+         withinLimits(
+             limits,
+             {{.elements = productWide, .element_bytes = sizeof(Wide)},
+              {.elements = observationSquare, .element_bytes = sizeof(Wide)},
+              {.elements = observationSquare, .element_bytes = sizeof(Scalar)},
+              {.elements = observationSize,
+               .element_bytes = sizeof(Scalar)}}) &&
+         withinLimits(
+             limits,
+             {{.elements = outputAndWhitening, .element_bytes = sizeof(Scalar)},
+              {.elements = observationSize, .element_bytes = sizeof(Index)}});
 }
 
 Result<InnovationPreparation> prepareInnovationStatistics(
@@ -479,8 +484,8 @@ Result<InnovationPreparation> prepareInnovationStatistics(
                                .squared_mahalanobis = 0.0,
                                .rank = 0U,
                                .log_likelihood = std::nullopt};
-    return Result<InnovationPreparation>::success(
-        InnovationPreparation{std::move(statistics), Matrix{}});
+    return Result<InnovationPreparation>::success(InnovationPreparation{
+        .statistics = std::move(statistics), .whitening_map = Matrix{}});
   }
 
   Vector residual(observationSize, 0.0);
@@ -585,7 +590,8 @@ Result<InnovationPreparation> prepareInnovationStatistics(
                              .rank = rank,
                              .log_likelihood = std::nullopt};
   return Result<InnovationPreparation>::success(
-      InnovationPreparation{std::move(statistics), std::move(whiteningMap)});
+      InnovationPreparation{.statistics = std::move(statistics),
+                            .whitening_map = std::move(whiteningMap)});
 }
 
 } // namespace
@@ -724,8 +730,10 @@ Result<Innovation> innovationUpdate(const StateEstimate& prior,
   const Index stateSize = prior.state.size();
   const Index observationSize = observation.size();
   if (observationSize == 0U) {
-    return Result<Innovation>::success(Innovation{
-        StateEstimate{prior.state, prior.covariance}, std::move(statistics)});
+    return Result<Innovation>::success(
+        Innovation{.posterior = StateEstimate{.state = prior.state,
+                                              .covariance = prior.covariance},
+                   .diagnostics = std::move(statistics)});
   }
   const ConstMatrixView whiteningMap = whiteningMapOwned.view();
 
@@ -874,8 +882,9 @@ Result<Innovation> innovationUpdate(const StateEstimate& prior,
   }
 
   return Result<Innovation>::success(Innovation{
-      StateEstimate{std::move(posteriorState), std::move(posteriorCovariance)},
-      std::move(statistics)});
+      .posterior = StateEstimate{.state = std::move(posteriorState),
+                                 .covariance = std::move(posteriorCovariance)},
+      .diagnostics = std::move(statistics)});
 }
 
 } // namespace vss::math::signal

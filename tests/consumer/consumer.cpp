@@ -541,7 +541,8 @@ bool verifyWeightedPopulationContracts() {
 
 bool verifyInstalledInnovationStatisticsContract() {
   using namespace vss::math;
-  const signal::StateEstimate prior{Vector(1U, 3.0), Matrix(1U, 1U, 9.0)};
+  const signal::StateEstimate prior{.state = Vector(1U, 3.0),
+                                    .covariance = Matrix(1U, 1U, 9.0)};
   const Vector observation(1U, 7.0);
   const Matrix observationMatrix(1U, 1U, 1.0);
   const Matrix observationCovariance(1U, 1U, 3.0);
@@ -551,7 +552,8 @@ bool verifyInstalledInnovationStatisticsContract() {
   policy.iteration.max_iterations = 64U;
   policy.iteration.max_evaluations = 10'000U;
   policy.rank_rel = 1.0e-12;
-  constexpr Limits limits{4096U, 262144U, 0U};
+  constexpr Limits limits{
+      .elements = 4096U, .bytes = 262144U, .evaluations = 0U};
   const auto statistics = signal::innovationStatistics(
       observation.view(), observationMatrix.view(), prior,
       observationCovariance.view(), policy, limits);
@@ -559,7 +561,7 @@ bool verifyInstalledInnovationStatisticsContract() {
       statistics.hasValue() &&
           std::abs(statistics.value().residual.at(0U) - 4.0) < 1.0e-12 &&
           std::abs(statistics.value().covariance.at(0U, 0U) - 12.0) < 1.0e-12 &&
-          std::abs(statistics.value().squared_mahalanobis - 4.0 / 3.0) <
+          std::abs(statistics.value().squared_mahalanobis - (4.0 / 3.0)) <
               1.0e-12 &&
           statistics.value().rank == 1U &&
           !statistics.value().log_likelihood.has_value(),

@@ -243,7 +243,8 @@ void innovationUpdateWithNoObservationsLeavesPriorUnchanged() {
 }
 
 void innovationStatisticsMatchesNormalAndRedundantCases() {
-  const StateEstimate prior{Vector(1U, 3.0), Matrix(1U, 1U, 9.0)};
+  const StateEstimate prior{.state = Vector(1U, 3.0),
+                            .covariance = Matrix(1U, 1U, 9.0)};
   const Vector observation(1U, 7.0);
   const Matrix map(1U, 1U, 1.0);
   const Matrix noise(1U, 1U, 3.0);
@@ -262,7 +263,8 @@ void innovationStatisticsMatchesNormalAndRedundantCases() {
                              noise.view(), solvePolicy(), ample),
         ErrorCode::DimensionMismatch);
 
-  const StateEstimate redundantPrior{Vector(1U, 1.0), Matrix(1U, 1U, 2.0)};
+  const StateEstimate redundantPrior{.state = Vector(1U, 1.0),
+                                     .covariance = Matrix(1U, 1U, 2.0)};
   const Vector agreeing{std::array<Scalar, 2U>{3.0, 3.0}};
   const Matrix repeated(2U, 1U, 1.0);
   const Matrix exactNoise(2U, 2U, 0.0);
@@ -276,7 +278,8 @@ void innovationStatisticsMatchesNormalAndRedundantCases() {
 }
 
 void innovationStatisticsHandlesSupportEmptyAndFailureCases() {
-  const StateEstimate prior{Vector(1U, 1.0), Matrix(1U, 1U, 2.0)};
+  const StateEstimate prior{.state = Vector(1U, 1.0),
+                            .covariance = Matrix(1U, 1U, 2.0)};
   const Matrix repeated(2U, 1U, 1.0);
   const Matrix exactNoise(2U, 2U, 0.0);
   const Vector agreeing{std::array<Scalar, 2U>{3.0, 3.0}};
@@ -289,7 +292,8 @@ void innovationStatisticsHandlesSupportEmptyAndFailureCases() {
             solvePolicy(RankPolicy::supported_subspace), ample),
         ErrorCode::InvalidDomain);
 
-  const StateEstimate deterministic{Vector(1U, 7.0), Matrix(1U, 1U, 0.0)};
+  const StateEstimate deterministic{.state = Vector(1U, 7.0),
+                                    .covariance = Matrix(1U, 1U, 0.0)};
   const Matrix identity(1U, 1U, 1.0);
   const Matrix noNoise(1U, 1U, 0.0);
   const auto rankZero = innovationStatistics(
@@ -327,7 +331,8 @@ void innovationStatisticsHandlesSupportEmptyAndFailureCases() {
                              Matrix(1U, 1U, -1.0).view(), solvePolicy(), ample),
         ErrorCode::NotPositiveSemidefinite);
   const Scalar maximum = std::numeric_limits<Scalar>::max();
-  const StateEstimate extreme{Vector(1U, -maximum), Matrix(1U, 1U, 1.0)};
+  const StateEstimate extreme{.state = Vector(1U, -maximum),
+                              .covariance = Matrix(1U, 1U, 1.0)};
   fails(innovationStatistics(Vector(1U, maximum).view(), identity.view(),
                              extreme, Matrix(1U, 1U, 0.0).view(), solvePolicy(),
                              ample),
