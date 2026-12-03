@@ -12,6 +12,10 @@
 
 namespace vss::math {
 
+namespace array_internal {
+template <class T> class ArrayBuilder;
+} // namespace array_internal
+
 /// @brief Owns a bounded sequence while exposing only immutable views.
 /// @details `Array` provides value semantics for index lists and other
 ///          auxiliary records used by numerical APIs. Its storage container is
@@ -53,6 +57,8 @@ public:
   }
 
 private:
+  friend class array_internal::ArrayBuilder<T>;
+
   std::vector<T> values_;
 };
 

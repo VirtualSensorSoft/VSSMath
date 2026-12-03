@@ -42,6 +42,7 @@ add_library(vss_math STATIC
   src/statistics/Circular.cpp
   src/ODE.cpp
   src/Functions.cpp
+  src/signal/ChangePoint.cpp
   src/signal/Dependence.cpp
   src/signal/Fourier.cpp
   src/signal/Spectral.cpp
