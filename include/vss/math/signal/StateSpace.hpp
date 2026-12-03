@@ -64,6 +64,31 @@ stateSpacePredict(const StateEstimate& prior, ConstMatrixView transition,
                   ConstVectorView offset, ConstMatrixView processCovariance,
                   Limits limits);
 
+/// @brief Computes innovation diagnostics without updating the state estimate.
+/// @details Forms `v=z-H*x` and `S=H*P*Hᵀ+R`, validates `P` and `R` as
+///          positive semidefinite, and applies C016 support-aware whitening.
+///          Strict rank policy rejects loss of covariance rank; permissive
+///          policies admit only residuals within retained support. The original
+///          residual and covariance are retained, and the squared Mahalanobis
+///          value is the squared norm of the whitened residual. No Gaussian
+///          likelihood is assumed, so `log_likelihood` is disengaged. Inputs
+///          are borrowed for this call and all returned data own their storage.
+///          Dense work is O((n+m)^3) time and O((n+m)^2) peak storage, subject
+///          to `limits`; errors return no partial result.
+/// @param observation Finite observation vector `z` of length m.
+/// @param observationMatrix Finite observation model `H` with shape m×n.
+/// @param prior Finite estimate with symmetric PSD covariance `P`.
+/// @param observationCovariance Finite symmetric PSD covariance `R` of shape
+///        m×m.
+/// @param policy C016 numerical-rank, support, and condition policy.
+/// @param limits Simultaneous element and byte ceilings for operation storage.
+/// @return Original residual and covariance, whitened residual, squared score,
+///         retained rank, and no likelihood assumption, or a diagnostic error.
+[[nodiscard]] Result<InnovationStats> innovationStatistics(
+    ConstVectorView observation, ConstMatrixView observationMatrix,
+    const StateEstimate& prior, ConstMatrixView observationCovariance,
+    SolvePolicy policy, Limits limits);
+
 /// @brief Applies a finite linear observation and returns its posterior.
 /// @details For prior `(x,P)`, observation `z`, model `H`, and independent
 ///          centered observation error covariance `R`, forms residual
