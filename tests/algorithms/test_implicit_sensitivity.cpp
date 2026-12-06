@@ -1,7 +1,7 @@
 #include "Test.hpp"
 
-#include <cmath>
 #include <cstddef>
+#include <exception>
 #include <initializer_list>
 #include <iostream>
 #include <limits>
@@ -9,6 +9,7 @@
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
 #include <vss/math/Matrix.hpp>
+#include <vss/math/Result.hpp>
 #include <vss/math/linear/ImplicitSensitivity.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
 
@@ -65,12 +66,12 @@ void identifiableSolutionUsesAllRightHandSides() {
   VSS_CHECK(result.value().rows() == 2U && result.value().columns() == 1U);
   VSS_CHECK(result.value().at(0U, 0U) == -1.0);
   VSS_CHECK(result.value().at(1U, 0U) == -2.0);
-  VSS_CHECK(state.at(0U, 0U) * result.value().at(0U, 0U) +
-                state.at(0U, 1U) * result.value().at(1U, 0U) +
+  VSS_CHECK((state.at(0U, 0U) * result.value().at(0U, 0U)) +
+                (state.at(0U, 1U) * result.value().at(1U, 0U)) +
                 data.at(0U, 0U) ==
             0.0);
-  VSS_CHECK(state.at(1U, 0U) * result.value().at(0U, 0U) +
-                state.at(1U, 1U) * result.value().at(1U, 0U) +
+  VSS_CHECK((state.at(1U, 0U) * result.value().at(0U, 0U)) +
+                (state.at(1U, 1U) * result.value().at(1U, 0U)) +
                 data.at(1U, 0U) ==
             0.0);
 }
@@ -129,8 +130,9 @@ void conditionPolicyAndResourceCapsAreEnforced() {
   for (Index i = 0U; i < 64U; ++i) {
     state.at(i, i) = 1.0;
   }
-  const Limits small{
-      .elements = 100U, .bytes = 1024U * 1024U, .evaluations = 0U};
+  const Limits small{.elements = 100U,
+                     .bytes = std::size_t{1024U} * std::size_t{1024U},
+                     .evaluations = 0U};
   checkFailure(
       linear::implicitSensitivity(state.view(), data.view(), policy(), small),
       ErrorCode::ResourceLimit);
@@ -151,11 +153,14 @@ void returnedDerivativeOwnsItsStorage() {
 }
 } // namespace
 
-int main() {
+int main() try {
   identifiableSolutionUsesAllRightHandSides();
   rankDeficiencyNeverPublishesMinimumNormDerivative();
   zeroRightHandSidesStillValidateAndOwnTheShape();
   dimensionsAndFiniteInputsFailBeforeSolving();
   conditionPolicyAndResourceCapsAreEnforced();
   returnedDerivativeOwnsItsStorage();
+} catch (const std::exception& error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }

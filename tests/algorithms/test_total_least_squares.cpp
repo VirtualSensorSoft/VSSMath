@@ -2,9 +2,11 @@
 
 #include <cmath>
 #include <cstddef>
+#include <exception>
 #include <initializer_list>
 #include <iostream>
 #include <limits>
+#include <numbers>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
@@ -79,8 +81,9 @@ void exactAffineGraphIsInvariantUnderJointOrthogonalRotation() {
   checkNear(fit.parameters.at(1U, 0U), 2.0);
   VSS_CHECK(fit.rank == 2U);
   VSS_CHECK(fit.identified_basis.has_value());
-  VSS_CHECK(fit.identified_basis->rows() == 2U);
-  VSS_CHECK(fit.identified_basis->columns() == 2U);
+  const Matrix identifiedBasis = fit.identified_basis.value_or(Matrix());
+  VSS_CHECK(identifiedBasis.rows() == 2U);
+  VSS_CHECK(identifiedBasis.columns() == 2U);
   VSS_CHECK(!fit.covariance.has_value());
 
   Matrix rotatedDesign(5U, 2U, 0.0);
@@ -135,7 +138,7 @@ void multipleResponsesUseOneJointSmallestSubspace() {
 void noisyTwoCoordinateTlsMatchesIndependentScatterEigenvector() {
   // Z^T Z=[[2,3],[3,5]]. Its smaller eigenvector gives the exact TLS slope
   // (1+sqrt(5))/2; the expected value is independent of the product SVD.
-  const Scalar expected = (1.0 + std::sqrt(5.0)) / 2.0;
+  const Scalar expected = std::numbers::phi;
   const auto result = linear::totalLeastSquares(matrix({{-1.0}, {1.0}}).view(),
                                                 matrix({{-1.0}, {2.0}}).view(),
                                                 policy(), generousLimits());
@@ -148,7 +151,7 @@ void noisyTwoCoordinateTlsMatchesIndependentScatterEigenvector() {
                                                 matrix({{-2.0}, {4.0}}).view(),
                                                 policy(), generousLimits());
   VSS_CHECK(scaled.hasValue());
-  VSS_CHECK(std::abs(scaled.value().parameters.at(0U, 0U) / 2.0 - expected) >
+  VSS_CHECK(std::abs((scaled.value().parameters.at(0U, 0U) / 2.0) - expected) >
             1.0e-2);
 }
 
@@ -202,7 +205,7 @@ void shapeFiniteAndResourceFailuresAreAtomic() {
 
 } // namespace
 
-int main() {
+int main() try {
   exactAffineGraphIsInvariantUnderJointOrthogonalRotation();
   wideAugmentedMatrixUsesCompletedRightSingularBasis();
   multipleResponsesUseOneJointSmallestSubspace();
@@ -210,4 +213,7 @@ int main() {
   verticalGraphAndUnidentifiedPredictorsAreRejected();
   unseparatedBoundaryAndSingularResponseGraphAreRejected();
   shapeFiniteAndResourceFailuresAreAtomic();
+} catch (const std::exception& error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }
