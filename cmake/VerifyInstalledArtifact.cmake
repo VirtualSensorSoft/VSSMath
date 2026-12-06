@@ -220,6 +220,7 @@ set(vss_expected_files
   include/vss/math/linear/LU.hpp
   include/vss/math/linear/QR.hpp
   include/vss/math/linear/RankAware.hpp
+  include/vss/math/linear/ImplicitSensitivity.hpp
   include/vss/math/linear/Reduction.hpp
   include/vss/math/linear/Sparse.hpp
   include/vss/math/linear/Structured.hpp

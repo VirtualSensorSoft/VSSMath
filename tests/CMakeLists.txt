@@ -55,6 +55,9 @@ vss_math_add_algorithm_test(test_null_space
 vss_math_add_algorithm_test(test_total_least_squares
                              algorithms/test_total_least_squares.cpp
                              math.total_least_squares)
+vss_math_add_algorithm_test(test_implicit_sensitivity
+                             algorithms/test_implicit_sensitivity.cpp
+                             math.implicit_sensitivity)
 vss_math_add_algorithm_test(test_full_qr
                              algorithms/test_full_qr.cpp
                              math.full_qr)
