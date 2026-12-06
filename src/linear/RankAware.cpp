@@ -16,6 +16,7 @@
 #include <vss/math/Result.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/linear/Decomposition.hpp>
+#include <vss/math/linear/LU.hpp>
 #include <vss/math/linear/RankAware.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
 
@@ -269,6 +270,274 @@ Result<LinearEstimate> leastSquaresMinNorm(ConstMatrixView design,
     estimate.residual_norms.at(rhs) = static_cast<Scalar>(residual);
   }
   return Result<LinearEstimate>::success(std::move(estimate));
+}
+
+Result<LinearEstimate> totalLeastSquares(ConstMatrixView design,
+                                         ConstMatrixView observations,
+                                         SolvePolicy policy, Limits limits) {
+  if (!detail::validNumericalPolicy(policy)) {
+    return failure<LinearEstimate>(ErrorCode::InvalidTolerance,
+                                   "TLS numerical policy is invalid");
+  }
+  if (!validRankPolicy(policy.rank)) {
+    return failure<LinearEstimate>(ErrorCode::InvalidDomain,
+                                   "TLS rank policy is invalid");
+  }
+  if (observations.rows() != design.rows()) {
+    return failure<LinearEstimate>(ErrorCode::DimensionMismatch,
+                                   "TLS input and response rows must match");
+  }
+
+  const Index rows = design.rows();
+  const Index predictors = design.columns();
+  const Index responses = observations.columns();
+  Index augmentedColumns = 0U;
+  if (predictors == 0U || responses == 0U || rows < predictors ||
+      !checkedAdd(predictors, responses, augmentedColumns)) {
+    return failure<LinearEstimate>(ErrorCode::InvalidDomain,
+                                   "TLS requires nonempty identifiable axes");
+  }
+  if (!finite(design) || !finite(observations)) {
+    return failure<LinearEstimate>(ErrorCode::NonFiniteInput,
+                                   "TLS inputs must be finite");
+  }
+
+  const auto nonIdentifiableCode = [&policy]() {
+    return policy.rank == RankPolicy::reject ? ErrorCode::RankDeficient
+                                             : ErrorCode::IllConditioned;
+  };
+
+  detail::StorageBudget designBudget(limits);
+  if (!designBudget.claim<Scalar>(predictors, responses) ||
+      !designBudget.claim<Scalar>(predictors, predictors) ||
+      !designBudget.claim<Scalar>(responses)) {
+    return failure<LinearEstimate>(ErrorCode::ResourceLimit,
+                                   "TLS result exceeds configured limits");
+  }
+  Matrix identifiedBasis;
+  Scalar designCutoff = 0.0;
+  {
+    const auto designFactors =
+        factorSVD(design, policy, designBudget.remaining());
+    if (!designFactors.hasValue()) {
+      return copyFailure<LinearEstimate>(designFactors.status());
+    }
+    const SVD& designSpectrum = designFactors.value();
+    if (designSpectrum.rank != predictors) {
+      return failure<LinearEstimate>(
+          ErrorCode::RankDeficient, "TLS design directions are not identified");
+    }
+    if (designSpectrum.singular.at(predictors - 1U) == 0.0 ||
+        (policy.reciprocal_condition_floor > 0.0 &&
+         static_cast<Wide>(designSpectrum.singular.at(predictors - 1U)) /
+                 static_cast<Wide>(designSpectrum.singular.at(0U)) <
+             static_cast<Wide>(policy.reciprocal_condition_floor))) {
+      return failure<LinearEstimate>(ErrorCode::IllConditioned,
+                                     "TLS design is below the condition floor");
+    }
+    identifiedBasis = Matrix(predictors, predictors, 0.0);
+    for (Index direction = 0U; direction < predictors; ++direction) {
+      for (Index coordinate = 0U; coordinate < predictors; ++coordinate) {
+        identifiedBasis.at(coordinate, direction) =
+            designSpectrum.right_transpose.at(direction, coordinate);
+      }
+    }
+    designCutoff = designSpectrum.cutoff;
+  }
+
+  detail::StorageBudget tlsBudget(limits);
+  if (!tlsBudget.claim<Scalar>(predictors, responses) ||
+      !tlsBudget.claim<Scalar>(predictors, predictors) ||
+      !tlsBudget.claim<Scalar>(responses) ||
+      !tlsBudget.claim<Scalar>(rows, augmentedColumns) ||
+      !tlsBudget.claim<Scalar>(responses, responses) ||
+      !tlsBudget.claim<Scalar>(responses, predictors)) {
+    return failure<LinearEstimate>(ErrorCode::ResourceLimit,
+                                   "TLS factors and outputs exceed limits");
+  }
+  Matrix responseBlock(responses, responses, 0.0);
+  Matrix rightHandSides(responses, predictors, 0.0);
+  {
+    Matrix augmented(rows, augmentedColumns, 0.0);
+    for (Index row = 0U; row < rows; ++row) {
+      for (Index column = 0U; column < predictors; ++column) {
+        augmented.at(row, column) = design.at(row, column);
+      }
+      for (Index column = 0U; column < responses; ++column) {
+        augmented.at(row, predictors + column) = observations.at(row, column);
+      }
+    }
+
+    auto augmentedPolicy = policy;
+    augmentedPolicy.rank_abs = 0.0;
+    augmentedPolicy.rank_rel = 0.0;
+    const auto bounded = detail::boundedSVD(augmented.view(), augmentedPolicy,
+                                            tlsBudget.remaining());
+    if (!bounded.hasValue()) {
+      return copyFailure<LinearEstimate>(bounded.status());
+    }
+    const SVD& spectrum = bounded.value().factors;
+    const Index thin = spectrum.singular.size();
+    const Index structuralNullity = augmentedColumns - thin;
+    if (!tlsBudget.claim<Scalar>(spectrum.left.rows(),
+                                 spectrum.left.columns()) ||
+        !tlsBudget.claim<Scalar>(spectrum.right_transpose.rows(),
+                                 spectrum.right_transpose.columns()) ||
+        !tlsBudget.claim<Scalar>(spectrum.singular.size())) {
+      return failure<LinearEstimate>(ErrorCode::ResourceLimit,
+                                     "TLS retained factors exceed limits");
+    }
+
+    std::optional<Matrix> completion;
+    if (structuralNullity != 0U) {
+      const auto completed = nullSpace(spectrum.right_transpose.view(),
+                                       augmentedPolicy, tlsBudget.remaining());
+      if (!completed.hasValue()) {
+        return copyFailure<LinearEstimate>(completed.status());
+      }
+      completion.emplace(std::move(completed).value());
+    }
+
+    const Index firstSelected = augmentedColumns - responses;
+    const Index boundaryOutside = firstSelected - 1U;
+    const auto singularAt = [&spectrum, thin](Index direction) -> Wide {
+      return direction < thin
+                 ? static_cast<Wide>(spectrum.singular.at(direction))
+                 : 0.0L;
+    };
+    const Wide outsideValue = singularAt(boundaryOutside);
+    const Wide insideValue = singularAt(firstSelected);
+    const Wide largest =
+        thin == 0U ? 0.0L : static_cast<Wide>(spectrum.singular.at(0U));
+    const Wide cutoff = std::max(static_cast<Wide>(policy.rank_abs),
+                                 static_cast<Wide>(policy.rank_rel) * largest);
+    const Wide requiredGap = std::max(2.0L * bounded.value().error, cutoff);
+    if (!(outsideValue - insideValue > requiredGap)) {
+      return failure<LinearEstimate>(
+          nonIdentifiableCode(),
+          "TLS selected right-singular subspace is not separated");
+    }
+
+    for (Index response = 0U; response < responses; ++response) {
+      const Index selected = firstSelected + response;
+      for (Index predictor = 0U; predictor < predictors; ++predictor) {
+        const Scalar value =
+            selected < thin ? spectrum.right_transpose.at(selected, predictor)
+                            : completion->at(predictor, selected - thin);
+        rightHandSides.at(response, predictor) = -value;
+      }
+      for (Index output = 0U; output < responses; ++output) {
+        const Scalar value =
+            selected < thin
+                ? spectrum.right_transpose.at(selected, predictors + output)
+                : completion->at(predictors + output, selected - thin);
+        responseBlock.at(output, response) = value;
+      }
+    }
+  }
+
+  detail::StorageBudget responseBudget(limits);
+  if (!responseBudget.claim<Scalar>(predictors, responses) ||
+      !responseBudget.claim<Scalar>(predictors, predictors) ||
+      !responseBudget.claim<Scalar>(responses) ||
+      !responseBudget.claim<Scalar>(responses, responses) ||
+      !responseBudget.claim<Scalar>(responses, predictors)) {
+    return failure<LinearEstimate>(ErrorCode::ResourceLimit,
+                                   "TLS response solve exceeds limits");
+  }
+  {
+    const auto responseSpectrum =
+        factorSVD(responseBlock.view(), policy, responseBudget.remaining());
+    if (!responseSpectrum.hasValue()) {
+      return copyFailure<LinearEstimate>(responseSpectrum.status());
+    }
+    if (responseSpectrum.value().rank != responses) {
+      return failure<LinearEstimate>(nonIdentifiableCode(),
+                                     "TLS response block is rank deficient");
+    }
+    if (policy.reciprocal_condition_floor > 0.0 &&
+        static_cast<Wide>(
+            responseSpectrum.value().singular.at(responses - 1U)) /
+                static_cast<Wide>(responseSpectrum.value().singular.at(0U)) <
+            static_cast<Wide>(policy.reciprocal_condition_floor)) {
+      return failure<LinearEstimate>(ErrorCode::IllConditioned,
+                                     "TLS response block is ill conditioned");
+    }
+  }
+
+  for (Index row = 0U; row < responses; ++row) {
+    for (Index column = row + 1U; column < responses; ++column) {
+      std::swap(responseBlock.at(row, column), responseBlock.at(column, row));
+    }
+  }
+  detail::StorageBudget solveBudget(limits);
+  if (!solveBudget.claim<Scalar>(predictors, responses) ||
+      !solveBudget.claim<Scalar>(predictors, predictors) ||
+      !solveBudget.claim<Scalar>(responses) ||
+      !solveBudget.claim<Scalar>(responses, responses) ||
+      !solveBudget.claim<Scalar>(responses, predictors) ||
+      !solveBudget.claim<Scalar>(predictors, responses) ||
+      !solveBudget.claim<Scalar>(responses, predictors) ||
+      !solveBudget.claim<Scalar>(responses, responses) ||
+      !solveBudget.claim<Scalar>(responses, responses) ||
+      !solveBudget.claim<Scalar>(responses, responses) ||
+      !solveBudget.claim<Index>(responses) ||
+      !solveBudget.claim<Scalar>(responses) ||
+      !solveBudget.claim<Scalar>(responses)) {
+    return failure<LinearEstimate>(ErrorCode::ResourceLimit,
+                                   "TLS factor solve exceeds limits");
+  }
+  const FactorizationOptions factorOptions{
+      .rankTolerance = {.absolute = 0.0, .relative = 0.0},
+      .conditionLimit = std::numeric_limits<Scalar>::max()};
+  auto factor = factorizeLU(responseBlock.view(), factorOptions);
+  if (!factor.hasValue()) {
+    return copyFailure<LinearEstimate>(factor.status());
+  }
+  if (factor.value().isSingular()) {
+    return failure<LinearEstimate>(nonIdentifiableCode(),
+                                   "TLS response block cannot be factored");
+  }
+  const auto solved = factor.value().solve(
+      rightHandSides.view(),
+      {.illConditionedPolicy = IllConditionedSolvePolicy::AllowWithDiagnostic});
+  if (!solved.hasValue()) {
+    return copyFailure<LinearEstimate>(solved.status());
+  }
+  Matrix parameters(predictors, responses, 0.0);
+  for (Index predictor = 0U; predictor < predictors; ++predictor) {
+    for (Index response = 0U; response < responses; ++response) {
+      parameters.at(predictor, response) =
+          solved.value().solution().at(response, predictor);
+    }
+  }
+
+  Vector residualNorms(responses, 0.0);
+  for (Index response = 0U; response < responses; ++response) {
+    Wide residual = 0.0L;
+    for (Index row = 0U; row < rows; ++row) {
+      Wide fitted = 0.0L;
+      for (Index predictor = 0U; predictor < predictors; ++predictor) {
+        fitted += static_cast<Wide>(design.at(row, predictor)) *
+                  static_cast<Wide>(parameters.at(predictor, response));
+      }
+      residual = std::hypot(
+          residual, fitted - static_cast<Wide>(observations.at(row, response)));
+    }
+    if (!representableScalar(residual)) {
+      return failure<LinearEstimate>(ErrorCode::NonFiniteResult,
+                                     "TLS residual norm is not representable");
+    }
+    residualNorms.at(response) = static_cast<Scalar>(residual);
+  }
+
+  return Result<LinearEstimate>::success(
+      {.parameters = std::move(parameters),
+       .covariance = std::nullopt,
+       .identified_basis = std::move(identifiedBasis),
+       .residual_norms = std::move(residualNorms),
+       .rank = predictors,
+       .rank_cutoff = designCutoff});
 }
 
 Result<Matrix> nullSpace(ConstMatrixView input, SolvePolicy policy,

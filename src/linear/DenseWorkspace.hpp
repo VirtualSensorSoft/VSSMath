@@ -20,6 +20,10 @@ public:
   explicit StorageBudget(Limits limits)
       : elements_(limits.elements), bytes_(limits.bytes) {}
 
+  [[nodiscard]] Limits remaining(std::uint64_t evaluations = 0) const noexcept {
+    return {.elements = elements_, .bytes = bytes_, .evaluations = evaluations};
+  }
+
   template <class T> [[nodiscard]] bool claim(Index rows, Index columns = 1) {
     if (rows == 0 || columns == 0) {
       return true;

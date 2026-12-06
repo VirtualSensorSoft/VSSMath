@@ -75,6 +75,31 @@ struct LinearEstimate final {
 leastSquaresMinNorm(ConstMatrixView design, ConstMatrixView observations,
                     SolvePolicy policy, Limits limits);
 
+/// @brief Computes classical unweighted total least-squares coefficients.
+/// @details Forms the augmented matrix `[design observations]` and selects its
+///          `observations.columns()` smallest right-singular directions. The
+///          selected response-coordinate block must be numerically nonsingular
+///          and separated from the discarded subspace. `design` must have at
+///          least as many rows as columns and every design direction must be
+///          identified under `policy`. The result contains vertical residual
+///          norms in the original observation coordinates; these are distinct
+///          from the minimized joint orthogonal perturbation. No covariance is
+///          inferred. The operation supports multiple response columns and
+///          completes the full right basis when the augmented matrix is wide.
+/// @param design Finite n by p input matrix; borrowed and unchanged.
+/// @param observations Finite n by q response matrix with q greater than zero.
+/// @param policy Rank, conditioning, spectral-gap and iteration policy.
+/// @param limits Peak result and workspace ceilings for the complete call.
+/// @return Owned coefficients, design-identifiability basis, vertical residual
+///         norms, design rank and cutoff, or a failure without partial output.
+///         Failures include shape, finite-input, rank, conditioning,
+///         convergence, resource and representability errors.
+/// @throws std::bad_alloc if storage within the configured limits cannot be
+///         allocated.
+[[nodiscard]] Result<LinearEstimate>
+totalLeastSquares(ConstMatrixView design, ConstMatrixView observations,
+                  SolvePolicy policy, Limits limits);
+
 /// @brief Computes generalized least-squares estimates for known observation
 ///        covariance, including exact zero-variance observation directions.
 /// @details For H (m×n), observations Z (m×p), and shared covariance R
