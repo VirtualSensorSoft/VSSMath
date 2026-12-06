@@ -2,10 +2,16 @@
 
 #include <cmath>
 #include <string>
+#include <utility>
+#include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
+#include <vss/math/Matrix.hpp>
+#include <vss/math/MatrixView.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/linear/ImplicitSensitivity.hpp>
 #include <vss/math/linear/RankAware.hpp>
+#include <vss/math/linear/SolvePolicy.hpp>
 
 namespace vss::math::linear {
 namespace {
@@ -73,8 +79,9 @@ Result<Matrix> implicitSensitivity(ConstMatrixView stateJacobian,
     for (Index row = 0U; row < stateSize; ++row) {
       Wide fitted = 0.0L;
       for (Index column = 0U; column < stateSize; ++column) {
+        const Index derivativeRow = column;
         fitted += static_cast<Wide>(stateJacobian.at(row, column)) *
-                  static_cast<Wide>(derivative.at(column, rhs));
+                  static_cast<Wide>(derivative.at(derivativeRow, rhs));
       }
       const Wide datum = static_cast<Wide>(dataJacobian.at(row, rhs));
       residual = std::hypot(residual, fitted + datum);

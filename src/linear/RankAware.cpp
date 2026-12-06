@@ -16,7 +16,9 @@
 #include <vss/math/Result.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/linear/Decomposition.hpp>
+#include <vss/math/linear/FactorizationOptions.hpp>
 #include <vss/math/linear/LU.hpp>
+#include <vss/math/linear/LinearSolve.hpp>
 #include <vss/math/linear/RankAware.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
 
@@ -31,6 +33,12 @@ template <class T> Result<T> failure(ErrorCode code, const char* message) {
 
 template <class T> Result<T> copyFailure(const Status& status) {
   return Result<T>::failure(status.code(), std::string(status.message()));
+}
+
+void swapSymmetricPair(Matrix& matrix, Index first, Index second) {
+  const Scalar saved = matrix.at(first, second);
+  matrix.at(first, second) = matrix.at(second, first);
+  matrix.at(second, first) = saved;
 }
 
 bool checkedMultiply(Index left, Index right, Index& product) noexcept {
@@ -390,8 +398,8 @@ Result<LinearEstimate> totalLeastSquares(ConstMatrixView design,
 
     std::optional<Matrix> completion;
     if (structuralNullity != 0U) {
-      const auto completed = nullSpace(spectrum.right_transpose.view(),
-                                       augmentedPolicy, tlsBudget.remaining());
+      auto completed = nullSpace(spectrum.right_transpose.view(),
+                                 augmentedPolicy, tlsBudget.remaining());
       if (!completed.hasValue()) {
         return copyFailure<LinearEstimate>(completed.status());
       }
@@ -467,7 +475,7 @@ Result<LinearEstimate> totalLeastSquares(ConstMatrixView design,
 
   for (Index row = 0U; row < responses; ++row) {
     for (Index column = row + 1U; column < responses; ++column) {
-      std::swap(responseBlock.at(row, column), responseBlock.at(column, row));
+      swapSymmetricPair(responseBlock, row, column);
     }
   }
   detail::StorageBudget solveBudget(limits);
