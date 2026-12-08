@@ -129,6 +129,8 @@ void testHadamardAndDivide() {
       hadamard(tensor(shape3, threeA), tensor(shape3, threeB), limits);
   VSS_CHECK(product3.hasValue());
   VSS_CHECK(product3.value().shape().rank() == 3U);
+  VSS_CHECK(std::ranges::all_of(elements(product3.value()),
+                                [](Scalar value) { return value == -6.0; }));
   checkCode(hadamard(ta,
                      tensor(std::array<Extent, 1>{4U},
                             std::array<Scalar, 4>{1, 1, 1, 1}),

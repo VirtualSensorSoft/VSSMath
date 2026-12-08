@@ -3,6 +3,7 @@
 #include <cmath>
 #include <initializer_list>
 #include <limits>
+#include <type_traits>
 #include <vector>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
@@ -15,6 +16,42 @@
 #include <vss/math/VectorView.hpp>
 
 namespace {
+
+using VectorAddSignature = vss::math::Result<vss::math::Vector> (*)(
+    vss::math::ConstVectorView, vss::math::ConstVectorView,
+    vss::math::OperationOptions);
+using VectorSubtractSignature = vss::math::Result<vss::math::Vector> (*)(
+    vss::math::ConstVectorView, vss::math::ConstVectorView,
+    vss::math::OperationOptions);
+using VectorScaleSignature = vss::math::Result<vss::math::Vector> (*)(
+    vss::math::ConstVectorView, vss::math::Scalar, vss::math::OperationOptions);
+using MatrixAddSignature = vss::math::Result<vss::math::Matrix> (*)(
+    vss::math::ConstMatrixView, vss::math::ConstMatrixView,
+    vss::math::OperationOptions);
+using MatrixSubtractSignature = vss::math::Result<vss::math::Matrix> (*)(
+    vss::math::ConstMatrixView, vss::math::ConstMatrixView,
+    vss::math::OperationOptions);
+using MatrixScaleSignature = vss::math::Result<vss::math::Matrix> (*)(
+    vss::math::ConstMatrixView, vss::math::Scalar, vss::math::OperationOptions);
+
+static_assert(
+    std::is_same_v<decltype(static_cast<VectorAddSignature>(&vss::math::add)),
+                   VectorAddSignature>);
+static_assert(std::is_same_v<decltype(static_cast<VectorSubtractSignature>(
+                                 &vss::math::subtract)),
+                             VectorSubtractSignature>);
+static_assert(std::is_same_v<
+              decltype(static_cast<VectorScaleSignature>(&vss::math::scale)),
+              VectorScaleSignature>);
+static_assert(
+    std::is_same_v<decltype(static_cast<MatrixAddSignature>(&vss::math::add)),
+                   MatrixAddSignature>);
+static_assert(std::is_same_v<decltype(static_cast<MatrixSubtractSignature>(
+                                 &vss::math::subtract)),
+                             MatrixSubtractSignature>);
+static_assert(std::is_same_v<
+              decltype(static_cast<MatrixScaleSignature>(&vss::math::scale)),
+              MatrixScaleSignature>);
 
 void checkVector(const vss::math::Vector& value,
                  std::initializer_list<vss::math::Scalar> expected) {
