@@ -83,6 +83,26 @@ void analyticSchurAndConditionalCovariance() {
             CovarianceKind::positive_definite);
   VSS_CHECK(std::abs(conditional.value().covariance.at(0U, 0U) - 3.0) <
             1.0e-12);
+
+  const Matrix acceptedJoint =
+      matrix({{4.0, 2.0, 2.0}, {2.0, 4.0, 2.0}, {2.0, 2.0, 4.0}});
+  const std::array<Index, 2U> acceptedKeep{0U, 1U};
+  const std::array<Index, 1U> acceptedGiven{2U};
+  const auto acceptedConditional = vss::math::covariance::conditionalCovariance(
+      acceptedJoint.view(), acceptedKeep, acceptedGiven, policy(),
+      {128U, 8192U, 0U});
+  VSS_CHECK(acceptedConditional.hasValue());
+  VSS_CHECK(acceptedConditional.value().rank == 2U);
+  VSS_CHECK(acceptedConditional.value().classification ==
+            CovarianceKind::positive_definite);
+  VSS_CHECK(std::abs(acceptedConditional.value().covariance.at(0U, 0U) - 3.0) <
+            1.0e-12);
+  VSS_CHECK(std::abs(acceptedConditional.value().covariance.at(0U, 1U) - 1.0) <
+            1.0e-12);
+  VSS_CHECK(std::abs(acceptedConditional.value().covariance.at(1U, 0U) - 1.0) <
+            1.0e-12);
+  VSS_CHECK(std::abs(acceptedConditional.value().covariance.at(1U, 1U) - 3.0) <
+            1.0e-12);
 }
 
 void exactDependenceAndIndexValidation() {
