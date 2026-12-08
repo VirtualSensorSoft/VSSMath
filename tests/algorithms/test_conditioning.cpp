@@ -104,6 +104,44 @@ void exactDependenceAndIndexValidation() {
   VSS_CHECK(invalid.status().code() == ErrorCode::InvalidDomain);
 }
 
+void emptyConditioningReturnsOwnedLeadingBlock() {
+  // VSS-MATH-TRACEABILITY: C014 CASE-C014.empty.schur
+  Matrix aa = matrix({{4.0}});
+  const Matrix ab(1U, 0U, 0.0);
+  const Matrix bb(0U, 0U, 0.0);
+  const auto result = vss::math::covariance::schurComplement(
+      aa.view(), ab.view(), bb.view(), policy(), {64U, 4096U, 0U});
+  VSS_CHECK(result.hasValue());
+  VSS_CHECK(result.value().rows() == 1U && result.value().columns() == 1U);
+  VSS_CHECK(result.value().at(0U, 0U) == 4.0);
+
+  aa.at(0U, 0U) = 9.0;
+  VSS_CHECK(result.value().at(0U, 0U) == 4.0);
+}
+
+void redundantConditioningPreservesPositiveResidual() {
+  // VSS-MATH-TRACEABILITY: C014 CASE-C014.redundant.conditional
+  const Matrix joint =
+      matrix({{4.0, 2.0, 2.0}, {2.0, 4.0, 4.0}, {2.0, 4.0, 4.0}});
+  const std::array<Index, 1U> keep{0U};
+  const std::array<Index, 2U> given{2U, 1U};
+
+  const auto strict = vss::math::covariance::conditionalCovariance(
+      joint.view(), keep, given, policy(), {128U, 8192U, 0U});
+  VSS_CHECK(!strict.hasValue());
+  VSS_CHECK(strict.status().code() == ErrorCode::RankDeficient);
+
+  SolvePolicy retained = policy();
+  retained.rank = RankPolicy::supported_subspace;
+  const auto supported = vss::math::covariance::conditionalCovariance(
+      joint.view(), keep, given, retained, {128U, 8192U, 0U});
+  VSS_CHECK(supported.hasValue());
+  VSS_CHECK(supported.value().rank == 1U);
+  VSS_CHECK(supported.value().classification ==
+            CovarianceKind::positive_definite);
+  VSS_CHECK(std::abs(supported.value().covariance.at(0U, 0U) - 3.0) < 1.0e-12);
+}
+
 void singularPoliciesAndNegativeSpectrum() {
   const Matrix aa = matrix({{4.0}});
   const Matrix redundant = matrix({{4.0, 4.0}, {4.0, 4.0}});
@@ -556,6 +594,8 @@ void generalizedLinearEstimation() {
 int main() {
   analyticSchurAndConditionalCovariance();
   exactDependenceAndIndexValidation();
+  emptyConditioningReturnsOwnedLeadingBlock();
+  redundantConditioningPreservesPositiveResidual();
   singularPoliciesAndNegativeSpectrum();
   conditionalOrderAndValidation();
   failureAndScaleBoundaries();
