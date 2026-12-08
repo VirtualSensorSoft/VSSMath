@@ -203,6 +203,27 @@ void repeatedMatrixRightHandSides() {
                   matrix({{7.0, 2.0}, {-12.0, -7.0}, {11.0, 0.0}}));
 }
 
+void twoByTwoPivotedVectorAndMatrixSolves() {
+  const Matrix input = matrix({{0.0, 2.0}, {1.0, 1.0}});
+  const auto factorized = vss::math::linear::factorizeLU(input.view());
+  VSS_CHECK(factorized.hasValue());
+  const auto& factorization = factorized.value();
+  VSS_CHECK(factorization.permutation().size() == 2U);
+  VSS_CHECK(factorization.permutation()[0U] == 1U);
+  VSS_CHECK(factorization.permutation()[1U] == 0U);
+
+  const Vector vectorRhs = vector({4.0, 3.0});
+  const auto vectorResult = factorization.solve(vectorRhs.view());
+  VSS_CHECK(vectorResult.hasValue());
+  checkVectorNear(vectorResult.value().solution(), vector({1.0, 2.0}));
+
+  const Matrix matrixRhs = matrix({{4.0, 0.0}, {3.0, 2.0}});
+  const auto matrixResult = factorization.solve(matrixRhs.view());
+  VSS_CHECK(matrixResult.hasValue());
+  checkMatrixNear(matrixResult.value().solution(),
+                  matrix({{1.0, 2.0}, {2.0, 0.0}}));
+}
+
 void determinantDiagnostics() {
   const Matrix input =
       matrix({{0.0, 2.0, 1.0}, {1.0, -2.0, -3.0}, {2.0, 3.0, 1.0}});
@@ -422,6 +443,7 @@ int main() { // NOLINT(bugprone-exception-escape): test failures use exit
              // diagnostics.
   pivotPermutationReconstructionSolve();
   repeatedMatrixRightHandSides();
+  twoByTwoPivotedVectorAndMatrixSolves();
   determinantDiagnostics();
   singularMatrix();
   illConditionedPolicyBoundary();

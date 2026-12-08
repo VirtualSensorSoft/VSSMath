@@ -113,6 +113,37 @@ void transposedLowerSolve() {
   VSS_CHECK(!result.value().conditionReport().has_value());
 }
 
+void transposedLowerVectorAndMatrixSolves() {
+  Matrix factor(2U, 2U);
+  factor.at(0U, 0U) = 2.0;
+  factor.at(1U, 0U) = 3.0;
+  factor.at(1U, 1U) = 4.0;
+  TriangularSolveOptions options{Triangle::Lower};
+  options.transpose = TransposeMode::Transpose;
+
+  const Vector vectorRhs(std::vector<Scalar>{5.0, 4.0});
+  const auto vectorResult = vss::math::linear::solveTriangular(
+      factor.view(), vectorRhs.view(), options);
+  VSS_CHECK(vectorResult.hasValue());
+  VSS_CHECK(vectorResult.value().solution().at(0U) == 1.0);
+  VSS_CHECK(vectorResult.value().solution().at(1U) == 1.0);
+
+  Matrix matrixRhs(2U, 2U);
+  matrixRhs.at(0U, 0U) = 5.0;
+  matrixRhs.at(1U, 0U) = 4.0;
+  matrixRhs.at(0U, 1U) = 4.0;
+  matrixRhs.at(1U, 1U) = 0.0;
+  const auto matrixResult = vss::math::linear::solveTriangular(
+      factor.view(), matrixRhs.view(), options);
+  VSS_CHECK(matrixResult.hasValue());
+  const Matrix& solution = matrixResult.value().solution();
+  VSS_CHECK(solution.rows() == 2U && solution.columns() == 2U);
+  VSS_CHECK(solution.at(0U, 0U) == 1.0);
+  VSS_CHECK(solution.at(1U, 0U) == 1.0);
+  VSS_CHECK(solution.at(0U, 1U) == 2.0);
+  VSS_CHECK(solution.at(1U, 1U) == 0.0);
+}
+
 void multipleRightHandSides() {
   auto factor = lowerFactor();
   Matrix rightHandSides(2U, 2U);
@@ -238,6 +269,7 @@ int main() {
   lowerVectorSolve();
   upperVectorSolve();
   transposedLowerSolve();
+  transposedLowerVectorAndMatrixSolves();
   multipleRightHandSides();
   failureClassification();
   thresholdEqualityIsSingular();
