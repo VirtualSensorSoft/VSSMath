@@ -78,6 +78,26 @@ void splitReplayAndValidation() {
   VSS_CHECK(!cap && cap.status().code() == ErrorCode::ResourceLimit);
 }
 
+// VSS-MATH-TRACEABILITY: C115 CASE-C115.smoothing.initial
+void initialStateMatchesAcceptedRationalFixture() {
+  const Vector input = vector({4.0, 0.0, 8.0});
+  const auto smoothed =
+      exponentialSmooth(input.view(), 0.25, 2.0,
+                        {.elements = 3U, .bytes = 24U, .evaluations = 0U});
+  VSS_CHECK(smoothed && smoothed.value().size() == 3U);
+  VSS_CHECK(smoothed.value().at(0U) == 2.5);
+  VSS_CHECK(smoothed.value().at(1U) == 1.875);
+  VSS_CHECK(smoothed.value().at(2U) == 3.40625);
+
+  const Vector continuation = vector({8.0});
+  const auto resumed =
+      exponentialSmooth(continuation.view(), 0.25, smoothed.value().at(1U),
+                        {.elements = 1U, .bytes = 8U, .evaluations = 0U});
+  VSS_CHECK(resumed && resumed.value().size() == 1U);
+  VSS_CHECK(resumed.value().at(0U) == smoothed.value().at(2U));
+}
+
+// VSS-MATH-TRACEABILITY: C115 CASE-C115.difference
 void laggedDifferences() {
   const Vector input = vector({1.0, 2.0, 4.0});
   const auto lagOne = differenceSeries(
@@ -127,6 +147,7 @@ void extremeConvexCombination() {
 int main() try {
   recurrenceAndBoundaries();
   splitReplayAndValidation();
+  initialStateMatchesAcceptedRationalFixture();
   extremeConvexCombination();
   laggedDifferences();
   return 0;
