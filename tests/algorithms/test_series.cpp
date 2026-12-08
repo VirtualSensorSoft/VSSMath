@@ -14,6 +14,7 @@
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
 #include <vss/math/Matrix.hpp>
+#include <vss/math/Polynomial.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/covariance/PropagationResult.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
@@ -49,6 +50,7 @@ Matrix column(std::initializer_list<Scalar> values) {
   return result;
 }
 
+// VSS-MATH-TRACEABILITY: C115 CASE-C115.integral
 void integralUsesIrregularTimeAndCompleteRows() {
   const Vector times = vector({0.0, 1.0, 3.0});
   const Matrix values = column({0.0, 2.0, 6.0});
@@ -153,6 +155,32 @@ void trendUsesElapsedTimeAndSharedWeights() {
   VSS_CHECK(result.value().residual_norms.size() == 2U);
   VSS_CHECK(result.value().residual_norms.at(0U) < 1.0e-12);
   VSS_CHECK(result.value().residual_norms.at(1U) < 1.0e-12);
+
+  // VSS-MATH-TRACEABILITY: C115 CASE-C115.trend.detrend
+  const Vector firstCoefficients{
+      std::array<Scalar, 2U>{result.value().parameters.at(0U, 0U),
+                             result.value().parameters.at(1U, 0U)}};
+  const auto prediction =
+      evaluatePolynomial(firstCoefficients.view(), times.at(1U),
+                         {BasisKind::power, times.at(0U), 1.0});
+  VSS_CHECK(prediction);
+  VSS_CHECK(values.at(1U, 0U) - prediction.value() == 994.0);
+}
+
+// VSS-MATH-TRACEABILITY: C115 CASE-C115.trend.affine
+void trendMatchesAcceptedUnweightedAffineFixture() {
+  const Vector times = vector({0.0, 1.0, 2.0, 3.0, 4.0});
+  const Matrix values = column({1.0, 3.0, 5.0, 7.0, 9.0});
+  const SeriesView series{times.view(), values.view(), {}, std::nullopt};
+  const WeightSpec unit{.rule = WeightRule::unweighted,
+                        .rowWeights = std::nullopt,
+                        .componentWeights = std::nullopt,
+                        .frequencyCounts = {}};
+  const auto result = trend(series, 1U, unit, solve, ample);
+  VSS_CHECK(result && result.value().parameters.rows() == 2U &&
+            result.value().parameters.columns() == 1U);
+  VSS_CHECK(std::abs(result.value().parameters.at(0U, 0U) - 1.0) < 1.0e-12);
+  VSS_CHECK(std::abs(result.value().parameters.at(1U, 0U) - 2.0) < 1.0e-12);
 }
 
 void trendRejectsUnsupportedAndUnidentifiableInputs() {
@@ -230,6 +258,7 @@ int main() try {
   integralUsesIrregularTimeAndCompleteRows();
   integralValidatesShapeCadenceAndRange();
   trendUsesElapsedTimeAndSharedWeights();
+  trendMatchesAcceptedUnweightedAffineFixture();
   trendRejectsUnsupportedAndUnidentifiableInputs();
   return 0;
 } catch (const std::exception& error) {
