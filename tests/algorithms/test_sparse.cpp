@@ -21,20 +21,23 @@ Limits limits() {
 
 void coalescesDuplicatesAndDropsExactCancellation() {
   // VSS-MATH-TRACEABILITY: SP-01
-  const std::array<linear::Triplet, 5U> entries{{{1U, 2U, 4.0},
-                                                 {0U, 1U, 1.0},
-                                                 {0U, 1U, 2.0},
-                                                 {1U, 0U, 3.0},
-                                                 {0U, 1U, -3.0}}};
-  const auto result = linear::sparseCSRFromTriplets(2U, 3U, entries, limits());
+  const std::array<linear::Triplet, 4U> entries{
+      {{2U, 0U, 5.0}, {0U, 1U, 4.0}, {2U, 0U, -2.0}, {0U, 1U, -4.0}}};
+  const auto result = linear::sparseCSRFromTriplets(3U, 2U, entries, limits());
   VSS_CHECK(result.hasValue());
   const auto offsets = result.value().row_offsets.view();
   const auto columns = result.value().columns_by_entry.view();
   const auto values = result.value().values.view();
-  VSS_CHECK(offsets.size() == 3U && offsets[0U] == 0U && offsets[1U] == 0U &&
-            offsets[2U] == 2U);
-  VSS_CHECK(columns[0U] == 0U && columns[1U] == 2U);
-  VSS_CHECK(values.at(0U) == 3.0 && values.at(1U) == 4.0);
+  VSS_CHECK(offsets.size() == 4U && offsets[0U] == 0U && offsets[1U] == 0U &&
+            offsets[2U] == 0U && offsets[3U] == 1U);
+  VSS_CHECK(columns.size() == 1U && columns[0U] == 0U);
+  VSS_CHECK(values.size() == 1U && values.at(0U) == 3.0);
+
+  const Vector input(std::array<Scalar, 2U>{2.0, -1.0});
+  const auto output = linear::apply(result.value(), input.view(), limits());
+  VSS_CHECK(output.hasValue() && output.value().size() == 3U);
+  VSS_CHECK(output.value().at(0U) == 0.0 && output.value().at(1U) == 0.0 &&
+            output.value().at(2U) == 6.0);
 }
 
 void acceptsEmptyRowsAndZeroRowMatrices() {
@@ -199,11 +202,11 @@ void scaledRowActionDefersOverflowUntilFinalResult() {
   // VSS-MATH-TRACEABILITY: SP-04
   const Scalar maximum = std::numeric_limits<Scalar>::max();
   const std::array<linear::Triplet, 2U> cancelling{
-      {{0U, 0U, maximum}, {0U, 1U, maximum}}};
+      {{0U, 0U, maximum}, {0U, 1U, -maximum}}};
   const auto sparse =
       linear::sparseCSRFromTriplets(1U, 2U, cancelling, limits());
   VSS_CHECK(sparse.hasValue());
-  const Vector cancellation(std::array<Scalar, 2U>{2.0, -2.0});
+  const Vector cancellation(std::array<Scalar, 2U>{2.0, 2.0});
   const auto exact_zero =
       linear::apply(sparse.value(), cancellation.view(), limits());
   VSS_CHECK(exact_zero.hasValue());
@@ -229,7 +232,7 @@ void scaledRowActionDefersOverflowUntilFinalResult() {
   VSS_CHECK(combined.hasValue() && combined.value().values.size() == 1);
   VSS_CHECK(combined.value().values.at(0) == tiny);
 
-  const Vector overflow(std::array<Scalar, 2U>{2.0, 2.0});
+  const Vector overflow(std::array<Scalar, 2U>{2.0, 0.0});
   const auto nonfinite =
       linear::apply(sparse.value(), overflow.view(), limits());
   VSS_CHECK(!nonfinite.hasValue());
