@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
@@ -23,6 +24,23 @@ using vss::math::Scalar;
 using vss::math::Tensor;
 using vss::math::TensorLimits;
 using vss::math::TensorShape;
+
+using TensorAddSignature = vss::math::Result<Tensor> (*)(
+    const Tensor&, const Tensor&, TensorLimits, vss::math::OperationOptions);
+using TensorSubtractSignature = vss::math::Result<Tensor> (*)(
+    const Tensor&, const Tensor&, TensorLimits, vss::math::OperationOptions);
+using TensorScaleSignature = vss::math::Result<Tensor> (*)(
+    const Tensor&, Scalar, TensorLimits, vss::math::OperationOptions);
+
+static_assert(
+    std::is_same_v<decltype(static_cast<TensorAddSignature>(&vss::math::add)),
+                   TensorAddSignature>);
+static_assert(std::is_same_v<decltype(static_cast<TensorSubtractSignature>(
+                                 &vss::math::subtract)),
+                             TensorSubtractSignature>);
+static_assert(std::is_same_v<
+              decltype(static_cast<TensorScaleSignature>(&vss::math::scale)),
+              TensorScaleSignature>);
 
 template <std::size_t N>
 Tensor makeTensor(Extent extent, std::array<Scalar, N> values) {
