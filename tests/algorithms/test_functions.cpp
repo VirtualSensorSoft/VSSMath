@@ -67,6 +67,33 @@ void splitReplayAndValidation() {
   VSS_CHECK(!cap && cap.status().code() == ErrorCode::ResourceLimit);
 }
 
+void laggedDifferences() {
+  const Vector input = vector({1.0, 2.0, 4.0});
+  const auto lagOne = differenceSeries(input.view(), 1U, {3U, 24U, 0U});
+  VSS_CHECK(lagOne && lagOne.value().size() == 2U);
+  VSS_CHECK(lagOne.value().at(0U) == 1.0 && lagOne.value().at(1U) == 2.0);
+  const auto lagTwo = differenceSeries(input.view(), 2U, {3U, 24U, 0U});
+  VSS_CHECK(lagTwo && lagTwo.value().size() == 1U &&
+            lagTwo.value().at(0U) == 3.0);
+  const auto zeroLag = differenceSeries(input.view(), 0U, {3U, 24U, 0U});
+  VSS_CHECK(!zeroLag && zeroLag.status().code() == ErrorCode::InvalidDomain);
+  const auto tooLarge = differenceSeries(input.view(), 3U, {3U, 24U, 0U});
+  VSS_CHECK(!tooLarge &&
+            tooLarge.status().code() == ErrorCode::InsufficientSamples);
+  const Scalar huge = std::numeric_limits<Scalar>::max();
+  const Vector extremes = vector({-huge, huge});
+  const auto overflow = differenceSeries(extremes.view(), 1U, {2U, 16U, 0U});
+  VSS_CHECK(!overflow &&
+            overflow.status().code() == ErrorCode::NonFiniteResult);
+  const auto limited = differenceSeries(input.view(), 1U, {1U, 24U, 0U});
+  VSS_CHECK(!limited && limited.status().code() == ErrorCode::ResourceLimit);
+  Vector nonFinite = vector({1.0, std::numeric_limits<Scalar>::infinity()});
+  const auto invalidInput =
+      differenceSeries(nonFinite.view(), 1U, {2U, 16U, 0U});
+  VSS_CHECK(!invalidInput &&
+            invalidInput.status().code() == ErrorCode::NonFiniteInput);
+}
+
 void extremeConvexCombination() {
   const Vector input = vector({std::numeric_limits<Scalar>::max(),
                                -std::numeric_limits<Scalar>::max()});
@@ -83,6 +110,7 @@ int main() try {
   recurrenceAndBoundaries();
   splitReplayAndValidation();
   extremeConvexCombination();
+  laggedDifferences();
   return 0;
 } catch (const std::exception& error) {
   std::cerr << error.what() << '\n';
