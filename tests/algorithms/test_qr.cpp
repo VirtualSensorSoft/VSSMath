@@ -434,6 +434,40 @@ void repeatedMatrixRightHandSides() {
                    matrix({{1.0, -1.0}, {3.0, 2.0}, {5.0, 5.0}}));
 }
 
+void interceptOnlyLeastSquaresReturnsTheMean() {
+  const Matrix design = matrix({{1.0}, {1.0}, {1.0}});
+  const auto factorized = vss::math::linear::factorizeQR(design.view());
+  VSS_CHECK(factorized.hasValue());
+  const auto fitted =
+      factorized.value().leastSquares(vector({1.0, 2.0, 3.0}).view());
+  VSS_CHECK(fitted.hasValue());
+  checkVectorNear(fitted.value().solution(), vector({2.0}));
+  Scalar squaredResidualNorm = 0.0;
+  for (const Scalar observation : {1.0, 2.0, 3.0}) {
+    const Scalar residual = observation - fitted.value().solution().at(0U);
+    squaredResidualNorm += residual * residual;
+  }
+  VSS_CHECK(std::abs(std::sqrt(squaredResidualNorm) - std::sqrt(2.0)) <
+            1.0e-12);
+}
+
+void pivotedMatrixRightHandSidesPreserveOriginalColumnOrder() {
+  const Matrix design = matrix({{0.0, 2.0}, {1.0, 0.0}, {0.0, 0.0}});
+  const Matrix rightHandSides = matrix({{8.0, 2.0}, {3.0, 5.0}, {0.0, 0.0}});
+  const auto factorized = vss::math::linear::factorizeQR(design.view());
+  VSS_CHECK(factorized.hasValue());
+  const auto& factorization = factorized.value();
+  VSS_CHECK(factorization.rank() == 2U);
+  VSS_CHECK(factorization.permutation()[0U] == 1U);
+  VSS_CHECK(factorization.permutation()[1U] == 0U);
+  const auto fitted = factorization.leastSquares(rightHandSides.view());
+  VSS_CHECK(fitted.hasValue());
+  const Matrix expected = matrix({{3.0, 5.0}, {4.0, 1.0}});
+  checkMatrixNear(fitted.value().solution(), expected);
+  const Matrix reconstructed = multiply(design, fitted.value().solution());
+  checkMatrixNear(reconstructed, rightHandSides);
+}
+
 void rankDeficientColumns() {
   const Matrix input = matrix({{1.0, 1.0}, {2.0, 2.0}, {3.0, 3.0}});
   const auto result = vss::math::linear::factorizeQR(input.view());
@@ -738,6 +772,8 @@ int main() { // NOLINT(bugprone-exception-escape)
   rankThresholdEqualityIsUnusable();
   inconsistentLeastSquares();
   repeatedMatrixRightHandSides();
+  interceptOnlyLeastSquaresReturnsTheMean();
+  pivotedMatrixRightHandSidesPreserveOriginalColumnOrder();
   rankDeficientColumns();
   symmetricIndefiniteSquareSystem();
   squareConditionPolicyBoundary();
