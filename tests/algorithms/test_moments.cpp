@@ -795,10 +795,12 @@ void dependentCorrectionMixedMoment() {
       sample(unscaled, shape), unweighted(), CenterSpec{},
       request(0x0aU, MomentRepresentation::dense), ampleLimits());
   VSS_CHECK(unscaledResult);
-  VSS_CHECK(unscaledResult.value().population_mean.has_value());
-  const auto& unscaledMean = unscaledResult.value().population_mean.value();
-  close(unscaledMean.at(0U), 0.0);
-  close(unscaledMean.at(1U), 0.0);
+  const auto& unscaledMean = unscaledResult.value().population_mean;
+  VSS_CHECK(unscaledMean.has_value());
+  if (unscaledMean.has_value()) {
+    close(unscaledMean.value().at(0U), 0.0);
+    close(unscaledMean.value().at(1U), 0.0);
+  }
   const auto unscaledTerms = unscaledResult.value().terms.view();
   close(unscaledTerms[0].values.at(0U), 1.0);
   close(unscaledTerms[0].values.at(1U), -1.0);
