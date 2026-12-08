@@ -19,6 +19,15 @@ namespace vss::math {
                                                Scalar alpha, Scalar initial,
                                                Limits limits);
 
+/// @brief Computes first differences separated by a positive sample lag.
+/// @param values Finite observations in input order.
+/// @param lag Positive separation between each pair of samples.
+/// @param limits Output allocation limits.
+/// @return `values[i + lag] - values[i]` for each valid i, or a validation,
+///         representability, or resource error.
+[[nodiscard]] Result<Vector> differenceSeries(ConstVectorView values, Index lag,
+                                              Limits limits);
+
 } // namespace vss::math
 
 #endif // VSS_MATH_FUNCTIONS_HPP
