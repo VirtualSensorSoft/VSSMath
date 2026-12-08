@@ -105,6 +105,23 @@ void knownCenterAndCrossCovariance() {
   VSS_CHECK(reverse.hasValue());
   close(reverse.value().value.at(0U, 0U), cross.value().value.at(0U, 0U));
 
+  const PopulationPolicy sampleMode{.normalization = VarianceMode::iid_sample,
+                                    .missingness = MissingMode::reject,
+                                    .estimand = Estimand::observed};
+  const auto sampleCross =
+      crossCovariance(sample(left), sample(right), leftCenter, rightCenter,
+                      sampleMode, ampleLimits());
+  VSS_CHECK(sampleCross.hasValue());
+  close(sampleCross.value().value.at(0U, 0U), 8.0 / 3.0);
+  const auto sampleReverse =
+      crossCovariance( // NOLINT(readability-suspicious-call-argument): operands
+                       // and matching centers are intentionally reversed
+          sample(right), sample(left), rightCenter, leftCenter, sampleMode,
+          ampleLimits());
+  VSS_CHECK(sampleReverse.hasValue());
+  close(sampleReverse.value().value.at(0U, 0U),
+        sampleCross.value().value.at(0U, 0U));
+
   const Vector centerValue(1U, 0.0);
   const CenterSpec known{.rule = CenterRule::known,
                          .center = centerValue.view()};
@@ -119,14 +136,11 @@ void knownCenterAndCrossCovariance() {
 
   const Matrix symmetricLeft = matrix({{-1.0}, {0.0}, {1.0}});
   const Matrix symmetricRight = matrix({{-2.0}, {0.0}, {2.0}});
-  const PopulationPolicy sampleMode{.normalization = VarianceMode::iid_sample,
-                                    .missingness = MissingMode::reject,
-                                    .estimand = Estimand::observed};
-  const auto sampleCross =
+  const auto symmetricSampleCross =
       crossCovariance(sample(symmetricLeft), sample(symmetricRight), leftCenter,
                       rightCenter, sampleMode, ampleLimits());
-  VSS_CHECK(sampleCross.hasValue());
-  close(sampleCross.value().value.at(0U, 0U), 2.0);
+  VSS_CHECK(symmetricSampleCross.hasValue());
+  close(symmetricSampleCross.value().value.at(0U, 0U), 2.0);
 }
 
 void crossCovariancePreservesOrientationAndCommonRows() {
@@ -240,6 +254,15 @@ void completeRowMaskUsesCommonSupport() {
   VSS_CHECK(cross.hasValue());
   close(cross.value().value.at(0U, 0U), 2.0);
   VSS_CHECK(cross.value().diagnostics.global.valid == 2U);
+
+  const PopulationPolicy sampleMode{.normalization = VarianceMode::iid_sample,
+                                    .missingness = MissingMode::complete_row,
+                                    .estimand = Estimand::observed};
+  const auto sampleCross = crossCovariance(
+      leftView, rightView, estimated, estimated, sampleMode, ampleLimits());
+  VSS_CHECK(sampleCross.hasValue());
+  close(sampleCross.value().value.at(0U, 0U), 4.0);
+  VSS_CHECK(sampleCross.value().diagnostics.global.valid == 2U);
 
   const PopulationPolicy aroundKnown{.normalization =
                                          VarianceMode::known_center,
