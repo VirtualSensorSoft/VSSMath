@@ -2089,6 +2089,26 @@ int main() {
                                      rawMomentRequest, Limits{128U, 4096U, 0U});
   static_assert(std::is_same_v<decltype(installedMoments),
                                const Result<statistics::MomentEstimate>>);
+  if (!require(installedMoments.hasValue(),
+               "installed raw-moment estimator failed")) {
+    return 1;
+  }
+  const auto& installedRaw = installedMoments.value();
+  if (!require(
+          installedRaw.observation_shape.view().size() == 1U &&
+              installedRaw.observation_shape.view()[0U] == 1U &&
+              installedRaw.terms.view().size() == 2U &&
+              installedRaw.terms.view()[0U].order == 1U &&
+              installedRaw.terms.view()[0U].values.size() == 1U &&
+              std::abs(installedRaw.terms.view()[0U].values.at(0U) - 2.0) <
+                  1.0e-12 &&
+              installedRaw.terms.view()[1U].order == 2U &&
+              std::abs(installedRaw.terms.view()[1U].values.at(0U) - 6.0) <
+                  1.0e-12 &&
+              installedRaw.diagnostics.global.positive == 2U,
+          "installed raw-moment shape, terms, or support diagnostics failed")) {
+    return 1;
+  }
   Matrix cumulantRows(2U, 1U);
   cumulantRows.at(0U, 0U) = 3.0;
   cumulantRows.at(1U, 0U) = 5.0;

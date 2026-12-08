@@ -535,6 +535,24 @@ void shapesAndDistinctThirdMoment() {
   VSS_CHECK(matrixResult.value().observation_shape.view().size() == 2U);
   VSS_CHECK(matrixResult.value().observation_shape.view()[0] == 2U);
   VSS_CHECK(matrixResult.value().observation_shape.view()[1] == 2U);
+  const auto& matrixRawMean = matrixResult.value().terms.view()[0].values;
+  VSS_CHECK(matrixRawMean.size() == 4U);
+  close(matrixRawMean.at(0U), 2.0);
+  close(matrixRawMean.at(1U), 3.0);
+  close(matrixRawMean.at(2U), 4.0);
+  close(matrixRawMean.at(3U), 5.0);
+
+  const auto matrixCentral = estimateCentralMoments(
+      sample(matrixValues, matrixShape), unweighted(), CenterSpec{},
+      request(0x02U, MomentRepresentation::dense), ampleLimits());
+  VSS_CHECK(matrixCentral);
+  VSS_CHECK(std::ranges::equal(matrixCentral.value().observation_shape.view(),
+                               matrixShape));
+  const auto& matrixCovariance = matrixCentral.value().terms.view()[0].values;
+  VSS_CHECK(matrixCovariance.size() == 16U);
+  for (Index entry = 0U; entry < matrixCovariance.size(); ++entry) {
+    close(matrixCovariance.at(entry), 2.0 / 3.0);
+  }
 
   // Centered coordinates 1 and 2 are (-3,-4), (0,2), and (3,2).
   const Matrix crossValues = matrix(
@@ -767,11 +785,32 @@ void standardizedLinearProjections() {
 }
 
 void dependentCorrectionMixedMoment() {
-  // Enumerate (2u, 3(v - u)) for independent signs u and v. The shared
-  // sign generates a negative covariance and a nonzero mixed fourth moment.
+  // Enumerate (u, v - u) for independent Rademacher signs u and v. The
+  // shared sign gives mean (0,0), covariance [[1,-1],[-1,2]], and mixed
+  // fourth moment E[x0^2*x1^2] = 2.
+  const Matrix unscaled =
+      matrix({{1.0, 0.0}, {1.0, -2.0}, {-1.0, 2.0}, {-1.0, 0.0}});
+  const std::array<Index, 1U> shape{2U};
+  const auto unscaledResult = estimateCentralMoments(
+      sample(unscaled, shape), unweighted(), CenterSpec{},
+      request(0x0aU, MomentRepresentation::dense), ampleLimits());
+  VSS_CHECK(unscaledResult);
+  VSS_CHECK(unscaledResult.value().population_mean.has_value());
+  const auto& unscaledMean = unscaledResult.value().population_mean.value();
+  close(unscaledMean.at(0U), 0.0);
+  close(unscaledMean.at(1U), 0.0);
+  const auto unscaledTerms = unscaledResult.value().terms.view();
+  close(unscaledTerms[0].values.at(0U), 1.0);
+  close(unscaledTerms[0].values.at(1U), -1.0);
+  close(unscaledTerms[0].values.at(2U), -1.0);
+  close(unscaledTerms[0].values.at(3U), 2.0);
+  close(unscaledTerms[1].values.at(3U), 2.0);
+
+  // Also retain the scaled case to exercise non-unit coordinate magnitudes.
+  // The shared sign generates a negative covariance and a nonzero mixed
+  // fourth moment.
   const Matrix corrected =
       matrix({{2.0, 0.0}, {2.0, -6.0}, {-2.0, 6.0}, {-2.0, 0.0}});
-  const std::array<Index, 1U> shape{2U};
   const auto result = estimateCentralMoments(
       sample(corrected, shape), unweighted(), CenterSpec{},
       request(0x0aU, MomentRepresentation::dense), ampleLimits());
