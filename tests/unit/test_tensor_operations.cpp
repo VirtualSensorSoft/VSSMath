@@ -119,8 +119,13 @@ int main() {
   VSS_CHECK(checked_sum.hasValue());
   VSS_CHECK(checked_sum.value().at(std::array<Extent, 1>{0U}) == 4.0);
   VSS_CHECK(checked_sum.value().at(std::array<Extent, 1>{1U}) == 6.0);
+  const auto limited_sum = vss::math::add(tensor_a, tensor_b, TensorLimits{1U});
+  VSS_CHECK(!limited_sum.hasValue());
+  VSS_CHECK(limited_sum.status().code() == ErrorCode::ResourceLimit);
+  VSS_CHECK((tensor_a - tensor_b).at(std::array<Extent, 1>{0U}) == -2.0);
   VSS_CHECK((tensor_a - tensor_b).at(std::array<Extent, 1>{1U}) == -2.0);
   VSS_CHECK((tensor_a * 2.0).at(std::array<Extent, 1>{0U}) == 2.0);
+  VSS_CHECK((tensor_a * 2.0).at(std::array<Extent, 1>{1U}) == 4.0);
   VSS_CHECK((2.0 * tensor_b).at(std::array<Extent, 1>{1U}) == 8.0);
   VSS_CHECK(tensor_a.at(std::array<Extent, 1>{0U}) == 1.0);
 

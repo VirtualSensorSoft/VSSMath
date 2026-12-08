@@ -160,6 +160,21 @@ void testHadamardAndDivide() {
   VSS_CHECK(elements(quotient.value())[0] == 1.0);
   VSS_CHECK(elements(quotient.value())[1] == -2.0);
   VSS_CHECK(elements(quotient.value())[2] == 0.0);
+  const std::array<Scalar, 2> baselineDivideValues{2.0, 6.0};
+  const Tensor baselineDivideInput =
+      tensor(std::array<Extent, 1>{2U}, baselineDivideValues);
+  const auto baselineQuotient = divide(baselineDivideInput, 2.0, limits);
+  VSS_CHECK(baselineQuotient.hasValue());
+  VSS_CHECK(elements(baselineQuotient.value())[0] == 1.0);
+  VSS_CHECK(elements(baselineQuotient.value())[1] == 3.0);
+  const Tensor infiniteDivideInput =
+      tensor(std::array<Extent, 1>{1U},
+             std::array<Scalar, 1>{std::numeric_limits<Scalar>::infinity()});
+  checkCode(divide(infiniteDivideInput, 2.0, limits),
+            ErrorCode::NonFiniteInput);
+  checkCode(divide(baselineDivideInput, 2.0,
+                   Limits{.elements = 1U, .bytes = 4096U, .evaluations = 64U}),
+            ErrorCode::ResourceLimit);
   const std::array<Scalar, 1> scalarValue{-6.0};
   const auto scalarQuotient = divide(tensor({}, scalarValue), -3.0, limits);
   VSS_CHECK(scalarQuotient.hasValue());
