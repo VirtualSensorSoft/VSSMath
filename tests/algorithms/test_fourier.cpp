@@ -120,6 +120,11 @@ void realTransformsPreserveOddAndEvenPackedConventions() {
     const auto restored =
         irfft(packedEven.value().view(), 4U, generousLimits());
     VSS_CHECK(restored.hasValue());
+    if (restored) {
+      for (std::size_t i = 0U; i < even.size(); ++i) {
+        VSS_CHECK(std::abs(restored.value().at(i) - even.at(i)) < 1.0e-12);
+      }
+    }
   }
 
   const Scalar endpointTolerance =
@@ -164,7 +169,7 @@ void malformedAndOverBudgetInputsFailBeforePublishingResults() {
   VSS_CHECK(!unrepresentableReal.hasValue());
   VSS_CHECK(unrepresentableReal.status().code() == ErrorCode::NonFiniteResult);
 
-  const std::array<Complex, 1> shortBins{{{1.0, 0.0}}};
+  const std::array<Complex, 1> shortBins{{{1.0, 0.1}}};
   const auto wrongSize = irfft(shortBins, 4U, generousLimits());
   VSS_CHECK(!wrongSize.hasValue());
   VSS_CHECK(wrongSize.status().code() == ErrorCode::DimensionMismatch);
