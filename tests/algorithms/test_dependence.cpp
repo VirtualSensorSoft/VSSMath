@@ -42,7 +42,7 @@ Scalar denseToeplitzMeanVariance(std::span<const Scalar> autocovariance) {
   for (Index row = 0U; row < autocovariance.size(); ++row) {
     for (Index column = 0U; column < autocovariance.size(); ++column) {
       const Index lag = row < column ? column - row : row - column;
-      sum += autocovariance.at(lag);
+      sum += autocovariance[lag];
     }
   }
   return sum / (count * count);
