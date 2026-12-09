@@ -296,8 +296,8 @@ void coherenceIsBoundedAndRejectsUndefinedOrInconsistentBins() {
     close(roundoffBound.value().at(1U), 1.0);
   }
   const Vector zeroSignal(4U, 0.0);
-  auto zeroPowerSpectrum = crossSpectrum(pulse.view(), zeroSignal.view(), 4.0,
-                                         policy, ample);
+  auto zeroPowerSpectrum =
+      crossSpectrum(pulse.view(), zeroSignal.view(), 4.0, policy, ample);
   VSS_CHECK(zeroPowerSpectrum.hasValue());
   if (zeroPowerSpectrum) {
     VSS_CHECK(zeroPowerSpectrum.value().yy.at(1U) == 0.0);
