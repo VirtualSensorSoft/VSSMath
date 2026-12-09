@@ -117,6 +117,12 @@ void emptyAndMergedOnlineMoments() {
   if (scalarVariance) {
     VSS_CHECK(scalarVariance.value().input_dimension == 1U);
     VSS_CHECK(scalarVariance.value().shape.view().empty());
+    // VSS-MATH-TRACEABILITY: C041 CASE-C041.factory.scalar-second-order
+    const auto emptyScalarVariance =
+        finalize(scalarVariance.value(), WeightRule::empirical, limits);
+    VSS_CHECK(!emptyScalarVariance);
+    VSS_CHECK(emptyScalarVariance.status().code() ==
+              ErrorCode::InsufficientSamples);
     const Index fixedStorage = scalarVariance.value().centered_sums.size();
     const Vector sample{std::array<Scalar, 1U>{3.0}};
     for (Index i = 0U; i < 32U; ++i) {
@@ -427,6 +433,11 @@ void rollingCapacityEvictionAndReset() {
   if (!rolling) {
     return;
   }
+  // VSS-MATH-TRACEABILITY: C042 CASE-C042.finalize.empty
+  const auto emptyRolling =
+      finalize(rolling.value(), WeightRule::empirical, limits);
+  VSS_CHECK(!emptyRolling);
+  VSS_CHECK(emptyRolling.status().code() == ErrorCode::InsufficientSamples);
   VSS_CHECK(evict(rolling.value()).code() == ErrorCode::InsufficientSamples);
   const std::array<Scalar, 3U> inputs{1.0, 2.0, 4.0};
   for (Index i = 0U; i < inputs.size(); ++i) {
@@ -553,7 +564,8 @@ void shapedOnlineMatchesBatch() {
       .elements = 4096U, .bytes = 262144U, .evaluations = 0U};
   const std::array<Index, 1U> shape{2U};
   Matrix sample{3U, 2U};
-  const std::array<Scalar, 6U> cells{1.0, 2.0, 2.0, 0.0, 4.0, 3.0};
+  const std::array<Scalar, 6U> cells{0.0, 1.0, 2.0, 3.0, 4.0, 5.0};
+  const Vector weights{std::array<Scalar, 3U>{1.0, 2.0, 1.0}};
   for (Index row = 0U; row < 3U; ++row) {
     for (Index column = 0U; column < 2U; ++column) {
       sample.at(row, column) = cells.at((row * 2U) + column);
@@ -571,19 +583,37 @@ void shapedOnlineMatchesBatch() {
   for (Index row = 0U; row < sample.rows(); ++row) {
     const Vector values{
         std::array<Scalar, 2U>{sample.at(row, 0U), sample.at(row, 1U)}};
-    VSS_CHECK(add(online.value(), values.view(), 1.0).ok());
+    VSS_CHECK(add(online.value(), values.view(), weights.at(row)).ok());
   }
   const auto streamed = finalize(online.value(), WeightRule::empirical, limits);
+  auto left = makeOnlineMoments(shape, request, limits);
+  auto right = makeOnlineMoments(shape, request, limits);
+  VSS_CHECK(left && right);
+  if (!left || !right) {
+    return;
+  }
+  for (Index row = 0U; row < 2U; ++row) {
+    const Vector values{
+        std::array<Scalar, 2U>{sample.at(row, 0U), sample.at(row, 1U)}};
+    VSS_CHECK(add(left.value(), values.view(), weights.at(row)).ok());
+  }
+  const Vector last{
+      std::array<Scalar, 2U>{sample.at(2U, 0U), sample.at(2U, 1U)}};
+  VSS_CHECK(add(right.value(), last.view(), weights.at(2U)).ok());
+  // VSS-MATH-TRACEABILITY: C041 CASE-C041.population-merge-disjoint
+  VSS_CHECK(merge(left.value(), right.value()).ok());
+  const auto merged = finalize(left.value(), WeightRule::empirical, limits);
   const auto batch = estimateCentralMoments(
       SampleView{
           .rows = sample.view(), .observation_shape = shape, .valid = {}},
-      WeightSpec{.rule = WeightRule::unweighted,
-                 .rowWeights = std::nullopt,
+      WeightSpec{.rule = WeightRule::empirical,
+                 .rowWeights = weights.view(),
                  .componentWeights = std::nullopt,
                  .frequencyCounts = {}},
       CenterSpec{}, request, limits);
-  VSS_CHECK(streamed && batch);
-  if (streamed && batch) {
+  VSS_CHECK(streamed && merged && batch);
+  if (streamed && merged && batch) {
+    // VSS-MATH-TRACEABILITY: C041 CASE-C041.population-batch-stream
     VSS_CHECK(streamed.value().observation_shape.view().size() == 1U);
     VSS_CHECK(streamed.value().observation_shape.view()[0U] == 2U);
     VSS_CHECK(streamed.value().terms.view().size() ==
@@ -613,6 +643,32 @@ void shapedOnlineMatchesBatch() {
       VSS_CHECK(actual.size() == expected.size());
       for (Index value = 0U; value < actual.size(); ++value) {
         VSS_CHECK(close(actual.at(value), expected.at(value)));
+      }
+      const auto mergedValues = merged.value().terms.view()[term].values.view();
+      VSS_CHECK(mergedValues.size() == expected.size());
+      for (Index value = 0U; value < expected.size(); ++value) {
+        VSS_CHECK(close(mergedValues.at(value), expected.at(value)));
+      }
+    }
+    VSS_CHECK(batch.value().population_mean.has_value());
+    if (batch.value().population_mean) {
+      const auto mean = batch.value().population_mean->view();
+      VSS_CHECK(mean.size() == 2U);
+      VSS_CHECK(close(mean.at(0U), 2.0));
+      VSS_CHECK(close(mean.at(1U), 3.0));
+    }
+    const MomentTerm* covarianceTerm = nullptr;
+    for (const MomentTerm& term : batch.value().terms.view()) {
+      if (term.order == 2U) {
+        covarianceTerm = &term;
+      }
+    }
+    VSS_CHECK(covarianceTerm != nullptr);
+    if (covarianceTerm != nullptr) {
+      const auto covariance = covarianceTerm->values.view();
+      VSS_CHECK(covariance.size() == 4U);
+      for (Index entry = 0U; entry < covariance.size(); ++entry) {
+        VSS_CHECK(close(covariance.at(entry), 2.0));
       }
     }
   }
@@ -646,7 +702,7 @@ void shapedOnlineMatchesBatch() {
     VSS_CHECK(projectedEstimate.value().terms.view()[0].layout ==
               MomentRepresentation::dense);
     VSS_CHECK(close(projectedEstimate.value().terms.view()[0].values.at(0U),
-                    14.0 / 3.0));
+                    32.0 / 3.0));
   }
 
   auto selected = [&]() {
@@ -676,7 +732,7 @@ void shapedOnlineMatchesBatch() {
                     .flattened_tuples.view()
                     .size() == 2U);
       VSS_CHECK(close(selectedEstimate.value().terms.view()[0].values.at(0U),
-                      7.0 / 9.0));
+                      8.0 / 3.0));
     }
   }
 }
