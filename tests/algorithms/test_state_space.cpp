@@ -166,6 +166,32 @@ void innovationUpdateUsesJosephCovarianceAndPreservesDiagnostics() {
   VSS_CHECK(!update.value().diagnostics.log_likelihood.has_value());
 }
 
+void innovationUpdateAcceptsRoundoffAroundSingularJosephPosterior() {
+  const Scalar variance = std::exp(
+      std::log(2.0) - std::pow(std::numeric_limits<Scalar>::epsilon(), 0.25));
+  const StateEstimate prior{Vector(2U, 0.0), Matrix(2U, 2U, variance)};
+  const Vector observation(1U, -1.0);
+  Matrix observationMap(1U, 2U, 0.0);
+  observationMap.at(0U, 0U) = 1.0;
+  const Matrix exactObservationNoise(1U, 1U, 0.0);
+  const auto update =
+      innovationUpdate(prior, observation.view(), observationMap.view(),
+                       exactObservationNoise.view(), solvePolicy(), ample);
+  VSS_CHECK(update.hasValue());
+  close(update.value().posterior.covariance.at(0U, 0U), 0.0);
+  close(update.value().posterior.covariance.at(0U, 1U), 0.0);
+  close(update.value().posterior.covariance.at(1U, 0U), 0.0);
+  close(update.value().posterior.covariance.at(1U, 1U), 0.0);
+
+  Matrix indefiniteCovariance(2U, 2U, variance);
+  indefiniteCovariance.at(1U, 1U) -= 1.0e-4;
+  const StateEstimate indefinitePrior{Vector(2U, 0.0), indefiniteCovariance};
+  fails(innovationUpdate(indefinitePrior, observation.view(),
+                         observationMap.view(), exactObservationNoise.view(),
+                         solvePolicy(), ample),
+        ErrorCode::NotPositiveSemidefinite);
+}
+
 void innovationUpdateSupportsRedundantExactObservations() {
   const StateEstimate prior{Vector(1U, 1.0), Matrix(1U, 1U, 2.0)};
   const Vector agreeing{std::array<Scalar, 2U>{3.0, 3.0}};
@@ -406,6 +432,7 @@ int main() {
   predictionPreservesDriftCrossCovarianceAndAddsProcessNoiseOnce();
   predictionSupportsZeroExtentStateAndOutput();
   innovationUpdateUsesJosephCovarianceAndPreservesDiagnostics();
+  innovationUpdateAcceptsRoundoffAroundSingularJosephPosterior();
   innovationUpdateSupportsRedundantExactObservations();
   innovationUpdateHandlesMixedSupportAndRankZeroCases();
   innovationUpdateWithNoObservationsLeavesPriorUnchanged();
