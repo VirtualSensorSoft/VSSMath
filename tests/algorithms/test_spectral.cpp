@@ -300,6 +300,7 @@ void coherenceIsBoundedAndRejectsUndefinedOrInconsistentBins() {
       crossSpectrum(pulse.view(), zeroSignal.view(), 4.0, policy, ample);
   VSS_CHECK(zeroPowerSpectrum.hasValue());
   if (zeroPowerSpectrum) {
+    VSS_CHECK(zeroPowerSpectrum.value().xx.at(1U) > 0.0);
     VSS_CHECK(zeroPowerSpectrum.value().yy.at(1U) == 0.0);
     VSS_CHECK(zeroPowerSpectrum.value().cross.view()[1U] ==
               std::complex<Scalar>{});
