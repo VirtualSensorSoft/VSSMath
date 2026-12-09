@@ -474,9 +474,19 @@ Status validateEmInitializationDimensions(const MissingPolicy& policy,
 
 Status validateEmInitialization(const MissingPolicy& policy, Extent d,
                                 Limits limits) {
-  const Status dimensions = validateEmInitializationDimensions(policy, d);
-  if (!dimensions.ok()) {
-    return dimensions;
+  if (!policy.initial_mean.has_value() ||
+      !policy.initial_covariance.has_value()) {
+    return Status::failure(
+        ErrorCode::InvalidDomain,
+        "Gaussian EM requires both an initial mean and covariance");
+  }
+  const auto& initialMean = policy.initial_mean.value();
+  const auto& initialCovariance = policy.initial_covariance.value();
+  if (initialMean.size() != d || initialCovariance.rows() != d ||
+      initialCovariance.columns() != d) {
+    return Status::failure(
+        ErrorCode::DimensionMismatch,
+        "Gaussian EM initialization dimensions differ from the sample");
   }
   if (!positiveFinitePolicy(policy.policy) ||
       policy.policy.iteration.max_iterations == 0U ||
@@ -486,17 +496,17 @@ Status validateEmInitialization(const MissingPolicy& policy, Extent d,
         "Gaussian EM requires finite tolerances and positive work caps");
   }
   for (Extent i = 0U; i < d; ++i) {
-    if (!std::isfinite(policy.initial_mean->at(i))) {
+    if (!std::isfinite(initialMean.at(i))) {
       return Status::failure(ErrorCode::NonFiniteInput,
                              "Gaussian EM initial mean is non-finite");
     }
     for (Extent j = 0U; j < d; ++j) {
-      const Scalar value = policy.initial_covariance->at(i, j);
+      const Scalar value = initialCovariance.at(i, j);
       if (!std::isfinite(value)) {
         return Status::failure(ErrorCode::NonFiniteInput,
                                "Gaussian EM initial covariance is non-finite");
       }
-      const Scalar reverse = policy.initial_covariance->at(j, i);
+      const Scalar reverse = initialCovariance.at(j, i);
       const Scalar tolerance =
           policy.policy.iteration.abs +
           policy.policy.iteration.rel *
@@ -513,8 +523,7 @@ Status validateEmInitialization(const MissingPolicy& policy, Extent d,
     return Status::failure(ErrorCode::ResourceLimit,
                            "Gaussian EM workspace exceeds configured limits");
   }
-  const auto system =
-      factorPsd(policy.initial_covariance->view(), policy.policy);
+  const auto system = factorPsd(initialCovariance.view(), policy.policy);
   if (!system) {
     return Status::failure(system.status().code(),
                            std::string(system.status().message()));
@@ -694,10 +703,10 @@ namespace detail {
 
 bool gaussianEmLikelihoodNondecreasing(long double current,
                                        long double candidate,
-                                       Scalar absoluteTolerance,
-                                       Scalar relativeTolerance) noexcept {
-  const long double tolerance = static_cast<long double>(absoluteTolerance) +
-                                static_cast<long double>(relativeTolerance) *
+                                       Scalar absolute_tolerance,
+                                       Scalar relative_tolerance) noexcept {
+  const long double tolerance = static_cast<long double>(absolute_tolerance) +
+                                static_cast<long double>(relative_tolerance) *
                                     std::max(1.0L, std::abs(current));
   return candidate - current >= -tolerance;
 }
@@ -728,10 +737,19 @@ inspectGaussianEmStep(const SampleView& sample, const MissingPolicy& policy,
     return fail<GaussianEmStepEvidence>(
         identified.status().code(), std::string(identified.status().message()));
   }
-  const Status shapeStatus = validateEmInitializationDimensions(policy, d);
-  if (!shapeStatus.ok()) {
-    return fail<GaussianEmStepEvidence>(shapeStatus.code(),
-                                        std::string(shapeStatus.message()));
+  if (!policy.initial_mean.has_value() ||
+      !policy.initial_covariance.has_value()) {
+    return fail<GaussianEmStepEvidence>(
+        ErrorCode::InvalidDomain,
+        "Gaussian EM requires both an initial mean and covariance");
+  }
+  const auto& initialMean = policy.initial_mean.value();
+  const auto& initialCovariance = policy.initial_covariance.value();
+  if (initialMean.size() != d || initialCovariance.rows() != d ||
+      initialCovariance.columns() != d) {
+    return fail<GaussianEmStepEvidence>(
+        ErrorCode::DimensionMismatch,
+        "Gaussian EM initialization dimensions differ from the sample");
   }
   const Status initialization = validateEmInitialization(policy, d, limits);
   if (!initialization.ok()) {
@@ -748,15 +766,15 @@ inspectGaussianEmStep(const SampleView& sample, const MissingPolicy& policy,
   workLimits.evaluations = evaluationCap;
   std::uint64_t evaluations = 0U;
   const auto before = observedLogLikelihood(
-      sample, policy.initial_mean->view(), policy.initial_covariance->view(),
-      policy.policy, evaluations, workLimits);
+      sample, initialMean.view(), initialCovariance.view(), policy.policy,
+      evaluations, workLimits);
   if (!before) {
     return fail<GaussianEmStepEvidence>(before.status().code(),
                                         std::string(before.status().message()));
   }
-  const auto candidate = emUpdate(sample, policy.initial_mean->view(),
-                                  policy.initial_covariance->view(),
-                                  policy.policy, evaluations, workLimits);
+  const auto candidate =
+      emUpdate(sample, initialMean.view(), initialCovariance.view(),
+               policy.policy, evaluations, workLimits);
   if (!candidate) {
     return fail<GaussianEmStepEvidence>(
         candidate.status().code(), std::string(candidate.status().message()));
