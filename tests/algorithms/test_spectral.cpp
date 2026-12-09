@@ -296,6 +296,7 @@ void coherenceIsBoundedAndRejectsUndefinedOrInconsistentBins() {
     close(roundoffBound.value().at(1U), 1.0);
   }
   spectrum.value().xx.at(1U) = 0.0;
+  spectrum.value().cross.at(1U) = {};
   VSS_CHECK(coherence(spectrum.value(), ample).status().code() ==
             ErrorCode::InvalidDomain);
   spectrum.value().xx.at(1U) = 0.0625;
