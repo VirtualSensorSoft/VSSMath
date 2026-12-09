@@ -6,7 +6,9 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
+#include <numbers>
 #include <optional>
+#include <statistics/MissingInternal.hpp>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
@@ -52,17 +54,24 @@ MissingPolicy selection(MissingMode mode) {
 }
 
 void selectedSamplesPreserveMaskProvenance() {
-  const Matrix values = matrix({{1.0, 10.0}, {3.0, 30.0}, {5.0, 50.0}});
+  const Matrix values = matrix({{1.0, 1.0},
+                                {3.0, std::numeric_limits<Scalar>::quiet_NaN()},
+                                {5.0, 5.0}});
   const std::array<std::uint8_t, 6U> mask{1U, 1U, 1U, 0U, 1U, 1U};
   const SampleView x{
       .rows = values.view(), .observation_shape = {}, .valid = mask};
 
+  // VSS-MATH-TRACEABILITY: C043 CASE-C043.sample-complete-rows
   const auto complete =
       sampleWithMissingPolicy(x, selection(MissingMode::complete_row), ample());
   VSS_CHECK(complete.hasValue());
   VSS_CHECK(complete.value().data.rows() == 2U);
   VSS_CHECK(complete.value().source_rows.view()[0U] == 0U);
   VSS_CHECK(complete.value().source_rows.view()[1U] == 2U);
+  VSS_CHECK(complete.value().data.at(0U, 0U) == 1.0);
+  VSS_CHECK(complete.value().data.at(0U, 1U) == 1.0);
+  VSS_CHECK(complete.value().data.at(1U, 0U) == 5.0);
+  VSS_CHECK(complete.value().data.at(1U, 1U) == 5.0);
   VSS_CHECK(complete.value().mask.view()[0U] == 1U);
 
   const auto pairwise =
@@ -92,10 +101,17 @@ void empiricalCovarianceModesRetainTheirSupportRules() {
       .rows = values.view(), .observation_shape = {}, .valid = mask};
   auto completePolicy = selection(MissingMode::complete_row);
   completePolicy.minimum_support = 2U;
+  // VSS-MATH-TRACEABILITY: C043 CASE-C043.covariance-complete-rows
   const auto complete = covarianceWithMissing(x, completePolicy, ample());
   VSS_CHECK(complete.hasValue());
   VSS_CHECK(std::abs(complete.value().value.at(0U, 0U) - 4.0) < 1.0e-12);
   VSS_CHECK(std::abs(complete.value().value.at(0U, 1U) - 4.0) < 1.0e-12);
+  VSS_CHECK(std::abs(complete.value().value.at(1U, 0U) - 4.0) < 1.0e-12);
+  VSS_CHECK(std::abs(complete.value().value.at(1U, 1U) - 4.0) < 1.0e-12);
+  const Scalar determinant =
+      complete.value().value.at(0U, 0U) * complete.value().value.at(1U, 1U) -
+      complete.value().value.at(0U, 1U) * complete.value().value.at(1U, 0U);
+  VSS_CHECK(determinant >= -1.0e-12);
   VSS_CHECK(complete.value().diagnostics.global.valid == 2U);
 
   const Matrix disjoint = matrix({{0.0, 0.0, 0.0},
@@ -145,7 +161,8 @@ void gaussianEmRequiresIdentifiableConvergedModel() {
   VSS_CHECK(!oneStep.hasValue());
   VSS_CHECK(oneStep.status().code() == ErrorCode::NoConvergence);
 
-  policy.policy.iteration.max_iterations = 20U;
+  // VSS-MATH-TRACEABILITY: C043 CASE-C043.em.stationarity-not-step-only
+  policy.policy.iteration.max_iterations = 2U;
   const auto fitted = covarianceWithMissing(
       SampleView{.rows = values.view(), .observation_shape = {}, .valid = {}},
       policy, ample());
@@ -167,6 +184,23 @@ void gaussianEmRequiresIdentifiableConvergedModel() {
 
   const Matrix separated = matrix({{1.0, 0.0}, {0.0, 2.0}});
   const std::array<std::uint8_t, 4U> separatedMask{1U, 0U, 0U, 1U};
+  // VSS-MATH-TRACEABILITY: C043 CASE-C043.correlation-unidentifiable
+  const Matrix independentCovariance = matrix({{1.0, 0.0}, {0.0, 1.0}});
+  const Matrix correlatedCovariance = matrix({{1.0, 0.5}, {0.5, 1.0}});
+  const auto observedLogLikelihood = [](ConstMatrixView covariance) {
+    constexpr std::array<Scalar, 2U> observedValues{1.0, 2.0};
+    Scalar likelihood = 0.0;
+    for (Index coordinate = 0U; coordinate < observedValues.size();
+         ++coordinate) {
+      const Scalar variance = covariance.at(coordinate, coordinate);
+      likelihood -= 0.5 * (std::log(2.0 * std::numbers::pi * variance) +
+                           (observedValues.at(coordinate) *
+                            observedValues.at(coordinate) / variance));
+    }
+    return likelihood;
+  };
+  VSS_CHECK(observedLogLikelihood(independentCovariance.view()) ==
+            observedLogLikelihood(correlatedCovariance.view()));
   policy.initial_mean = Vector(2U, 0.0);
   policy.initial_covariance = matrix({{1.0, 0.0}, {0.0, 1.0}});
   const auto unidentifiable =
@@ -177,7 +211,26 @@ void gaussianEmRequiresIdentifiableConvergedModel() {
   VSS_CHECK(!unidentifiable.hasValue());
   VSS_CHECK(unidentifiable.status().code() == ErrorCode::RankDeficient);
 
+  const Matrix connectedChain = matrix(
+      {{1.0, 2.0, 0.0}, {0.0, 1.0, 3.0}, {2.0, 0.0, 0.0}, {0.0, 2.0, 1.0}});
+  const std::array<std::uint8_t, 12U> chainMask{1U, 1U, 0U, 0U, 1U, 1U,
+                                                1U, 1U, 0U, 0U, 1U, 1U};
+  policy.initial_mean = Vector(3U, 0.0);
+  policy.initial_covariance =
+      matrix({{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}});
+  const auto chainUnidentifiable =
+      covarianceWithMissing(SampleView{.rows = connectedChain.view(),
+                                       .observation_shape = {},
+                                       .valid = chainMask},
+                            policy, ample());
+  VSS_CHECK(!chainUnidentifiable.hasValue());
+  VSS_CHECK(chainUnidentifiable.status().code() == ErrorCode::RankDeficient);
+
   const std::array<std::uint8_t, 4U> absentMask{1U, 0U, 1U, 0U};
+  policy.initial_mean = Vector(
+      std::array<Scalar, 2U>{0.0, std::numeric_limits<Scalar>::quiet_NaN()});
+  policy.initial_covariance = matrix({{1.0, 0.0}, {0.0, 1.0}});
+  // VSS-MATH-TRACEABILITY: C043 CASE-C043.em-whole-channel-absent
   const auto absent = covarianceWithMissing(SampleView{.rows = separated.view(),
                                                        .observation_shape = {},
                                                        .valid = absentMask},
@@ -185,15 +238,82 @@ void gaussianEmRequiresIdentifiableConvergedModel() {
   VSS_CHECK(!absent.hasValue());
   VSS_CHECK(absent.status().code() == ErrorCode::InsufficientSamples);
 
+  policy.initial_mean = Vector(std::array<Scalar, 2U>{0.0, 1234.0});
+  policy.initial_covariance = matrix({{1.0, 0.0}, {0.0, 16.0}});
+  const auto absentWithDifferentInitialization =
+      covarianceWithMissing(SampleView{.rows = separated.view(),
+                                       .observation_shape = {},
+                                       .valid = absentMask},
+                            policy, ample());
+  VSS_CHECK(!absentWithDifferentInitialization.hasValue());
+  VSS_CHECK(absentWithDifferentInitialization.status().code() ==
+            absent.status().code());
+  policy.initial_mean = std::nullopt;
+  policy.initial_covariance = std::nullopt;
+  const auto absentBeforeInitialization =
+      covarianceWithMissing(SampleView{.rows = separated.view(),
+                                       .observation_shape = {},
+                                       .valid = absentMask},
+                            policy, ample());
+  VSS_CHECK(!absentBeforeInitialization.hasValue());
+  VSS_CHECK(absentBeforeInitialization.status().code() ==
+            ErrorCode::InsufficientSamples);
+
   policy.initial_mean = Vector(1U, 0.0);
   policy.initial_covariance = matrix({{1.0}});
+  // VSS-MATH-TRACEABILITY: C043 CASE-C043.em.evaluation-budget
+  Limits zeroEvaluations = ample();
+  zeroEvaluations.evaluations = 0U;
+  const auto zeroBudget = covarianceWithMissing(
+      SampleView{.rows = values.view(), .observation_shape = {}, .valid = {}},
+      policy, zeroEvaluations);
+  VSS_CHECK(!zeroBudget.hasValue());
+  VSS_CHECK(zeroBudget.status().code() == ErrorCode::ResourceLimit);
   Limits capped = ample();
   capped.evaluations = 1U;
   const auto exhausted = covarianceWithMissing(
       SampleView{.rows = values.view(), .observation_shape = {}, .valid = {}},
       policy, capped);
   VSS_CHECK(!exhausted.hasValue());
-  VSS_CHECK(exhausted.status().code() == ErrorCode::NoConvergence);
+  VSS_CHECK(exhausted.status().code() == ErrorCode::ResourceLimit);
+}
+
+void gaussianEmStepMatchesIndependentLikelihoodAndScoreReferences() {
+  const Matrix values = matrix({{-1.0}, {1.0}});
+  auto policy = selection(MissingMode::gaussian_em);
+  policy.minimum_support = 2U;
+  policy.initial_mean = Vector(1U, 2.0);
+  policy.initial_covariance = matrix({{4.0}});
+  policy.policy.iteration = {.abs = 1.0e-12,
+                             .rel = 1.0e-12,
+                             .max_iterations = 1U,
+                             .max_evaluations = 100U,
+                             .bracket = std::nullopt};
+  const SampleView sample{
+      .rows = values.view(), .observation_shape = {}, .valid = {}};
+  const auto step = detail::inspectGaussianEmStep(sample, policy, ample());
+  VSS_CHECK(step.hasValue());
+  if (!step) {
+    return;
+  }
+  VSS_CHECK(std::abs(step.value().mean.at(0U)) <= 1.0e-12);
+  VSS_CHECK(std::abs(step.value().covariance.at(0U, 0U) - 1.0) <= 1.0e-12);
+  const Scalar expectedGain = std::log(4.0) + 0.25;
+  VSS_CHECK(std::abs((step.value().log_likelihood_after -
+                      step.value().log_likelihood_before) -
+                     expectedGain) <= 1.0e-12);
+  VSS_CHECK(step.value().effective_rows == 2U);
+  VSS_CHECK(step.value().mean_score_norm <= 1.0e-12);
+  VSS_CHECK(step.value().covariance_score_norm <= 1.0e-12);
+  VSS_CHECK(step.value().evaluations == 8U);
+
+  const long double optimum =
+      -std::log(2.0L * std::numbers::pi_v<long double>) - 1.0L;
+  const long double candidateVarianceFour = optimum - (std::log(4.0L) - 0.75L);
+  VSS_CHECK(std::abs((candidateVarianceFour - optimum) +
+                     (std::log(4.0L) - 0.75L)) <= 1.0e-18L);
+  VSS_CHECK(!detail::gaussianEmLikelihoodNondecreasing(
+      optimum, candidateVarianceFour, 1.0e-12, 1.0e-12));
 }
 
 } // namespace
@@ -202,4 +322,5 @@ int main() {
   selectedSamplesPreserveMaskProvenance();
   empiricalCovarianceModesRetainTheirSupportRules();
   gaussianEmRequiresIdentifiableConvergedModel();
+  gaussianEmStepMatchesIndependentLikelihoodAndScoreReferences();
 }

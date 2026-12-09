@@ -6,6 +6,7 @@
 #include <numbers>
 #include <optional>
 #include <span>
+#include <statistics/MissingInternal.hpp>
 #include <string>
 #include <utility>
 #include <vector>
@@ -454,8 +455,8 @@ bool positiveFinitePolicy(const SolvePolicy& policy) {
          policy.rank_rel >= 0.0;
 }
 
-Status validateEmInitialization(const MissingPolicy& policy, Extent d,
-                                Limits limits) {
+Status validateEmInitializationDimensions(const MissingPolicy& policy,
+                                          Extent d) {
   if (!policy.initial_mean || !policy.initial_covariance) {
     return Status::failure(
         ErrorCode::InvalidDomain,
@@ -467,6 +468,15 @@ Status validateEmInitialization(const MissingPolicy& policy, Extent d,
     return Status::failure(
         ErrorCode::DimensionMismatch,
         "Gaussian EM initialization dimensions differ from the sample");
+  }
+  return Status::success();
+}
+
+Status validateEmInitialization(const MissingPolicy& policy, Extent d,
+                                Limits limits) {
+  const Status dimensions = validateEmInitializationDimensions(policy, d);
+  if (!dimensions.ok()) {
+    return dimensions;
   }
   if (!positiveFinitePolicy(policy.policy) ||
       policy.policy.iteration.max_iterations == 0U ||
@@ -680,6 +690,105 @@ Result<EmParameters> emUpdate(const SampleView& sample, ConstVectorView mean,
 
 } // namespace
 
+namespace detail {
+
+bool gaussianEmLikelihoodNondecreasing(long double current,
+                                       long double candidate,
+                                       Scalar absoluteTolerance,
+                                       Scalar relativeTolerance) noexcept {
+  const long double tolerance = static_cast<long double>(absoluteTolerance) +
+                                static_cast<long double>(relativeTolerance) *
+                                    std::max(1.0L, std::abs(current));
+  return candidate - current >= -tolerance;
+}
+
+Result<GaussianEmStepEvidence>
+inspectGaussianEmStep(const SampleView& sample, const MissingPolicy& policy,
+                      Limits limits) {
+  if (policy.mode != MissingMode::gaussian_em) {
+    return fail<GaussianEmStepEvidence>(
+        ErrorCode::InvalidDomain,
+        "Gaussian EM step evidence requires gaussian_em mode");
+  }
+  const auto dimension = validateSample(sample, limits);
+  if (!dimension) {
+    return fail<GaussianEmStepEvidence>(
+        dimension.status().code(), std::string(dimension.status().message()));
+  }
+  const Extent d = dimension.value();
+  if (d > std::numeric_limits<Extent>::max() / d || d * d > limits.elements ||
+      d * d > limits.bytes / (sizeof(long double) * 16U)) {
+    return fail<GaussianEmStepEvidence>(
+        ErrorCode::ResourceLimit,
+        "Gaussian EM workspace exceeds configured limits");
+  }
+  const auto identified =
+      validateIdentifiability(sample, policy.minimum_support);
+  if (!identified) {
+    return fail<GaussianEmStepEvidence>(
+        identified.status().code(), std::string(identified.status().message()));
+  }
+  const Status shapeStatus = validateEmInitializationDimensions(policy, d);
+  if (!shapeStatus.ok()) {
+    return fail<GaussianEmStepEvidence>(shapeStatus.code(),
+                                        std::string(shapeStatus.message()));
+  }
+  const Status initialization = validateEmInitialization(policy, d, limits);
+  if (!initialization.ok()) {
+    return fail<GaussianEmStepEvidence>(initialization.code(),
+                                        std::string(initialization.message()));
+  }
+  const std::uint64_t evaluationCap = std::min<std::uint64_t>(
+      policy.policy.iteration.max_evaluations, limits.evaluations);
+  if (evaluationCap == 0U) {
+    return fail<GaussianEmStepEvidence>(
+        ErrorCode::ResourceLimit, "Gaussian EM evaluation budget is zero");
+  }
+  Limits workLimits = limits;
+  workLimits.evaluations = evaluationCap;
+  std::uint64_t evaluations = 0U;
+  const auto before = observedLogLikelihood(
+      sample, policy.initial_mean->view(), policy.initial_covariance->view(),
+      policy.policy, evaluations, workLimits);
+  if (!before) {
+    return fail<GaussianEmStepEvidence>(before.status().code(),
+                                        std::string(before.status().message()));
+  }
+  const auto candidate = emUpdate(sample, policy.initial_mean->view(),
+                                  policy.initial_covariance->view(),
+                                  policy.policy, evaluations, workLimits);
+  if (!candidate) {
+    return fail<GaussianEmStepEvidence>(
+        candidate.status().code(), std::string(candidate.status().message()));
+  }
+  const auto after =
+      observedLogLikelihood(sample, candidate.value().mean.view(),
+                            candidate.value().covariance.view(), policy.policy,
+                            evaluations, workLimits);
+  if (!after) {
+    return fail<GaussianEmStepEvidence>(after.status().code(),
+                                        std::string(after.status().message()));
+  }
+  const auto score = observedScore(sample, candidate.value().mean.view(),
+                                   candidate.value().covariance.view(),
+                                   policy.policy, evaluations, workLimits);
+  if (!score) {
+    return fail<GaussianEmStepEvidence>(score.status().code(),
+                                        std::string(score.status().message()));
+  }
+  return Result<GaussianEmStepEvidence>::success(GaussianEmStepEvidence{
+      .mean = candidate.value().mean,
+      .covariance = candidate.value().covariance,
+      .log_likelihood_before = before.value(),
+      .log_likelihood_after = after.value(),
+      .mean_score_norm = score.value().mean_norm,
+      .covariance_score_norm = score.value().covariance_norm,
+      .effective_rows = candidate.value().effective_rows,
+      .evaluations = evaluations});
+}
+
+} // namespace detail
+
 Result<SelectedSample> sampleWithMissingPolicy(const SampleView& x,
                                                const MissingPolicy& policy,
                                                Limits limits) {
@@ -799,6 +908,17 @@ Result<Estimate<Matrix>> covarianceWithMissing(const SampleView& x,
                                   "minimum support must be positive");
   }
   if (policy.mode == MissingMode::gaussian_em) {
+    if (d > std::numeric_limits<Extent>::max() / d || d * d > limits.elements ||
+        d * d > limits.bytes / (sizeof(long double) * 16U)) {
+      return fail<Estimate<Matrix>>(
+          ErrorCode::ResourceLimit,
+          "Gaussian EM workspace exceeds configured limits");
+    }
+    auto identified = validateIdentifiability(x, policy.minimum_support);
+    if (!identified) {
+      return fail<Estimate<Matrix>>(identified.status().code(),
+                                    std::string(identified.status().message()));
+    }
     if (policy.initial_mean.has_value() !=
         policy.initial_covariance.has_value()) {
       return fail<Estimate<Matrix>>(
@@ -811,26 +931,22 @@ Result<Estimate<Matrix>> covarianceWithMissing(const SampleView& x,
           ErrorCode::InvalidDomain,
           "Gaussian EM requires both initialization values");
     }
-    if (d > std::numeric_limits<Extent>::max() / d || d * d > limits.elements ||
-        d * d > limits.bytes / (sizeof(long double) * 16U)) {
+    const Status initializationDimensions =
+        validateEmInitializationDimensions(policy, d);
+    if (!initializationDimensions.ok()) {
       return fail<Estimate<Matrix>>(
-          ErrorCode::ResourceLimit,
-          "Gaussian EM workspace exceeds configured limits");
+          initializationDimensions.code(),
+          std::string(initializationDimensions.message()));
     }
     auto initialization = validateEmInitialization(policy, d, limits);
     if (!initialization.ok()) {
       return fail<Estimate<Matrix>>(initialization.code(),
                                     std::string(initialization.message()));
     }
-    auto identified = validateIdentifiability(x, policy.minimum_support);
-    if (!identified) {
-      return fail<Estimate<Matrix>>(identified.status().code(),
-                                    std::string(identified.status().message()));
-    }
     const std::uint64_t evaluationCap = std::min<std::uint64_t>(
         policy.policy.iteration.max_evaluations, limits.evaluations);
     if (evaluationCap == 0U) {
-      return fail<Estimate<Matrix>>(ErrorCode::NoConvergence,
+      return fail<Estimate<Matrix>>(ErrorCode::ResourceLimit,
                                     "Gaussian EM evaluation budget is zero");
     }
     Limits workLimits = limits;
@@ -842,12 +958,9 @@ Result<Estimate<Matrix>> covarianceWithMissing(const SampleView& x,
         observedLogLikelihood(x, mean.view(), covariance.view(), policy.policy,
                               evaluations, workLimits);
     if (!oldLikelihood) {
-      const ErrorCode code =
-          oldLikelihood.status().code() == ErrorCode::ResourceLimit
-              ? ErrorCode::NoConvergence
-              : oldLikelihood.status().code();
       return fail<Estimate<Matrix>>(
-          code, std::string(oldLikelihood.status().message()));
+          oldLikelihood.status().code(),
+          std::string(oldLikelihood.status().message()));
     }
     Scalar likelihood = oldLikelihood.value();
     auto currentSystem = factorPsd(covariance.view(), policy.policy);
@@ -863,12 +976,9 @@ Result<Estimate<Matrix>> covarianceWithMissing(const SampleView& x,
       auto candidate = emUpdate(x, mean.view(), covariance.view(),
                                 policy.policy, evaluations, workLimits);
       if (!candidate) {
-        const ErrorCode code =
-            candidate.status().code() == ErrorCode::ResourceLimit
-                ? ErrorCode::NoConvergence
-                : candidate.status().code();
         return fail<Estimate<Matrix>>(
-            code, std::string(candidate.status().message()));
+            candidate.status().code(),
+            std::string(candidate.status().message()));
       }
       auto candidateSystem =
           factorPsd(candidate.value().covariance.view(), policy.policy);
@@ -886,20 +996,19 @@ Result<Estimate<Matrix>> covarianceWithMissing(const SampleView& x,
           x, candidate.value().mean.view(), candidate.value().covariance.view(),
           policy.policy, evaluations, workLimits);
       if (!newLikelihood) {
-        const ErrorCode code =
-            newLikelihood.status().code() == ErrorCode::ResourceLimit
-                ? ErrorCode::NoConvergence
-                : newLikelihood.status().code();
         return fail<Estimate<Matrix>>(
-            code, std::string(newLikelihood.status().message()));
+            newLikelihood.status().code(),
+            std::string(newLikelihood.status().message()));
       }
+      const long double objectiveChange =
+          static_cast<long double>(newLikelihood.value()) - likelihood;
       const long double objectiveTolerance =
           static_cast<long double>(policy.policy.iteration.abs) +
           static_cast<long double>(policy.policy.iteration.rel) *
               std::max(1.0L, std::abs(static_cast<long double>(likelihood)));
-      const long double objectiveChange =
-          static_cast<long double>(newLikelihood.value()) - likelihood;
-      if (objectiveChange < -objectiveTolerance) {
+      if (!detail::gaussianEmLikelihoodNondecreasing(
+              likelihood, newLikelihood.value(), policy.policy.iteration.abs,
+              policy.policy.iteration.rel)) {
         return fail<Estimate<Matrix>>(
             ErrorCode::NoConvergence,
             "Gaussian EM observed likelihood decreased beyond tolerance");
@@ -929,10 +1038,7 @@ Result<Estimate<Matrix>> covarianceWithMissing(const SampleView& x,
                                  candidate.value().covariance.view(),
                                  policy.policy, evaluations, workLimits);
       if (!score) {
-        const ErrorCode code = score.status().code() == ErrorCode::ResourceLimit
-                                   ? ErrorCode::NoConvergence
-                                   : score.status().code();
-        return fail<Estimate<Matrix>>(code,
+        return fail<Estimate<Matrix>>(score.status().code(),
                                       std::string(score.status().message()));
       }
       const long double scoreTolerance =
