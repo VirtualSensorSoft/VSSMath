@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cmath>
+#include <exception>
 #include <initializer_list>
+#include <iostream>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -687,7 +689,7 @@ void generalizedLinearEstimation() {
 
 } // namespace
 
-int main() {
+int main() try {
   analyticSchurAndConditionalCovariance();
   exactDependenceAndIndexValidation();
   emptyConditioningReturnsOwnedLeadingBlock();
@@ -698,4 +700,7 @@ int main() {
   whiteningAndMahalanobis();
   generalizedLinearEstimation();
   return 0;
+} catch (const std::exception& error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }
