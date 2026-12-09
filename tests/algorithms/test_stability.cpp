@@ -59,6 +59,10 @@ int main() {
   const SeriesView missing(times.view(), rows.view(), gap, 1.0);
   const SeriesView wrongExtent(times.view(), rows.view(), shortMask, 1.0);
   const SeriesView wrongCadence(times.view(), rows.view(), {}, 2.0);
+  const Vector oneBadInteriorTime{
+      std::array<Scalar, 5U>{0.0, 1.0, 2.25, 3.0, 4.0}};
+  const SeriesView interiorCadenceMismatch(oneBadInteriorTime.view(),
+                                           rows.view(), {}, 1.0);
   if (!errorIs(allanDeviation(series, zero, mode, limits),
                ErrorCode::InvalidDomain) ||
       !errorIs(allanDeviation(series, tooLarge, mode, limits),
@@ -66,6 +70,8 @@ int main() {
       !errorIs(allanDeviation(missing, factors, mode, limits),
                ErrorCode::InvalidDomain) ||
       !errorIs(allanDeviation(wrongCadence, {}, mode, limits),
+               ErrorCode::InvalidDomain) ||
+      !errorIs(allanDeviation(interiorCadenceMismatch, factors, mode, limits),
                ErrorCode::InvalidDomain) ||
       !errorIs(allanDeviation(wrongExtent, factors, mode, limits),
                ErrorCode::DimensionMismatch) ||
@@ -116,6 +122,33 @@ int main() {
       ramp.value().deviation.at(0U) != ramp.value().deviation.at(2U) ||
       ramp.value().eligible_pairs.view()[1U] != 4U) {
     std::cerr << "Allan offset ramp and factor cache failed\n";
+    return 1;
+  }
+
+  const Vector referenceTimes{std::array<Scalar, 4U>{0.0, 1.0, 2.0, 3.0}};
+  Matrix referenceRows(4U, 1U);
+  for (Index i = 0U; i < 4U; ++i) {
+    referenceRows.at(i, 0U) = static_cast<Scalar>(i);
+  }
+  const SeriesView referenceRamp(referenceTimes.view(), referenceRows.view(),
+                                 {}, 1.0);
+  const std::array<Index, 2U> referenceFactors{1U, 2U};
+  const auto acceptedRamp = allanDeviation(referenceRamp, referenceFactors,
+                                           AllanKind::overlapping, limits);
+  if (!acceptedRamp ||
+      std::abs(acceptedRamp.value().deviation.at(0U) - std::sqrt(0.5)) >
+          1e-12 ||
+      std::abs(acceptedRamp.value().deviation.at(1U) - std::numbers::sqrt2) >
+          1e-12 ||
+      std::abs(acceptedRamp.value().deviation.at(0U) *
+                   acceptedRamp.value().deviation.at(0U) -
+               0.5) > 1e-12 ||
+      std::abs(acceptedRamp.value().deviation.at(1U) *
+                   acceptedRamp.value().deviation.at(1U) -
+               2.0) > 1e-12 ||
+      acceptedRamp.value().eligible_pairs.view()[0U] != 3U ||
+      acceptedRamp.value().eligible_pairs.view()[1U] != 1U) {
+    std::cerr << "Accepted Allan affine-ramp references failed\n";
     return 1;
   }
 
