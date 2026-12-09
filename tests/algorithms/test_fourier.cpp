@@ -120,6 +120,11 @@ void realTransformsPreserveOddAndEvenPackedConventions() {
     const auto restored =
         irfft(packedEven.value().view(), 4U, generousLimits());
     VSS_CHECK(restored.hasValue());
+    if (restored) {
+      for (std::size_t i = 0U; i < even.size(); ++i) {
+        VSS_CHECK(std::abs(restored.value().at(i) - even.at(i)) < 1.0e-12);
+      }
+    }
   }
 
   const Scalar endpointTolerance =
@@ -164,7 +169,7 @@ void malformedAndOverBudgetInputsFailBeforePublishingResults() {
   VSS_CHECK(!unrepresentableReal.hasValue());
   VSS_CHECK(unrepresentableReal.status().code() == ErrorCode::NonFiniteResult);
 
-  const std::array<Complex, 1> shortBins{{{1.0, 0.0}}};
+  const std::array<Complex, 1> shortBins{{{1.0, 0.1}}};
   const auto wrongSize = irfft(shortBins, 4U, generousLimits());
   VSS_CHECK(!wrongSize.hasValue());
   VSS_CHECK(wrongSize.status().code() == ErrorCode::DimensionMismatch);
@@ -266,6 +271,21 @@ void bluesteinHandlesLongPrimeLengthAndHonorsPaddedExtentLimit() {
                     .evaluations = std::numeric_limits<std::uint64_t>::max()});
       VSS_CHECK(!byteDenied.hasValue());
       VSS_CHECK(byteDenied.status().code() == ErrorCode::ResourceLimit);
+
+      const std::size_t peakComplex =
+          2U * padded > padded + n ? 2U * padded : padded + n;
+      const std::size_t peakBytes = peakComplex * sizeof(Complex);
+      const auto peakBudgetAccepted = fft(
+          impulse, {.elements = padded,
+                    .bytes = peakBytes,
+                    .evaluations = std::numeric_limits<std::uint64_t>::max()});
+      VSS_CHECK(peakBudgetAccepted.hasValue());
+      const auto oneByteBelowPeak = fft(
+          impulse, {.elements = padded,
+                    .bytes = peakBytes - 1U,
+                    .evaluations = std::numeric_limits<std::uint64_t>::max()});
+      VSS_CHECK(!oneByteBelowPeak.hasValue());
+      VSS_CHECK(oneByteBelowPeak.status().code() == ErrorCode::ResourceLimit);
     }
   }
 }
