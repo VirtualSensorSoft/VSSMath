@@ -180,6 +180,15 @@ bool scaledDot(Index count, Left left, Right right, Wide& result) {
 
   Wide sum = 0.0L;
   Wide correction = 0.0L;
+  const auto accumulate = [&](Wide term) {
+    const Wide next = sum + term;
+    if (std::abs(sum) >= std::abs(term)) {
+      correction += (sum - next) + term;
+    } else {
+      correction += (term - next) + sum;
+    }
+    sum = next;
+  };
   for (Index index = 0U; index < count; ++index) {
     const Wide lhs = left(index);
     const Wide rhs = right(index);
@@ -191,14 +200,10 @@ bool scaledDot(Index count, Left left, Right right, Wide& result) {
     const Wide lhsFraction = std::frexp(lhs, &lhsExponent);
     const Wide rhsFraction = std::frexp(rhs, &rhsExponent);
     const int exponent = lhsExponent + rhsExponent - maximumExponent;
-    const Wide term = std::ldexp(lhsFraction * rhsFraction, exponent);
-    const Wide next = sum + term;
-    if (std::abs(sum) >= std::abs(term)) {
-      correction += (sum - next) + term;
-    } else {
-      correction += (term - next) + sum;
-    }
-    sum = next;
+    const Wide product = lhsFraction * rhsFraction;
+    const Wide productError = std::fma(lhsFraction, rhsFraction, -product);
+    accumulate(std::ldexp(product, exponent));
+    accumulate(std::ldexp(productError, exponent));
   }
   const Wide normalized = sum + correction;
   result = std::ldexp(normalized, maximumExponent);

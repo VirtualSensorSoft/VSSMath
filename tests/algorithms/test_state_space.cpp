@@ -3,8 +3,10 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <exception>
 #include <iostream>
 #include <limits>
+#include <numbers>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
@@ -12,6 +14,7 @@
 #include <vss/math/MatrixView.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/VectorView.hpp>
+#include <vss/math/covariance/Covariance.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
 #include <vss/math/signal/StateSpace.hpp>
 
@@ -148,6 +151,23 @@ void predictionSupportsZeroExtentStateAndOutput() {
   VSS_CHECK(toEmpty.value().covariance.columns() == 0U);
 }
 
+void predictionPreservesFiniteResultWhenUnscaledProductsOverflow() {
+  const StateEstimate prior{Vector(2U, 0.0), Matrix(2U, 2U, 1.0e200)};
+  Matrix transition(1U, 2U, 0.0);
+  transition.at(0U, 0U) = 1.0e150;
+  transition.at(0U, 1U) = -1.0e150;
+  const auto prediction =
+      stateSpacePredict(prior, transition.view(), Vector(1U, 0.0).view(),
+                        Matrix(1U, 1U, 0.0).view(), ample);
+  VSS_CHECK(prediction.hasValue());
+  close(prediction.value().covariance.at(0U, 0U), 0.0);
+  const auto diagnostics =
+      covariance::analyzeCovariance(prediction.value().covariance.view());
+  VSS_CHECK(diagnostics.hasValue());
+  VSS_CHECK(diagnostics.value().classification() ==
+            covariance::CovarianceClassification::PositiveSemidefinite);
+}
+
 void innovationUpdateUsesJosephCovarianceAndPreservesDiagnostics() {
   const StateEstimate prior{Vector(1U, 3.0), Matrix(1U, 1U, 9.0)};
   const Vector observation(1U, 7.0);
@@ -164,6 +184,70 @@ void innovationUpdateUsesJosephCovarianceAndPreservesDiagnostics() {
   close(update.value().diagnostics.squared_mahalanobis, 4.0 / 3.0);
   VSS_CHECK(update.value().diagnostics.rank == 1U);
   VSS_CHECK(!update.value().diagnostics.log_likelihood.has_value());
+}
+
+void innovationUpdateAcceptsRoundoffAroundSingularJosephPosterior() {
+  const Scalar quarterEpsilon =
+      std::pow(std::numeric_limits<Scalar>::epsilon(), 0.25);
+  const Vector observation(1U, -1.0);
+  Matrix observationMap(1U, 2U, 0.0);
+  observationMap.at(0U, 0U) = 1.0;
+  const Matrix exactObservationNoise(1U, 1U, 0.0);
+
+  for (const Scalar direction : {-1.0, 1.0}) {
+    const Scalar variance =
+        std::exp(std::numbers::ln2 + direction * quarterEpsilon);
+    const StateEstimate prior{Vector(2U, 0.0), Matrix(2U, 2U, variance)};
+    const auto update =
+        innovationUpdate(prior, observation.view(), observationMap.view(),
+                         exactObservationNoise.view(), solvePolicy(), ample);
+    VSS_CHECK(update.hasValue());
+    const auto& posteriorCovariance = update.value().posterior.covariance;
+    const auto posteriorDiagnostics =
+        covariance::analyzeCovariance(posteriorCovariance.view());
+    VSS_CHECK(posteriorDiagnostics.hasValue());
+    VSS_CHECK(posteriorDiagnostics.value().classification() ==
+              covariance::CovarianceClassification::PositiveSemidefinite);
+    if (direction < 0.0) {
+      VSS_CHECK(posteriorCovariance.at(0U, 0U) > 0.0);
+    }
+
+    const StateEstimate reused = update.value().posterior;
+    Matrix identity(2U, 2U, 0.0);
+    identity.at(0U, 0U) = 1.0;
+    identity.at(1U, 1U) = 1.0;
+    const auto prediction =
+        stateSpacePredict(reused, identity.view(), Vector(2U, 0.0).view(),
+                          Matrix(2U, 2U, 0.0).view(), ample);
+    VSS_CHECK(prediction.hasValue());
+    const auto reusedDiagnostics =
+        covariance::analyzeCovariance(prediction.value().covariance.view());
+    VSS_CHECK(reusedDiagnostics.hasValue());
+
+    for (const int exponent : {-800, -100, 0, 100, 800}) {
+      const Scalar scaledVariance = std::scalbn(variance, exponent);
+      const StateEstimate scaledPrior{Vector(2U, 0.0),
+                                      Matrix(2U, 2U, scaledVariance)};
+      const auto scaledUpdate = innovationUpdate(
+          scaledPrior, observation.view(), observationMap.view(),
+          exactObservationNoise.view(), solvePolicy(), ample);
+      VSS_CHECK(scaledUpdate.hasValue());
+      const auto scaledDiagnostics = covariance::analyzeCovariance(
+          scaledUpdate.value().posterior.covariance.view());
+      VSS_CHECK(scaledDiagnostics.hasValue());
+      VSS_CHECK(scaledDiagnostics.value().classification() ==
+                covariance::CovarianceClassification::PositiveSemidefinite);
+    }
+  }
+
+  const Scalar variance = std::exp(std::numbers::ln2 - quarterEpsilon);
+  Matrix indefiniteCovariance(2U, 2U, variance);
+  indefiniteCovariance.at(1U, 1U) -= 1.0e-4;
+  const StateEstimate indefinitePrior{Vector(2U, 0.0), indefiniteCovariance};
+  fails(innovationUpdate(indefinitePrior, observation.view(),
+                         observationMap.view(), exactObservationNoise.view(),
+                         solvePolicy(), ample),
+        ErrorCode::NotPositiveSemidefinite);
 }
 
 void innovationUpdateSupportsRedundantExactObservations() {
@@ -401,11 +485,13 @@ void stateSpaceRejectsFiniteInputsWithUnrepresentableResults() {
 
 } // namespace
 
-int main() {
+int main() try {
   predictionMatchesScalarAndRectangularContracts();
   predictionPreservesDriftCrossCovarianceAndAddsProcessNoiseOnce();
+  predictionPreservesFiniteResultWhenUnscaledProductsOverflow();
   predictionSupportsZeroExtentStateAndOutput();
   innovationUpdateUsesJosephCovarianceAndPreservesDiagnostics();
+  innovationUpdateAcceptsRoundoffAroundSingularJosephPosterior();
   innovationUpdateSupportsRedundantExactObservations();
   innovationUpdateHandlesMixedSupportAndRankZeroCases();
   innovationUpdateWithNoObservationsLeavesPriorUnchanged();
@@ -413,4 +499,8 @@ int main() {
   innovationStatisticsHandlesSupportEmptyAndFailureCases();
   stateSpaceValidatesShapesCovariancesFinitenessAndResources();
   stateSpaceRejectsFiniteInputsWithUnrepresentableResults();
+  return 0;
+} catch (const std::exception& error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }
