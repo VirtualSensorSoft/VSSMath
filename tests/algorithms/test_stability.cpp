@@ -138,7 +138,7 @@ int main() {
   if (!acceptedRamp ||
       std::abs(acceptedRamp.value().deviation.at(0U) - std::sqrt(0.5)) >
           1e-12 ||
-      std::abs(acceptedRamp.value().deviation.at(1U) - std::sqrt(2.0)) >
+      std::abs(acceptedRamp.value().deviation.at(1U) - std::numbers::sqrt2) >
           1e-12 ||
       std::abs(acceptedRamp.value().deviation.at(0U) *
                    acceptedRamp.value().deviation.at(0U) -
