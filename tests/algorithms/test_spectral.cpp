@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <complex>
 #include <iostream>
 #include <limits>
 #include <vss/math/Core.hpp>
