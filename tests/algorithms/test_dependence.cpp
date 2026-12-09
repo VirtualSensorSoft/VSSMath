@@ -35,6 +35,19 @@ Vector vector(std::initializer_list<Scalar> values) {
   return Vector(std::span<const Scalar>{values.begin(), values.size()});
 }
 
+Scalar denseToeplitzMeanVariance(std::span<const Scalar> autocovariance) {
+  VSS_CHECK(!autocovariance.empty());
+  const auto count = static_cast<Scalar>(autocovariance.size());
+  Scalar sum = 0.0;
+  for (Index row = 0U; row < autocovariance.size(); ++row) {
+    for (Index column = 0U; column < autocovariance.size(); ++column) {
+      const Index lag = row < column ? column - row : row - column;
+      sum += autocovariance[lag];
+    }
+  }
+  return sum / (count * count);
+}
+
 SolvePolicy solvePolicy(Index maximumIterations = 64U) {
   SolvePolicy result{};
   result.iteration.max_iterations = maximumIterations;
@@ -340,11 +353,14 @@ void crossDependenceScalesExtremeFiniteInputs() {
 }
 
 void meanVarianceWithAutocorrelationMatchesReferenceCases() {
-  const Vector finiteWindow = vector({1.0, 0.5, 0.25});
+  const std::array<Scalar, 3U> finiteWindow{1.0, 0.5, 0.25};
+  const Vector finiteWindowSamples = vector({1.0, 0.5, 0.25});
   const auto finiteWindowResult =
-      meanVarianceWithAutocorrelation(finiteWindow.view(), 3U);
+      meanVarianceWithAutocorrelation(finiteWindowSamples.view(), 3U);
   VSS_CHECK(finiteWindowResult);
-  VSS_CHECK(std::abs(finiteWindowResult.value() - (11.0 / 18.0)) < 1.0e-12);
+  const Scalar denseReference = denseToeplitzMeanVariance(finiteWindow);
+  VSS_CHECK(std::abs(finiteWindowResult.value() - denseReference) < 1.0e-12);
+  VSS_CHECK(std::abs(denseReference - (11.0 / 18.0)) < 1.0e-12);
 
   const Vector nf07 = vector({4.0, 2.0, 1.0, 0.5, 0.25});
   const auto nf07Result = meanVarianceWithAutocorrelation(nf07.view(), 5U);
@@ -472,6 +488,20 @@ void temporalEffectiveSampleSizeMatchesReferenceCases() {
   const auto aboveCount =
       temporalEffectiveSampleSize(negativeCorrelation.view(), 2U);
   VSS_CHECK(aboveCount && aboveCount.value().value > 2.0);
+  VSS_CHECK(std::abs(aboveCount.value().value - (8.0 / 3.0)) < 1.0e-12);
+
+  const std::array<Scalar, 2U> perfectNegativeCorrelation{1.0, -0.5};
+  const Vector perfectNegativeSamples = vector({1.0, -0.5});
+  const auto perfectNegative =
+      temporalEffectiveSampleSize(perfectNegativeSamples.view(), 2U);
+  VSS_CHECK(perfectNegative);
+  const Scalar denseMeanVariance =
+      denseToeplitzMeanVariance(perfectNegativeCorrelation);
+  VSS_CHECK(std::abs(denseMeanVariance - 0.25) < 1.0e-12);
+  VSS_CHECK(std::abs(perfectNegative.value().value -
+                     (perfectNegativeCorrelation[0U] / denseMeanVariance)) <
+            1.0e-12);
+  VSS_CHECK(std::abs(perfectNegative.value().value - 4.0) < 1.0e-12);
 }
 
 void temporalEffectiveSampleSizeRejectsInvalidInputs() {
