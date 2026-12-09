@@ -3,8 +3,10 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <exception>
 #include <iostream>
 #include <limits>
+#include <numbers>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
@@ -194,7 +196,7 @@ void innovationUpdateAcceptsRoundoffAroundSingularJosephPosterior() {
 
   for (const Scalar direction : {-1.0, 1.0}) {
     const Scalar variance =
-        std::exp(std::log(2.0) + direction * quarterEpsilon);
+        std::exp(std::numbers::ln2 + direction * quarterEpsilon);
     const StateEstimate prior{Vector(2U, 0.0), Matrix(2U, 2U, variance)};
     const auto update =
         innovationUpdate(prior, observation.view(), observationMap.view(),
@@ -238,7 +240,7 @@ void innovationUpdateAcceptsRoundoffAroundSingularJosephPosterior() {
     }
   }
 
-  const Scalar variance = std::exp(std::log(2.0) - quarterEpsilon);
+  const Scalar variance = std::exp(std::numbers::ln2 - quarterEpsilon);
   Matrix indefiniteCovariance(2U, 2U, variance);
   indefiniteCovariance.at(1U, 1U) -= 1.0e-4;
   const StateEstimate indefinitePrior{Vector(2U, 0.0), indefiniteCovariance};
@@ -483,7 +485,7 @@ void stateSpaceRejectsFiniteInputsWithUnrepresentableResults() {
 
 } // namespace
 
-int main() {
+int main() try {
   predictionMatchesScalarAndRectangularContracts();
   predictionPreservesDriftCrossCovarianceAndAddsProcessNoiseOnce();
   predictionPreservesFiniteResultWhenUnscaledProductsOverflow();
@@ -497,4 +499,8 @@ int main() {
   innovationStatisticsHandlesSupportEmptyAndFailureCases();
   stateSpaceValidatesShapesCovariancesFinitenessAndResources();
   stateSpaceRejectsFiniteInputsWithUnrepresentableResults();
+  return 0;
+} catch (const std::exception& error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }
