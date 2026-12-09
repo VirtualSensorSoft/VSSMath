@@ -37,7 +37,7 @@ Vector vector(std::initializer_list<Scalar> values) {
 
 Scalar denseToeplitzMeanVariance(std::span<const Scalar> autocovariance) {
   VSS_CHECK(!autocovariance.empty());
-  const Scalar count = static_cast<Scalar>(autocovariance.size());
+  const auto count = static_cast<Scalar>(autocovariance.size());
   Scalar sum = 0.0;
   for (Index row = 0U; row < autocovariance.size(); ++row) {
     for (Index column = 0U; column < autocovariance.size(); ++column) {
