@@ -4,7 +4,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <initializer_list>
+#include <iostream>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -318,9 +320,13 @@ void gaussianEmStepMatchesIndependentLikelihoodAndScoreReferences() {
 
 } // namespace
 
-int main() {
+int main() try {
   selectedSamplesPreserveMaskProvenance();
   empiricalCovarianceModesRetainTheirSupportRules();
   gaussianEmRequiresIdentifiableConvergedModel();
   gaussianEmStepMatchesIndependentLikelihoodAndScoreReferences();
+  return 0;
+} catch (const std::exception& error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }
