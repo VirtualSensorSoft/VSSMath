@@ -266,6 +266,21 @@ void bluesteinHandlesLongPrimeLengthAndHonorsPaddedExtentLimit() {
                     .evaluations = std::numeric_limits<std::uint64_t>::max()});
       VSS_CHECK(!byteDenied.hasValue());
       VSS_CHECK(byteDenied.status().code() == ErrorCode::ResourceLimit);
+
+      const std::size_t peakComplex =
+          2U * padded > padded + n ? 2U * padded : padded + n;
+      const std::size_t peakBytes = peakComplex * sizeof(Complex);
+      const auto peakBudgetAccepted = fft(
+          impulse, {.elements = padded,
+                    .bytes = peakBytes,
+                    .evaluations = std::numeric_limits<std::uint64_t>::max()});
+      VSS_CHECK(peakBudgetAccepted.hasValue());
+      const auto oneByteBelowPeak = fft(
+          impulse, {.elements = padded,
+                    .bytes = peakBytes - 1U,
+                    .evaluations = std::numeric_limits<std::uint64_t>::max()});
+      VSS_CHECK(!oneByteBelowPeak.hasValue());
+      VSS_CHECK(oneByteBelowPeak.status().code() == ErrorCode::ResourceLimit);
     }
   }
 }
