@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cmath>
+#include <exception>
 #include <initializer_list>
+#include <iostream>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -421,6 +423,27 @@ void generalizedLinearEstimation() {
   VSS_CHECK(std::abs(required(identityEstimate.value().covariance).at(1U, 1U) -
                      2.0) < 1.0e-11);
 
+  const Matrix acceptedCorrelatedObservations = matrix({{1.0}, {3.0}});
+  const Matrix acceptedCorrelatedCovariance = matrix({{4.0, 3.0}, {3.0, 9.0}});
+  const auto acceptedCorrelated = vss::math::linear::generalizedLinearEstimate(
+      identity.view(), acceptedCorrelatedObservations.view(),
+      acceptedCorrelatedCovariance.view(), supported, limits);
+  VSS_CHECK(acceptedCorrelated.hasValue());
+  VSS_CHECK(std::abs(acceptedCorrelated.value().parameters.at(0U, 0U) - 1.0) <
+            1.0e-11);
+  VSS_CHECK(std::abs(acceptedCorrelated.value().parameters.at(1U, 0U) - 3.0) <
+            1.0e-11);
+  const auto& acceptedCorrelatedResultCovariance =
+      required(acceptedCorrelated.value().covariance);
+  VSS_CHECK(std::abs(acceptedCorrelatedResultCovariance.at(0U, 0U) - 4.0) <
+            1.0e-11);
+  VSS_CHECK(std::abs(acceptedCorrelatedResultCovariance.at(0U, 1U) - 3.0) <
+            1.0e-11);
+  VSS_CHECK(std::abs(acceptedCorrelatedResultCovariance.at(1U, 0U) - 3.0) <
+            1.0e-11);
+  VSS_CHECK(std::abs(acceptedCorrelatedResultCovariance.at(1U, 1U) - 9.0) <
+            1.0e-11);
+
   const Matrix intercept = matrix({{1.0}, {1.0}});
   const Matrix pair = matrix({{1.0}, {3.0}});
   const Matrix shared = matrix({{4.0, 1.0}, {1.0, 1.0}});
@@ -489,6 +512,33 @@ void generalizedLinearEstimation() {
                          mixed.value().residual_norms.at(1U) -
                      1.8) < 1.0e-11);
 
+  const Matrix acceptedMixedDesign =
+      matrix({{1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}});
+  const Matrix acceptedMixedObservations =
+      matrix({{1.0, 2.0}, {5.0, 4.0}, {3.0, -1.0}});
+  const Matrix acceptedMixedCovariance =
+      matrix({{1.0, 0.0, 0.0}, {0.0, 4.0, 0.0}, {0.0, 0.0, 0.0}});
+  const auto acceptedMixed = vss::math::linear::generalizedLinearEstimate(
+      acceptedMixedDesign.view(), acceptedMixedObservations.view(),
+      acceptedMixedCovariance.view(), supported, limits);
+  VSS_CHECK(acceptedMixed.hasValue());
+  VSS_CHECK(std::abs(acceptedMixed.value().parameters.at(0U, 0U) - 1.2) <
+            1.0e-11);
+  VSS_CHECK(std::abs(acceptedMixed.value().parameters.at(0U, 1U) - 2.6) <
+            1.0e-11);
+  VSS_CHECK(acceptedMixed.value().parameters.at(1U, 0U) == 3.0);
+  VSS_CHECK(acceptedMixed.value().parameters.at(1U, 1U) == -1.0);
+  const auto& acceptedMixedResultCovariance =
+      required(acceptedMixed.value().covariance);
+  VSS_CHECK(std::abs(acceptedMixedResultCovariance.at(0U, 0U) - 0.8) < 1.0e-11);
+  VSS_CHECK(std::abs(acceptedMixedResultCovariance.at(0U, 1U)) < 1.0e-11);
+  VSS_CHECK(std::abs(acceptedMixedResultCovariance.at(1U, 0U)) < 1.0e-11);
+  VSS_CHECK(acceptedMixedResultCovariance.at(1U, 1U) == 0.0);
+  VSS_CHECK(std::abs(acceptedMixed.value().residual_norms.at(0U) -
+                     std::sqrt(0.2)) < 1.0e-11);
+  VSS_CHECK(std::abs(acceptedMixed.value().residual_norms.at(1U) -
+                     std::sqrt(1.8)) < 1.0e-11);
+
   const Matrix duplicate = matrix({{1.0, 1.0}});
   const Matrix one = matrix({{2.0}});
   const Matrix unit = matrix({{1.0}});
@@ -509,6 +559,34 @@ void generalizedLinearEstimation() {
       std::abs(required(unidentified.value().identified_basis).at(0U, 0U) *
                    required(unidentified.value().identified_basis).at(0U, 0U) -
                0.5) < 1.0e-11);
+
+  const Matrix acceptedDuplicate = matrix({{1.0, 1.0}, {1.0, 1.0}});
+  const Matrix acceptedInconsistentObservations = matrix({{1.0}, {3.0}});
+  const Matrix acceptedIdentityCovariance = matrix({{1.0, 0.0}, {0.0, 1.0}});
+  SolvePolicy minimumNorm = policy();
+  minimumNorm.rank = RankPolicy::minimum_norm;
+  const auto acceptedUnidentified =
+      vss::math::linear::generalizedLinearEstimate(
+          acceptedDuplicate.view(), acceptedInconsistentObservations.view(),
+          acceptedIdentityCovariance.view(), minimumNorm, limits);
+  VSS_CHECK(acceptedUnidentified.hasValue());
+  VSS_CHECK(acceptedUnidentified.value().rank == 1U);
+  VSS_CHECK(!acceptedUnidentified.value().covariance.has_value());
+  VSS_CHECK(std::abs(acceptedUnidentified.value().parameters.at(0U, 0U) - 1.0) <
+            1.0e-11);
+  VSS_CHECK(std::abs(acceptedUnidentified.value().parameters.at(1U, 0U) - 1.0) <
+            1.0e-11);
+  VSS_CHECK(std::abs(acceptedUnidentified.value().residual_norms.at(0U) -
+                     std::sqrt(2.0)) < 1.0e-11);
+  const auto& acceptedIdentifiedBasis =
+      required(acceptedUnidentified.value().identified_basis);
+  VSS_CHECK(acceptedIdentifiedBasis.rows() == 2U);
+  VSS_CHECK(acceptedIdentifiedBasis.columns() == 1U);
+  VSS_CHECK(std::abs(acceptedIdentifiedBasis.at(0U, 0U) -
+                     acceptedIdentifiedBasis.at(1U, 0U)) < 1.0e-11);
+  VSS_CHECK(std::abs(acceptedIdentifiedBasis.at(0U, 0U) *
+                         acceptedIdentifiedBasis.at(0U, 0U) -
+                     0.5) < 1.0e-11);
 
   const Matrix invalidCovariance = matrix({{1.0, 2.0}, {2.0, 1.0}});
   const auto invalid = vss::math::linear::generalizedLinearEstimate(
@@ -611,7 +689,7 @@ void generalizedLinearEstimation() {
 
 } // namespace
 
-int main() {
+int main() try {
   analyticSchurAndConditionalCovariance();
   exactDependenceAndIndexValidation();
   emptyConditioningReturnsOwnedLeadingBlock();
@@ -622,4 +700,7 @@ int main() {
   whiteningAndMahalanobis();
   generalizedLinearEstimation();
   return 0;
+} catch (const std::exception& error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }
