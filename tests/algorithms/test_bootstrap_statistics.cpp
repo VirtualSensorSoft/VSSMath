@@ -92,6 +92,16 @@ void bootstrapReturnsPercentileAndBasicIntervals() {
     VSS_CHECK(monteCarloError.value().at(0U) == 0.0);
   }
 
+  const Matrix acceptedRows(4U, 1U, 4.0);
+  probability::Rng acceptedRng(17U);
+  const auto accepted = bootstrapEstimate(sample(acceptedRows), mean,
+                                          percentile, acceptedRng, ample());
+  VSS_CHECK(accepted.hasValue());
+  if (accepted) {
+    VSS_CHECK(accepted.value().intervals.at(0U, 0U) == 4.0);
+    VSS_CHECK(accepted.value().intervals.at(0U, 1U) == 4.0);
+  }
+
   BootstrapPolicy basic = percentile;
   basic.interval = QuantileInterval::basic;
   probability::Rng basicRng(17U);
@@ -214,3 +224,6 @@ int main() {
   bootstrapUsesTheSpecifiedSeedStreamAndBasicIntervalFormula();
   bootstrapHonorsInvalidDrawPolicyWithoutRetrying();
 }
+
+// VSS-MATH-TRACEABILITY: C040 CASE-C040.bootstrap.basic
+// VSS-MATH-TRACEABILITY: C040 CASE-C040.bootstrap.constant

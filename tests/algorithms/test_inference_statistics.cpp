@@ -64,6 +64,41 @@ void varianceIntervalRejectsInvalidPremisesAndUnrepresentableEndpoints() {
   VSS_CHECK(overflow.status().code() == ErrorCode::NonFiniteResult);
 }
 
+void varianceIntervalMatchesBothAcceptedNinetyFivePercentFixtures() {
+  const auto chiSquareAnchor =
+      varianceConfidenceInterval(2.0, 3U, 0.95, NormalIID{true});
+  VSS_CHECK(chiSquareAnchor.hasValue());
+  if (chiSquareAnchor) {
+    // For two degrees of freedom, chi-square quantiles are exactly
+    // -2*log(1-p); independent references are not obtained from VSSMath.
+    const Scalar lowerReference = 4.0 / (-2.0 * std::log(0.025));
+    const Scalar upperReference = 4.0 / (-2.0 * std::log(0.975));
+    VSS_CHECK(std::abs(chiSquareAnchor.value().lower - lowerReference) <=
+              2.0e-12 + 2.0e-12 * std::abs(lowerReference));
+    VSS_CHECK(std::abs(chiSquareAnchor.value().upper - upperReference) <=
+              2.0e-12 + 2.0e-12 * std::abs(upperReference));
+    VSS_CHECK(std::abs(chiSquareAnchor.value().lower - 0.54217006136363358) <=
+              2.0e-12);
+    VSS_CHECK(std::abs(chiSquareAnchor.value().upper - 78.99578041041442) <=
+              2.0e-10);
+  }
+
+  const auto varianceInterval =
+      varianceConfidenceInterval(4.0, 4U, 0.95, NormalIID{true});
+  VSS_CHECK(varianceInterval.hasValue());
+  if (varianceInterval) {
+    // Independent 80-digit mpmath references, cross-checked with SciPy 1.16.3:
+    // chi-square(3) quantiles at .025 and .975 are 0.215795282623897868...
+    // and 9.348403604496147796..., respectively.
+    VSS_CHECK(std::abs(varianceInterval.value().lower - 1.2836416256384735) <=
+              2.0e-12 + 2.0e-12 * 1.2836416256384735);
+    VSS_CHECK(std::abs(varianceInterval.value().upper - 55.608259152329964) <=
+              2.0e-12 + 2.0e-12 * 55.608259152329964);
+    VSS_CHECK(varianceInterval.value().lower < 2.0);
+    VSS_CHECK(varianceInterval.value().upper > 2.0);
+  }
+}
+
 void hotellingT2MatchesExactBivariateReference() {
   Matrix rows(4U, 2U);
   rows.at(0U, 0U) = 1.0;
@@ -585,6 +620,7 @@ void stationarityAdfRejectsInsufficientRankAndInvalidResults() {
 
 int main() {
   varianceIntervalUsesExactNormalIidChiSquareQuantiles();
+  varianceIntervalMatchesBothAcceptedNinetyFivePercentFixtures();
   varianceIntervalRejectsInvalidPremisesAndUnrepresentableEndpoints();
   hotellingT2MatchesExactBivariateReference();
   hotellingT2HasDeclaredGaussianNullRejectionRate();
@@ -596,3 +632,7 @@ int main() {
   stationarityAdfMatchesIndependentRegressionReferences();
   stationarityAdfRejectsInsufficientRankAndInvalidResults();
 }
+
+// VSS-MATH-TRACEABILITY: C039 CASE-C039.S01.chi-square-anchor
+// VSS-MATH-TRACEABILITY: C039 CASE-C039.interval-not-standard-uncertainty
+// VSS-MATH-TRACEABILITY: C039 CASE-C039.variance-ci.normal-iid
