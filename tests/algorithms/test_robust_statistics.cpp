@@ -130,6 +130,17 @@ void robustLocationAndExtremeResistance() {
   }
 }
 
+void robustLocationMatchesAcceptedHuberFixture() {
+  const Matrix rows = scalarRows(std::array<Scalar, 3>{-10.0, 0.0, 10.0});
+  const Vector fixed(std::array<Scalar, 1>{10.0});
+  const auto result =
+      robustLocation(sample(rows), policy(fixed.view()), ampleLimits());
+  VSS_CHECK(result.hasValue());
+  if (result) {
+    close(result.value().value.at(0U), 0.0);
+  }
+}
+
 void robustLocationHonorsIterationCap() {
   const Matrix rows = scalarRows(std::array<Scalar, 3>{-10.0, 0.0, 10.0});
   const Vector fixed(std::array<Scalar, 1>{10.0});
@@ -143,6 +154,16 @@ void robustLocationHonorsIterationCap() {
 void robustEstimatorsRejectMissingCells() {
   const Matrix rows = scalarRows(std::array<Scalar, 3>{1.0, 2.0, 3.0});
   const std::array<std::uint8_t, 3> mask{1U, 0U, 1U};
+  const SampleView incomplete{
+      .rows = rows.view(), .observation_shape = {}, .valid = mask};
+  const auto result = robustScale(incomplete, policy(), ampleLimits());
+  VSS_CHECK(!result.hasValue());
+  VSS_CHECK(result.status().code() == ErrorCode::InvalidDomain);
+}
+
+void robustScaleRejectsMaskedBivariateCell() {
+  const Matrix rows = matrix({{1.0, 10.0}, {3.0, 30.0}, {5.0, 50.0}});
+  const std::array<std::uint8_t, 6U> mask{1U, 1U, 1U, 0U, 1U, 1U};
   const SampleView incomplete{
       .rows = rows.view(), .observation_shape = {}, .valid = mask};
   const auto result = robustScale(incomplete, policy(), ampleLimits());
@@ -249,6 +270,13 @@ void covarianceShrinkageMatchesConvexReferenceAndCap() {
     close(result.value().covariance.at(0U, 0U), 1.5);
     close(result.value().covariance.at(1U, 1U), 2.5);
   }
+  Matrix mismatchedTarget(1U, 1U, 2.0);
+  const auto mismatched =
+      shrinkCovariance(source.view(), mismatchedTarget.view(), 0.5,
+                       SolvePolicy{}, ampleLimits());
+  VSS_CHECK(!mismatched.hasValue());
+  VSS_CHECK(mismatched.status().code() == ErrorCode::DimensionMismatch);
+
   const auto capped =
       shrinkCovariance(source.view(), target.view(), 0.5, SolvePolicy{},
                        {.elements = 3U, .bytes = 1024U, .evaluations = 0U});
@@ -263,8 +291,10 @@ int main() {
   robustScaleAcceptsConstantCoordinates();
   robustLocationRejectsZeroMadForNonconstantSample();
   robustLocationAndExtremeResistance();
+  robustLocationMatchesAcceptedHuberFixture();
   robustLocationHonorsIterationCap();
   robustEstimatorsRejectMissingCells();
+  robustScaleRejectsMaskedBivariateCell();
   radialScatterUsesDeclaredCenterAndMetric();
   radialScatterMatchesClippedVectorReference();
   radialScatterRejectsSingularMetric();
