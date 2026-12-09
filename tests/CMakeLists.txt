@@ -182,7 +182,7 @@ vss_math_add_algorithm_test(test_robust_statistics
                              math.robust_statistics)
 vss_math_add_algorithm_test(test_missing_statistics
                              algorithms/test_missing_statistics.cpp
-                             math.missing_statistics)
+                             math.missing_statistics PRIVATE_DETAIL)
 vss_math_add_algorithm_test(test_empirical_statistics
                              algorithms/test_empirical_statistics.cpp
                              math.empirical_statistics)
