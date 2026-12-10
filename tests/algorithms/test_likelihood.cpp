@@ -106,7 +106,7 @@ void invalidAndZeroLikelihoodInputs() {
 
 } // namespace
 
-int main() {
+int main() { // NOLINT(bugprone-exception-escape): test failures use exit
   independentBernoulliLikelihood();
   skewNormalLikelihoodAndScoreReverseWithShape();
   invalidAndZeroLikelihoodInputs();

@@ -338,7 +338,7 @@ void singularConditionalGaussianIsInvariantToObservedBasis() {
                 .status()
                 .code() == ErrorCode::InvalidDomain);
 
-  const Scalar inverseRootTwo = 1.0 / std::sqrt(2.0);
+  const Scalar inverseRootTwo = 1.0 / std::numbers::sqrt2_v<Scalar>;
   Matrix rotatedCovariance(3U, 3U, 0.0);
   rotatedCovariance.at(0U, 0U) = 4.5;
   rotatedCovariance.at(0U, 1U) = 1.5;
