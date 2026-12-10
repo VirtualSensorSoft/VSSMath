@@ -148,13 +148,13 @@ void gaussianConditioningAndReplay() {
     auto b = multivariateNormalSample(law.value(), replay, probabilityPolicy(),
                                       {32U, 1024U, 1000U});
     VSS_CHECK(a.hasValue() && b.hasValue());
-    if (a && b && a.value().size() == 2U && b.value().size() == 2U) {
-      VSS_CHECK(a.value().at(0U) == b.value().at(0U));
-      VSS_CHECK(a.value().at(1U) == b.value().at(1U));
-      VSS_CHECK(std::isfinite(a.value().at(0U)));
-      VSS_CHECK(std::isfinite(a.value().at(1U)));
-      VSS_CHECK(std::isfinite(b.value().at(0U)));
-      VSS_CHECK(std::isfinite(b.value().at(1U)));
+    const Extent expectedDimension = law.value().dimension();
+    VSS_CHECK(a.value().size() == expectedDimension);
+    VSS_CHECK(b.value().size() == expectedDimension);
+    for (Index i = 0U; i < expectedDimension; ++i) {
+      VSS_CHECK(a.value().at(i) == b.value().at(i));
+      VSS_CHECK(std::isfinite(a.value().at(i)));
+      VSS_CHECK(std::isfinite(b.value().at(i)));
     }
   }
 }
