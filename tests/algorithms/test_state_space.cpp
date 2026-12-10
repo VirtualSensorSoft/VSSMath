@@ -114,7 +114,15 @@ void predictionPreservesDriftCrossCovarianceAndAddsProcessNoiseOnce() {
   VSS_CHECK(noisy.hasValue());
   close(noisy.value().covariance.at(0U, 0U), 8.0);
   close(noisy.value().covariance.at(0U, 1U), 6.0);
+  close(noisy.value().covariance.at(1U, 0U), 6.0);
   close(noisy.value().covariance.at(1U, 1U), 6.0);
+  const auto noiseDiagnostics =
+      covariance::analyzeCovariance(noisy.value().covariance.view());
+  VSS_CHECK(noiseDiagnostics.hasValue());
+  VSS_CHECK(noiseDiagnostics.value().classification() ==
+                covariance::CovarianceClassification::PositiveDefinite ||
+            noiseDiagnostics.value().classification() ==
+                covariance::CovarianceClassification::PositiveSemidefinite);
 
   Matrix identity(2U, 2U, 0.0);
   identity.at(0U, 0U) = 1.0;
@@ -123,9 +131,13 @@ void predictionPreservesDriftCrossCovarianceAndAddsProcessNoiseOnce() {
       stateSpacePredict(drift, identity.view(), Vector(2U, 0.0).view(),
                         Matrix(2U, 2U, 0.0).view(), ample);
   VSS_CHECK(zeroTime.hasValue());
-  close(zeroTime.value().state.at(0U), drift.state.at(0U));
-  close(zeroTime.value().state.at(1U), drift.state.at(1U));
-  close(zeroTime.value().covariance.at(0U, 1U), 0.5);
+  for (Index row = 0U; row < drift.state.size(); ++row) {
+    close(zeroTime.value().state.at(row), drift.state.at(row));
+    for (Index column = 0U; column < drift.covariance.columns(); ++column) {
+      close(zeroTime.value().covariance.at(row, column),
+            drift.covariance.at(row, column));
+    }
+  }
 }
 
 void predictionSupportsZeroExtentStateAndOutput() {
@@ -149,6 +161,82 @@ void predictionSupportsZeroExtentStateAndOutput() {
   VSS_CHECK(toEmpty.value().state.empty());
   VSS_CHECK(toEmpty.value().covariance.rows() == 0U);
   VSS_CHECK(toEmpty.value().covariance.columns() == 0U);
+}
+
+void driftPredictionComposesAdjacentIntervals() {
+  Matrix initialCovariance(2U, 2U, 0.0);
+  initialCovariance.at(0U, 0U) = 1.0;
+  initialCovariance.at(0U, 1U) = 0.5;
+  initialCovariance.at(1U, 0U) = 0.5;
+  initialCovariance.at(1U, 1U) = 4.0;
+  const StateEstimate fixedDrift{Vector{std::array<Scalar, 2U>{0.0, 1.0}},
+                                 initialCovariance};
+  Matrix oneUnitTransition(2U, 2U, 0.0);
+  oneUnitTransition.at(0U, 0U) = 1.0;
+  oneUnitTransition.at(0U, 1U) = 1.0;
+  oneUnitTransition.at(1U, 1U) = 1.0;
+  Matrix twoUnitTransition(2U, 2U, 0.0);
+  twoUnitTransition.at(0U, 0U) = 1.0;
+  twoUnitTransition.at(0U, 1U) = 2.0;
+  twoUnitTransition.at(1U, 1U) = 1.0;
+  const Vector zeroOffset(2U, 0.0);
+  const Matrix noNoise(2U, 2U, 0.0);
+  const auto fixedFirst =
+      stateSpacePredict(fixedDrift, oneUnitTransition.view(), zeroOffset.view(),
+                        noNoise.view(), ample);
+  VSS_CHECK(fixedFirst.hasValue());
+  const auto fixedSecond =
+      stateSpacePredict(fixedFirst.value(), oneUnitTransition.view(),
+                        zeroOffset.view(), noNoise.view(), ample);
+  VSS_CHECK(fixedSecond.hasValue());
+  const auto fixedCombined =
+      stateSpacePredict(fixedDrift, twoUnitTransition.view(), zeroOffset.view(),
+                        noNoise.view(), ample);
+  VSS_CHECK(fixedCombined.hasValue());
+
+  for (Index row = 0U; row < fixedCombined.value().state.size(); ++row) {
+    close(fixedSecond.value().state.at(row),
+          fixedCombined.value().state.at(row));
+    for (Index column = 0U; column < fixedCombined.value().covariance.columns();
+         ++column) {
+      close(fixedSecond.value().covariance.at(row, column),
+            fixedCombined.value().covariance.at(row, column));
+    }
+  }
+
+  Matrix oneUnitBrownianNoise(2U, 2U, 0.0);
+  oneUnitBrownianNoise.at(0U, 0U) = 1.0;
+  oneUnitBrownianNoise.at(0U, 1U) = 1.5;
+  oneUnitBrownianNoise.at(1U, 0U) = 1.5;
+  oneUnitBrownianNoise.at(1U, 1U) = 3.0;
+  Matrix twoUnitBrownianNoise(2U, 2U, 0.0);
+  twoUnitBrownianNoise.at(0U, 0U) = 8.0;
+  twoUnitBrownianNoise.at(0U, 1U) = 6.0;
+  twoUnitBrownianNoise.at(1U, 0U) = 6.0;
+  twoUnitBrownianNoise.at(1U, 1U) = 6.0;
+  const StateEstimate zeroState{Vector(2U, 0.0), Matrix(2U, 2U, 0.0)};
+  const auto brownianFirst =
+      stateSpacePredict(zeroState, oneUnitTransition.view(), zeroOffset.view(),
+                        oneUnitBrownianNoise.view(), ample);
+  VSS_CHECK(brownianFirst.hasValue());
+  const auto brownianSecond =
+      stateSpacePredict(brownianFirst.value(), oneUnitTransition.view(),
+                        zeroOffset.view(), oneUnitBrownianNoise.view(), ample);
+  VSS_CHECK(brownianSecond.hasValue());
+  const auto brownianCombined =
+      stateSpacePredict(zeroState, twoUnitTransition.view(), zeroOffset.view(),
+                        twoUnitBrownianNoise.view(), ample);
+  VSS_CHECK(brownianCombined.hasValue());
+
+  for (Index row = 0U; row < brownianCombined.value().state.size(); ++row) {
+    close(brownianSecond.value().state.at(row),
+          brownianCombined.value().state.at(row));
+    for (Index column = 0U;
+         column < brownianCombined.value().covariance.columns(); ++column) {
+      close(brownianSecond.value().covariance.at(row, column),
+            brownianCombined.value().covariance.at(row, column));
+    }
+  }
 }
 
 void predictionPreservesFiniteResultWhenUnscaledProductsOverflow() {
@@ -488,6 +576,7 @@ void stateSpaceRejectsFiniteInputsWithUnrepresentableResults() {
 int main() try {
   predictionMatchesScalarAndRectangularContracts();
   predictionPreservesDriftCrossCovarianceAndAddsProcessNoiseOnce();
+  driftPredictionComposesAdjacentIntervals();
   predictionPreservesFiniteResultWhenUnscaledProductsOverflow();
   predictionSupportsZeroExtentStateAndOutput();
   innovationUpdateUsesJosephCovarianceAndPreservesDiagnostics();
