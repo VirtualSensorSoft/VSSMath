@@ -63,6 +63,58 @@ void likelihoodAtGaussianCenter() {
   }
 }
 
+void acceptedMultivariateNormalFactoryFixtures() {
+  const std::array<Scalar, 2> center{0.0, 0.0};
+  const auto location = ConstVectorView::create(center, 2U);
+  Matrix diagonal(2U, 2U, 0.0);
+  diagonal.at(0U, 0U) = 1.0;
+  diagonal.at(1U, 1U) = 4.0;
+  const auto fullRank = multivariateNormal(location.value(), diagonal.view(),
+                                           solvePolicy(), {32U, 1024U, 1000U});
+  VSS_CHECK(fullRank.hasValue());
+  if (fullRank) {
+    VSS_CHECK(fullRank.value().supportRank() == 2U);
+    const auto logAtCenter =
+        logLikelihood(fullRank.value(), location.value(), probabilityPolicy());
+    VSS_CHECK(logAtCenter.hasValue());
+    if (logAtCenter) {
+      VSS_CHECK(std::abs(std::exp(logAtCenter.value()) -
+                         1.0 / (4.0 * std::numbers::pi)) < 1.0e-13);
+    }
+  }
+
+  Matrix rankOne(2U, 2U, 0.0);
+  rankOne.at(0U, 0U) = 1.0;
+  const auto singular = multivariateNormal(location.value(), rankOne.view(),
+                                           solvePolicy(), {32U, 1024U, 1000U});
+  VSS_CHECK(singular.hasValue());
+  if (singular) {
+    VSS_CHECK(singular.value().supportRank() == 1U);
+    const auto onSupport =
+        logLikelihood(singular.value(), location.value(), probabilityPolicy());
+    const std::array<Scalar, 2> offSupportValues{0.0, 1.0};
+    const auto offSupport = ConstVectorView::create(offSupportValues, 2U);
+    const auto logOffSupport = logLikelihood(
+        singular.value(), offSupport.value(), probabilityPolicy());
+    VSS_CHECK(onSupport.hasValue() && logOffSupport.hasValue());
+    if (onSupport && logOffSupport) {
+      VSS_CHECK(std::abs(std::exp(onSupport.value()) -
+                         1.0 / std::sqrt(2.0 * std::numbers::pi)) < 1.0e-13);
+      VSS_CHECK(std::exp(logOffSupport.value()) == 0.0);
+    }
+  }
+
+  Matrix indefinite(2U, 2U, 0.0);
+  indefinite.at(0U, 0U) = 1.0;
+  indefinite.at(0U, 1U) = 2.0;
+  indefinite.at(1U, 0U) = 2.0;
+  indefinite.at(1U, 1U) = 1.0;
+  VSS_CHECK(multivariateNormal(location.value(), indefinite.view(),
+                               solvePolicy(), {32U, 1024U, 1000U})
+                .status()
+                .code() == ErrorCode::NotPositiveSemidefinite);
+}
+
 void gaussianConditioningAndReplay() {
   const std::array<Scalar, 2> locationValues{0.0, 0.0};
   const auto location = ConstVectorView::create(locationValues, 2U);
@@ -243,6 +295,7 @@ void singularConditioningAndEmptyMarginal() {
 
 int main() {
   likelihoodAtGaussianCenter();
+  acceptedMultivariateNormalFactoryFixtures();
   gaussianConditioningAndReplay();
   singularSupportIsPreserved();
   normalSamplingUsesOneWordPerRetainedCoordinate();
@@ -254,3 +307,6 @@ int main() {
 // VSS-MATH-TRACEABILITY: C061 CASE-C061.conditional-gaussian
 // VSS-MATH-TRACEABILITY: C061 CASE-C061.multivariate-sample-replay
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.singular-conditional-correlated
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.multivariate-normal.factory
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.multivariate-normal.factory.endpoint
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.multivariate-normal.factory.invalid
