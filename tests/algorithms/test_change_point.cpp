@@ -49,6 +49,19 @@ void cusumEmitsChronologicalAlarmsAndResetsBothDirections() {
   }
 }
 
+// CASE-C058.cusum.reset
+void cusumMatchesAcceptedResetFixture() {
+  const Vector values{std::array<Scalar, 4U>{-2.0, -2.0, 2.0, 2.0}};
+  const auto detected = cusum(values.view(), 0.0, 0.0, 2.0, ample);
+  VSS_CHECK(detected.hasValue());
+  const auto indices = detected.value().indices.view();
+  VSS_CHECK(indices.size() == 4U);
+  for (Index index = 0U; index < indices.size(); ++index) {
+    VSS_CHECK(indices[index] == index);
+    VSS_CHECK(detected.value().statistics.at(index) == 2.0);
+  }
+}
+
 void cusumHandlesEmptyAndRejectsInvalidInputsAndLimits() {
   const Vector empty;
   const auto noAlarms = cusum(empty.view(), 0.0, 0.0, 1.0, ample);
@@ -377,6 +390,7 @@ void changePointTestPreflightsWorkStorageAndSupportsBlockDesigns() {
 
 int main() { // NOLINT(bugprone-exception-escape): test failures use exit
   cusumEmitsChronologicalAlarmsAndResetsBothDirections();
+  cusumMatchesAcceptedResetFixture();
   cusumHandlesEmptyAndRejectsInvalidInputsAndLimits();
   cusumPreflightsOnlyItsOwnedAlarmBuffers();
   permutationChangePointTestMatchesExactLevelShiftOracle();
