@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
@@ -35,6 +36,54 @@ void independentBernoulliLikelihood() {
   }
 }
 
+void skewNormalLikelihoodAndScoreReverseWithShape() {
+  const auto positiveShape = skewNormal(0.0, 1.0, 1.0);
+  const auto negativeShape = skewNormal(0.0, 1.0, -1.0);
+  VSS_CHECK(positiveShape.hasValue() && negativeShape.hasValue());
+
+  constexpr Scalar step = 1.0e-4;
+  const std::array<Scalar, 1> center{0.0};
+  const std::array<Scalar, 1> plus{step};
+  const std::array<Scalar, 1> minus{-step};
+  const auto centerView = ConstVectorView::create(center, center.size());
+  const auto plusView = ConstVectorView::create(plus, plus.size());
+  const auto minusView = ConstVectorView::create(minus, minus.size());
+  VSS_CHECK(centerView.hasValue() && plusView.hasValue() &&
+            minusView.hasValue());
+
+  if (positiveShape && negativeShape && centerView && plusView && minusView) {
+    const Scalar expectedLogLikelihood =
+        -0.5 * std::log(2.0 * std::numbers::pi_v<Scalar>);
+    const auto positiveCenter =
+        logLikelihood(positiveShape.value(), centerView.value(), policy());
+    const auto negativeCenter =
+        logLikelihood(negativeShape.value(), centerView.value(), policy());
+    VSS_CHECK(positiveCenter.hasValue() && negativeCenter.hasValue());
+    if (positiveCenter && negativeCenter) {
+      VSS_CHECK(std::abs(positiveCenter.value() - expectedLogLikelihood) <
+                1.0e-12);
+      VSS_CHECK(std::abs(negativeCenter.value() - expectedLogLikelihood) <
+                1.0e-12);
+    }
+
+    const auto scoreAtZero = [&](const Distribution& law) {
+      const auto upper = logLikelihood(law, plusView.value(), policy());
+      const auto lower = logLikelihood(law, minusView.value(), policy());
+      VSS_CHECK(upper.hasValue() && lower.hasValue());
+      if (!upper || !lower) {
+        return std::numeric_limits<Scalar>::quiet_NaN();
+      }
+      return (upper.value() - lower.value()) / (2.0 * step);
+    };
+    const Scalar positiveScore = scoreAtZero(positiveShape.value());
+    const Scalar negativeScore = scoreAtZero(negativeShape.value());
+    const Scalar expectedScore = std::sqrt(2.0 / std::numbers::pi_v<Scalar>);
+    VSS_CHECK(std::abs(positiveScore - expectedScore) < 2.0e-8);
+    VSS_CHECK(std::abs(negativeScore + expectedScore) < 2.0e-8);
+    VSS_CHECK(positiveScore > 0.0 && negativeScore < 0.0);
+  }
+}
+
 void invalidAndZeroLikelihoodInputs() {
   const auto law = normal(0.0, 1.0);
   VSS_CHECK(law.hasValue());
@@ -59,7 +108,9 @@ void invalidAndZeroLikelihoodInputs() {
 
 int main() {
   independentBernoulliLikelihood();
+  skewNormalLikelihoodAndScoreReverseWithShape();
   invalidAndZeroLikelihoodInputs();
 }
 
 // VSS-MATH-TRACEABILITY: C060 CASE-C060.loglikelihood-independent
+// VSS-MATH-TRACEABILITY: C060 CASE-C060.R4.skew-normal-loglik-score
