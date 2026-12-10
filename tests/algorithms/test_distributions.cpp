@@ -308,7 +308,7 @@ void acceptedFactoryFixturesAndEndpoints() {
   }
 
   const auto laplaceTail =
-      evaluate(laplace(0.0, 1.0).value(), std::log(2.0), policy());
+      evaluate(laplace(0.0, 1.0).value(), std::numbers::ln2, policy());
   VSS_CHECK(laplaceTail.hasValue());
   if (laplaceTail) {
     VSS_CHECK(std::abs(laplaceTail.value().survival - 0.25) < 1.0e-13);
