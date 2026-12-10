@@ -114,7 +114,15 @@ void predictionPreservesDriftCrossCovarianceAndAddsProcessNoiseOnce() {
   VSS_CHECK(noisy.hasValue());
   close(noisy.value().covariance.at(0U, 0U), 8.0);
   close(noisy.value().covariance.at(0U, 1U), 6.0);
+  close(noisy.value().covariance.at(1U, 0U), 6.0);
   close(noisy.value().covariance.at(1U, 1U), 6.0);
+  const auto noiseDiagnostics =
+      covariance::analyzeCovariance(noisy.value().covariance.view());
+  VSS_CHECK(noiseDiagnostics.hasValue());
+  VSS_CHECK(noiseDiagnostics.value().classification() ==
+                covariance::CovarianceClassification::PositiveDefinite ||
+            noiseDiagnostics.value().classification() ==
+                covariance::CovarianceClassification::PositiveSemidefinite);
 
   Matrix identity(2U, 2U, 0.0);
   identity.at(0U, 0U) = 1.0;
@@ -123,9 +131,13 @@ void predictionPreservesDriftCrossCovarianceAndAddsProcessNoiseOnce() {
       stateSpacePredict(drift, identity.view(), Vector(2U, 0.0).view(),
                         Matrix(2U, 2U, 0.0).view(), ample);
   VSS_CHECK(zeroTime.hasValue());
-  close(zeroTime.value().state.at(0U), drift.state.at(0U));
-  close(zeroTime.value().state.at(1U), drift.state.at(1U));
-  close(zeroTime.value().covariance.at(0U, 1U), 0.5);
+  for (Index row = 0U; row < drift.state.size(); ++row) {
+    close(zeroTime.value().state.at(row), drift.state.at(row));
+    for (Index column = 0U; column < drift.covariance.columns(); ++column) {
+      close(zeroTime.value().covariance.at(row, column),
+            drift.covariance.at(row, column));
+    }
+  }
 }
 
 void predictionSupportsZeroExtentStateAndOutput() {
