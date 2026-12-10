@@ -10,6 +10,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
@@ -141,6 +142,196 @@ void evaluateNominalLawAnchors() {
            1.0 - 2.0 * expMinusOne);
   checkLaw(negativeBinomial(1.0, 0.5), 1.0, 0.25, 0.75, 0.25);
   checkLaw(fisherF(2.0, 2.0), 2.0, 1.0 / 9.0, 2.0 / 3.0, 1.0 / 3.0);
+}
+
+void acceptedFactoryFixturesAndEndpoints() {
+  const auto gaussian = evaluate(normal(0.0, 1.0).value(), 40.0, policy());
+  VSS_CHECK(gaussian.hasValue());
+  if (gaussian) {
+    VSS_CHECK(std::abs(gaussian.value().log_tails.log_survival -
+                       -804.6084420137539) < 2.0e-9);
+  }
+
+  const auto coin = bernoulli(0.25).value();
+  const auto coinAtOne = evaluate(coin, 1.0, policy());
+  const auto coinAtHalf = evaluate(coin, 0.5, policy());
+  const auto coinMean = mean(coin, policy(), {8U, 128U, 100U});
+  VSS_CHECK(coinAtOne.hasValue() && coinAtHalf.hasValue() &&
+            coinMean.hasValue());
+  if (coinAtOne && coinAtHalf && coinMean) {
+    VSS_CHECK(coinAtOne.value().density_or_mass == 0.25);
+    VSS_CHECK(coinAtHalf.value().density_or_mass == 0.0);
+    VSS_CHECK(coinMean.value() == 0.25);
+  }
+  for (const auto& [probability, atom] :
+       {std::pair{0.0, 0.0}, std::pair{1.0, 1.0}}) {
+    const auto law = bernoulli(probability).value();
+    const auto atAtom = evaluate(law, atom, policy());
+    const auto atOther = evaluate(law, 1.0 - atom, policy());
+    VSS_CHECK(atAtom.hasValue() && atOther.hasValue());
+    if (atAtom && atOther) {
+      VSS_CHECK(atAtom.value().density_or_mass == 1.0);
+      VSS_CHECK(atAtom.value().cdf == 1.0);
+      VSS_CHECK(atOther.value().density_or_mass == 0.0);
+      VSS_CHECK(atOther.value().cdf == (atom == 0.0 ? 1.0 : 0.0));
+    }
+  }
+  VSS_CHECK(bernoulli(-0.25).status().code() == ErrorCode::InvalidDomain);
+
+  const auto betaUniform = beta(1.0, 1.0).value();
+  const auto betaAtQuarter = evaluate(betaUniform, 0.25, policy());
+  const auto betaAnchor = evaluate(beta(2.0, 1.0).value(), 0.5, policy());
+  VSS_CHECK(betaAtQuarter.hasValue() && betaAnchor.hasValue());
+  if (betaAtQuarter && betaAnchor) {
+    VSS_CHECK(betaAtQuarter.value().density_or_mass == 1.0);
+    VSS_CHECK(std::abs(betaAtQuarter.value().cdf - 0.25) < 1.0e-14);
+    VSS_CHECK(std::abs(betaAnchor.value().cdf - 0.25) < 1.0e-14);
+  }
+
+  const auto binomialLaw = binomial(2U, 0.25).value();
+  const auto binomialAtZero = evaluate(binomialLaw, 0.0, policy());
+  const auto binomialAtOne = evaluate(binomialLaw, 1.0, policy());
+  const auto binomialMean = mean(binomialLaw, policy(), {8U, 128U, 100U});
+  const auto binomialAnchor = binomial(2U, 0.5).value();
+  const auto binomialAnchorAtZero = evaluate(binomialAnchor, 0.0, policy());
+  const auto binomialAnchorAtOne = evaluate(binomialAnchor, 1.0, policy());
+  VSS_CHECK(binomialAtZero.hasValue() && binomialAtOne.hasValue() &&
+            binomialMean.hasValue() && binomialAnchorAtZero.hasValue() &&
+            binomialAnchorAtOne.hasValue());
+  if (binomialAtZero && binomialAtOne && binomialMean && binomialAnchorAtZero &&
+      binomialAnchorAtOne) {
+    VSS_CHECK(std::abs(binomialAtZero.value().density_or_mass - 9.0 / 16.0) <
+              1.0e-14);
+    VSS_CHECK(std::abs(binomialAtOne.value().density_or_mass - 3.0 / 8.0) <
+              1.0e-14);
+    VSS_CHECK(std::abs(binomialMean.value() - 0.5) < 1.0e-14);
+    VSS_CHECK(std::abs(binomialAnchorAtZero.value().cdf - 0.25) < 1.0e-14);
+    VSS_CHECK(std::abs(binomialAnchorAtOne.value().cdf - 0.75) < 1.0e-14);
+  }
+  for (const auto& [trials, probability, atom] :
+       {std::tuple{0U, 1.0, 0.0}, std::tuple{2U, 0.0, 0.0},
+        std::tuple{2U, 1.0, 2.0}}) {
+    const auto law = binomial(trials, probability).value();
+    const auto atAtom = evaluate(law, atom, policy());
+    VSS_CHECK(atAtom.hasValue());
+    if (atAtom) {
+      VSS_CHECK(atAtom.value().density_or_mass == 1.0);
+      VSS_CHECK(atAtom.value().cdf == 1.0);
+    }
+  }
+  VSS_CHECK(binomial(2U, 1.25).status().code() == ErrorCode::InvalidDomain);
+
+  const auto chiSquareLaw = chiSquare(2.0).value();
+  const auto chiSquareAtFour = evaluate(chiSquareLaw, 4.0, policy());
+  const auto chiSquareAtTwo = evaluate(chiSquareLaw, 2.0, policy());
+  VSS_CHECK(chiSquareAtFour.hasValue() && chiSquareAtTwo.hasValue());
+  if (chiSquareAtFour && chiSquareAtTwo) {
+    VSS_CHECK(std::abs(chiSquareAtFour.value().survival - std::exp(-2.0)) <
+              1.0e-13);
+    VSS_CHECK(std::abs(chiSquareAtFour.value().log_tails.log_survival + 2.0) <
+              1.0e-13);
+    VSS_CHECK(std::abs(chiSquareAtTwo.value().survival -
+                       1.0 / std::numbers::e) < 1.0e-13);
+  }
+
+  const auto empiricalLaw = [] {
+    std::array<Scalar, 2> observations{0.0, 2.0};
+    std::array<Scalar, 2> masses{1.0, 3.0};
+    const auto observationView = ConstVectorView::create(observations, 2U);
+    const auto massView = ConstVectorView::create(masses, 2U);
+    auto law = empirical(observationView.value(), massView.value(),
+                         {16U, 1024U, 100U});
+    observations = {10.0, 20.0};
+    masses = {0.0, 0.0};
+    return law.value();
+  }();
+  const auto empiricalAtZero = evaluate(empiricalLaw, 0.0, policy());
+  const auto empiricalAtTwo = evaluate(empiricalLaw, 2.0, policy());
+  const auto empiricalMean = mean(empiricalLaw, policy(), {8U, 128U, 100U});
+  VSS_CHECK(empiricalAtZero.hasValue() && empiricalAtTwo.hasValue() &&
+            empiricalMean.hasValue());
+  if (empiricalAtZero && empiricalAtTwo && empiricalMean) {
+    VSS_CHECK(empiricalAtZero.value().density_or_mass == 0.25);
+    VSS_CHECK(empiricalAtTwo.value().density_or_mass == 0.75);
+    VSS_CHECK(empiricalMean.value() == 1.5);
+  }
+  const std::array<Scalar, 3> duplicateAtoms{0.0, 0.0, 2.0};
+  const std::array<Scalar, 3> duplicateMasses{1.0, 1.0, 1.0};
+  const auto duplicateValues =
+      ConstVectorView::create(duplicateAtoms, duplicateAtoms.size());
+  const auto duplicateWeights =
+      ConstVectorView::create(duplicateMasses, duplicateMasses.size());
+  const auto duplicateLaw = empirical(
+      duplicateValues.value(), duplicateWeights.value(), {16U, 1024U, 100U});
+  VSS_CHECK(duplicateLaw.hasValue());
+  if (duplicateLaw) {
+    const auto massAtZero = evaluate(duplicateLaw.value(), 0.0, policy());
+    VSS_CHECK(massAtZero.hasValue());
+    if (massAtZero) {
+      VSS_CHECK(std::abs(massAtZero.value().density_or_mass - 2.0 / 3.0) <
+                1.0e-14);
+    }
+  }
+  const std::array<Scalar, 1> oneObservation{1.0};
+  const std::array<Scalar, 1> zeroMass{0.0};
+  const auto oneObservationView =
+      ConstVectorView::create(oneObservation, oneObservation.size());
+  const auto zeroMassView = ConstVectorView::create(zeroMass, zeroMass.size());
+  VSS_CHECK(empirical(oneObservationView.value(), zeroMassView.value(),
+                      {8U, 128U, 100U})
+                .status()
+                .code() == ErrorCode::InvalidDomain);
+
+  const auto fisherLaw = fisherF(2.0, 2.0).value();
+  const auto fisherAtOne = evaluate(fisherLaw, 1.0, policy());
+  const auto fisherAtThree = evaluate(fisherLaw, 3.0, policy());
+  const auto fisherFirstMoment = rawMoment(fisherLaw, 1U, policy());
+  VSS_CHECK(fisherAtOne.hasValue() && fisherAtThree.hasValue());
+  if (fisherAtOne && fisherAtThree) {
+    VSS_CHECK(std::abs(fisherAtOne.value().cdf - 0.5) < 1.0e-13);
+    VSS_CHECK(std::abs(fisherAtThree.value().cdf - 0.75) < 1.0e-13);
+  }
+  VSS_CHECK(fisherFirstMoment.status().code() == ErrorCode::InvalidDomain);
+
+  const auto gammaLaw = gamma(1.0, 2.0).value();
+  const auto gammaAtFour = evaluate(gammaLaw, 4.0, policy());
+  const auto gammaMean = mean(gammaLaw, policy(), {8U, 128U, 100U});
+  const auto gammaAnchor = evaluate(gamma(2.0, 1.0).value(), 1.0, policy());
+  VSS_CHECK(gammaAtFour.hasValue() && gammaMean.hasValue() &&
+            gammaAnchor.hasValue());
+  if (gammaAtFour && gammaMean && gammaAnchor) {
+    VSS_CHECK(std::abs(gammaAtFour.value().survival - std::exp(-2.0)) <
+              1.0e-13);
+    VSS_CHECK(std::abs(gammaMean.value() - 2.0) < 1.0e-13);
+    VSS_CHECK(std::abs(gammaAnchor.value().survival - 2.0 / std::numbers::e) <
+              1.0e-13);
+  }
+
+  const auto laplaceTail =
+      evaluate(laplace(0.0, 1.0).value(), std::numbers::ln2, policy());
+  VSS_CHECK(laplaceTail.hasValue());
+  if (laplaceTail) {
+    VSS_CHECK(std::abs(laplaceTail.value().survival - 0.25) < 1.0e-13);
+  }
+  const auto logisticLaw = logistic(0.0, 1.0).value();
+  const auto logisticAtZero = evaluate(logisticLaw, 0.0, policy());
+  const auto logisticTail = evaluate(logisticLaw, std::log(3.0), policy());
+  VSS_CHECK(logisticAtZero.hasValue() && logisticTail.hasValue());
+  if (logisticAtZero && logisticTail) {
+    VSS_CHECK(std::abs(logisticAtZero.value().log_tails.log_cdf +
+                       std::log(2.0)) < 1.0e-13);
+    VSS_CHECK(std::abs(logisticAtZero.value().log_tails.log_survival +
+                       std::log(2.0)) < 1.0e-13);
+    VSS_CHECK(std::abs(logisticTail.value().survival - 0.25) < 1.0e-13);
+  }
+  const auto lognormalLaw = lognormal(0.0, 1.0).value();
+  const auto lognormalAtZero = evaluate(lognormalLaw, 0.0, policy());
+  const auto lognormalMean = rawMoment(lognormalLaw, 1U, policy());
+  VSS_CHECK(lognormalAtZero.hasValue() && lognormalMean.hasValue());
+  if (lognormalAtZero && lognormalMean) {
+    VSS_CHECK(lognormalAtZero.value().cdf == 0.0);
+    VSS_CHECK(std::abs(lognormalMean.value() - std::exp(0.5)) < 1.0e-13);
+  }
 }
 
 void quantilesMomentsSamplingAndComposites() {
@@ -890,6 +1081,7 @@ int main() {
     factoriesAcceptNominalFamilies();
     factoriesRejectInvalidParameters();
     evaluateNominalLawAnchors();
+    acceptedFactoryFixturesAndEndpoints();
     quantilesMomentsSamplingAndComposites();
     compositeInputLimitsPreflight();
     convolutionRegimes();
@@ -911,3 +1103,22 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.bernoulli.factory.invalid
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.chi-square.factory
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.chi-square.factory.invalid
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.bernoulli.factory.endpoint
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.beta.factory
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.beta.factory.invalid
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.binomial.factory
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.binomial.factory.endpoint
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.binomial.factory.invalid
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.empirical.factory
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.empirical.factory.invalid
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.empirical.owning-copy
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.fisher-f.factory
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.fisher-f.factory.invalid
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.gamma.factory
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.gamma.factory.invalid
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.laplace.factory
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.laplace.factory.invalid
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.logistic.factory
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.logistic.factory.invalid
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.lognormal.factory
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.lognormal.factory.invalid
