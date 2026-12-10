@@ -148,10 +148,13 @@ void gaussianConditioningAndReplay() {
     auto b = multivariateNormalSample(law.value(), replay, probabilityPolicy(),
                                       {32U, 1024U, 1000U});
     VSS_CHECK(a.hasValue() && b.hasValue());
-    if (a && b) {
-      VSS_CHECK(a.value().size() == 2U && b.value().size() == 2U);
+    if (a && b && a.value().size() == 2U && b.value().size() == 2U) {
       VSS_CHECK(a.value().at(0U) == b.value().at(0U));
       VSS_CHECK(a.value().at(1U) == b.value().at(1U));
+      VSS_CHECK(std::isfinite(a.value().at(0U)));
+      VSS_CHECK(std::isfinite(a.value().at(1U)));
+      VSS_CHECK(std::isfinite(b.value().at(0U)));
+      VSS_CHECK(std::isfinite(b.value().at(1U)));
     }
   }
 }
@@ -291,6 +294,93 @@ void singularConditioningAndEmptyMarginal() {
   }
 }
 
+void singularConditionalGaussianIsInvariantToObservedBasis() {
+  const std::array<Scalar, 3> center{0.0, 0.0, 0.0};
+  const auto location = ConstVectorView::create(center, 3U);
+  Matrix covariance(3U, 3U, 0.0);
+  covariance.at(0U, 0U) = 1.0;
+  covariance.at(0U, 1U) = 2.0;
+  covariance.at(0U, 2U) = 3.0;
+  covariance.at(1U, 0U) = 2.0;
+  covariance.at(1U, 1U) = 4.0;
+  covariance.at(1U, 2U) = 6.0;
+  covariance.at(2U, 0U) = 3.0;
+  covariance.at(2U, 1U) = 6.0;
+  covariance.at(2U, 2U) = 10.0;
+  const auto law = multivariateNormal(location.value(), covariance.view(),
+                                      solvePolicy(), {64U, 2048U, 1000U});
+  VSS_CHECK(law.hasValue());
+  if (!law) {
+    return;
+  }
+  VSS_CHECK(law.value().supportRank() == 2U);
+
+  const std::array<Index, 1> keepZ{2U};
+  const std::array<Index, 2> observeXY{0U, 1U};
+  const std::array<Scalar, 2> onSupport{1.0, 2.0};
+  const auto onSupportView = ConstVectorView::create(onSupport, 2U);
+  const auto conditional =
+      conditionalGaussian(law.value(), keepZ, observeXY, onSupportView.value(),
+                          solvePolicy(), {64U, 2048U, 1000U});
+  VSS_CHECK(conditional.hasValue());
+  if (conditional) {
+    VSS_CHECK(conditional.value().dimension() == 1U);
+    VSS_CHECK(conditional.value().supportRank() == 1U);
+    VSS_CHECK(std::abs(conditional.value().location().at(0U) - 3.0) < 1.0e-12);
+    VSS_CHECK(std::abs(conditional.value().scale().at(0U, 0U) - 1.0) < 1.0e-12);
+  }
+
+  const std::array<Scalar, 2> offSupport{1.0, 3.0};
+  const auto offSupportView = ConstVectorView::create(offSupport, 2U);
+  VSS_CHECK(conditionalGaussian(law.value(), keepZ, observeXY,
+                                offSupportView.value(), solvePolicy(),
+                                {64U, 2048U, 1000U})
+                .status()
+                .code() == ErrorCode::InvalidDomain);
+
+  const Scalar inverseRootTwo = 1.0 / std::sqrt(2.0);
+  Matrix rotatedCovariance(3U, 3U, 0.0);
+  rotatedCovariance.at(0U, 0U) = 4.5;
+  rotatedCovariance.at(0U, 1U) = 1.5;
+  rotatedCovariance.at(0U, 2U) = 9.0 * inverseRootTwo;
+  rotatedCovariance.at(1U, 0U) = 1.5;
+  rotatedCovariance.at(1U, 1U) = 0.5;
+  rotatedCovariance.at(1U, 2U) = 3.0 * inverseRootTwo;
+  rotatedCovariance.at(2U, 0U) = 9.0 * inverseRootTwo;
+  rotatedCovariance.at(2U, 1U) = 3.0 * inverseRootTwo;
+  rotatedCovariance.at(2U, 2U) = 10.0;
+  const auto rotatedLaw =
+      multivariateNormal(location.value(), rotatedCovariance.view(),
+                         solvePolicy(), {64U, 2048U, 1000U});
+  VSS_CHECK(rotatedLaw.hasValue());
+  if (!rotatedLaw) {
+    return;
+  }
+  VSS_CHECK(rotatedLaw.value().supportRank() == 2U);
+  const std::array<Scalar, 2> rotatedOnSupport{3.0 * inverseRootTwo,
+                                               inverseRootTwo};
+  const auto rotatedOnView = ConstVectorView::create(rotatedOnSupport, 2U);
+  const auto rotatedConditional = conditionalGaussian(
+      rotatedLaw.value(), keepZ, observeXY, rotatedOnView.value(),
+      solvePolicy(), {64U, 2048U, 1000U});
+  VSS_CHECK(rotatedConditional.hasValue());
+  if (rotatedConditional) {
+    VSS_CHECK(rotatedConditional.value().supportRank() == 1U);
+    VSS_CHECK(std::abs(rotatedConditional.value().location().at(0U) - 3.0) <
+              1.0e-12);
+    VSS_CHECK(std::abs(rotatedConditional.value().scale().at(0U, 0U) - 1.0) <
+              1.0e-12);
+  }
+  const std::array<Scalar, 2> rotatedOffSupport{4.0 * inverseRootTwo,
+                                                2.0 * inverseRootTwo};
+  const auto rotatedOffView = ConstVectorView::create(rotatedOffSupport, 2U);
+  VSS_CHECK(conditionalGaussian(rotatedLaw.value(), keepZ, observeXY,
+                                rotatedOffView.value(), solvePolicy(),
+                                {64U, 2048U, 1000U})
+                .status()
+                .code() == ErrorCode::InvalidDomain);
+}
+
 } // namespace
 
 int main() {
@@ -301,6 +391,7 @@ int main() {
   normalSamplingUsesOneWordPerRetainedCoordinate();
   jointMomentsAndRankPolicy();
   singularConditioningAndEmptyMarginal();
+  singularConditionalGaussianIsInvariantToObservedBasis();
 }
 
 // VSS-MATH-TRACEABILITY: C060 CASE-C060.normal.factor
