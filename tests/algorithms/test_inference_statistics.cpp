@@ -5,6 +5,9 @@
 #include <cstdint>
 #include <limits>
 #include <random>
+#include <string>
+#include <type_traits>
+#include <utility>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
@@ -18,9 +21,16 @@
 #include <vss/math/statistics/Bootstrap.hpp>
 #include <vss/math/statistics/Diagnostics.hpp>
 #include <vss/math/statistics/Inference.hpp>
+#include <vss/math/statistics/Population.hpp>
 
 using namespace vss::math;
 using namespace vss::math::statistics;
+
+using CovarianceUncertaintyApiResult = decltype(covarianceEstimatorUncertainty(
+    std::declval<ConstMatrixView>(), Index{},
+    std::declval<const CovarianceUncertaintySpec&>(), Limits{}));
+static_assert(
+    std::is_same_v<CovarianceUncertaintyApiResult, Result<Estimate<Matrix>>>);
 
 namespace {
 
@@ -234,6 +244,11 @@ void covarianceEstimatorUncertaintyMatchesWickIdentityAndSelection() {
   VSS_CHECK(scalarUncertainty.value().value.at(0U, 0U) == 8.0);
   VSS_CHECK(scalarUncertainty.value().diagnostics.estimand ==
             Estimand::estimate);
+  VSS_CHECK(scalarUncertainty.value().diagnostics.algorithm ==
+            "Gaussian-IID model covariance of covariance");
+  VSS_CHECK(scalarUncertainty.value().diagnostics.premises.find("true Sigma") !=
+            std::string::npos);
+  VSS_CHECK(!scalarUncertainty.value().error_covariance.has_value());
 
   Matrix diagonal(2U, 2U);
   diagonal.at(0U, 0U) = 1.0;
@@ -252,12 +267,55 @@ void covarianceEstimatorUncertaintyMatchesWickIdentityAndSelection() {
   VSS_CHECK(std::abs(result.value().value.at(0U, 0U) - 0.5) < 1.0e-12);
   VSS_CHECK(std::abs(result.value().value.at(1U, 1U) - 2.0) < 1.0e-12);
   VSS_CHECK(std::abs(result.value().value.at(2U, 2U) - 0.5) < 1.0e-12);
-  VSS_CHECK(result.value().value.at(0U, 1U) == 0.0);
+  const std::array<std::array<Scalar, 3U>, 3U> expected{{
+      {{0.5, 0.0, 0.0}},
+      {{0.0, 2.0, 0.0}},
+      {{0.0, 0.0, 0.5}},
+  }};
+  for (Index row = 0U; row < 3U; ++row) {
+    for (Index column = 0U; column < 3U; ++column) {
+      VSS_CHECK(std::abs(result.value().value.at(row, column) -
+                         expected.at(row).at(column)) < 1.0e-12);
+    }
+  }
+  Matrix correlated(2U, 2U);
+  correlated.at(0U, 0U) = 1.0;
+  correlated.at(0U, 1U) = 0.5;
+  correlated.at(1U, 0U) = 0.5;
+  correlated.at(1U, 1U) = 2.0;
+  const std::array<CovarianceEntry, 3U> permuted{
+      CovarianceEntry{.row = 0U, .column = 1U},
+      CovarianceEntry{.row = 1U, .column = 1U},
+      CovarianceEntry{.row = 0U, .column = 0U}};
+  const CovarianceUncertaintySpec permutedSelection{
+      .premise = NormalIID{true}, .plug_in = false, .selected = permuted};
+  const auto permutedResult = covarianceEstimatorUncertainty(
+      correlated.view(), 5U, permutedSelection,
+      Limits{.elements = 16U, .bytes = 1024U, .evaluations = 16U});
+  VSS_CHECK(permutedResult.hasValue());
+  if (permutedResult) {
+    const std::array<std::array<Scalar, 3U>, 3U> permutedExpected{{
+        {{0.5625, 0.5, 0.25}},
+        {{0.5, 2.0, 0.125}},
+        {{0.25, 0.125, 0.5}},
+    }};
+    for (Index row = 0U; row < 3U; ++row) {
+      for (Index column = 0U; column < 3U; ++column) {
+        VSS_CHECK(std::abs(permutedResult.value().value.at(row, column) -
+                           permutedExpected.at(row).at(column)) < 1.0e-12);
+      }
+    }
+  }
   const CovarianceUncertaintySpec noPremise{
       .premise = NormalIID{false}, .plug_in = false, .selected = selected};
-  VSS_CHECK(!covarianceEstimatorUncertainty(diagonal.view(), 5U, noPremise,
-                                            Limits{16U, 1024U, 16U})
-                 .hasValue());
+  const auto rejectedPremise = covarianceEstimatorUncertainty(
+      diagonal.view(), 5U, noPremise, Limits{16U, 1024U, 16U});
+  VSS_CHECK(!rejectedPremise.hasValue());
+  VSS_CHECK(rejectedPremise.status().code() == ErrorCode::InvalidDomain);
+  const auto insufficientRows = covarianceEstimatorUncertainty(
+      diagonal.view(), 1U, selection, Limits{16U, 1024U, 16U});
+  VSS_CHECK(!insufficientRows.hasValue());
+  VSS_CHECK(insufficientRows.status().code() == ErrorCode::InvalidDomain);
   const auto capped = covarianceEstimatorUncertainty(
       diagonal.view(), 5U, allScalar,
       Limits{.elements = 1U, .bytes = 8U, .evaluations = 1U});
@@ -295,6 +353,47 @@ void covarianceBootstrapResamplesWholeRows() {
               1.0e-12);
     VSS_CHECK(std::abs(result.value().estimates.at(i, 3U) - (4.0 * variance)) <
               1.0e-12);
+  }
+  VSS_CHECK(result.value().rejected == 0U);
+  for (Index endpoint = 0U; endpoint < 2U; ++endpoint) {
+    VSS_CHECK(std::abs(result.value().intervals.at(1U, endpoint) -
+                       (2.0 * result.value().intervals.at(0U, endpoint))) <
+              1.0e-12);
+    VSS_CHECK(std::abs(result.value().intervals.at(3U, endpoint) -
+                       (4.0 * result.value().intervals.at(0U, endpoint))) <
+              1.0e-12);
+  }
+
+  Matrix constantRows(3U, 2U);
+  for (Index row = 0U; row < constantRows.rows(); ++row) {
+    constantRows.at(row, 0U) = 4.0;
+    constantRows.at(row, 1U) = -2.0;
+  }
+  const SampleView constantSample{
+      .rows = constantRows.view(), .observation_shape = shape, .valid = {}};
+  probability::Rng constantRng(72U);
+  const auto constant = bootstrapCovarianceUncertainty(
+      constantSample, policy, constantRng,
+      Limits{.elements = 4096U, .bytes = 32768U, .evaluations = 4096U});
+  VSS_CHECK(constant.hasValue());
+  if (constant) {
+    VSS_CHECK(constant.value().estimates.rows() == policy.draws);
+    VSS_CHECK(constant.value().estimates.columns() == 4U);
+    VSS_CHECK(constant.value().intervals.rows() == 4U);
+    VSS_CHECK(constant.value().intervals.columns() == 2U);
+    VSS_CHECK(constant.value().rejected == 0U);
+    for (Index row = 0U; row < constant.value().estimates.rows(); ++row) {
+      for (Index column = 0U; column < constant.value().estimates.columns();
+           ++column) {
+        VSS_CHECK(constant.value().estimates.at(row, column) == 0.0);
+      }
+    }
+    for (Index row = 0U; row < constant.value().intervals.rows(); ++row) {
+      for (Index endpoint = 0U; endpoint < constant.value().intervals.columns();
+           ++endpoint) {
+        VSS_CHECK(constant.value().intervals.at(row, endpoint) == 0.0);
+      }
+    }
   }
 }
 

@@ -178,6 +178,24 @@ void requestedShapesCallbackFailuresAndPreflightAreExplicit() {
   VSS_CHECK(calls == 2U);
 
   calls = 0U;
+  const differentiation::VectorFunction failingAfterSuccess =
+      [&calls](ConstVectorView input) -> Result<Vector> {
+    ++calls;
+    if (calls == 2U) {
+      return Result<Vector>::failure(ErrorCode::InvalidDomain, "injected");
+    }
+    return Result<Vector>::success(Vector{std::array<Scalar, 2U>{
+        input.at(0U) + input.at(1U), input.at(0U) - input.at(1U)}});
+  };
+  Rng failureAfterSuccessRng(82U);
+  const auto failedAfterSuccess = sensitivityIndices(
+      failingAfterSuccess, law, spec, failureAfterSuccessRng,
+      {.elements = 128U, .bytes = 8192U, .evaluations = 256U});
+  VSS_CHECK(!failedAfterSuccess.hasValue());
+  VSS_CHECK(failedAfterSuccess.status().code() == ErrorCode::CallbackFailure);
+  VSS_CHECK(calls == 2U);
+
+  calls = 0U;
   const differentiation::VectorFunction constant =
       [&calls](ConstVectorView) -> Result<Vector> {
     ++calls;
@@ -235,6 +253,52 @@ void uncertaintyBudgetAliasRetainsCrossTerms() {
   VSS_CHECK(result.hasValue());
   if (result) {
     VSS_CHECK(std::abs(result.value().covariance.at(0U, 0U) - 3.0) < 1.0e-12);
+    const auto terms = result.value().terms.view();
+    VSS_CHECK(terms.size() == 3U);
+    if (terms.size() == 3U) {
+      VSS_CHECK(terms[0U].left == 1U && terms[0U].right == 1U);
+      VSS_CHECK(terms[1U].left == 1U && terms[1U].right == 2U);
+      VSS_CHECK(terms[2U].left == 2U && terms[2U].right == 2U);
+      VSS_CHECK(std::abs(terms[0U].contribution.at(0U, 0U) - 1.0) < 1.0e-12);
+      VSS_CHECK(std::abs(terms[1U].contribution.at(0U, 0U) - 1.0) < 1.0e-12);
+      VSS_CHECK(std::abs(terms[2U].contribution.at(0U, 0U) - 1.0) < 1.0e-12);
+      const Scalar contributionSum = terms[0U].contribution.at(0U, 0U) +
+                                     terms[1U].contribution.at(0U, 0U) +
+                                     terms[2U].contribution.at(0U, 0U);
+      VSS_CHECK(std::abs(contributionSum -
+                         result.value().covariance.at(0U, 0U)) < 1.0e-12);
+    }
+  }
+}
+
+void finiteSensitivityEstimatesAreNotClipped() {
+  const auto uniform = probability::uniform(0.0, 1.0);
+  VSS_CHECK(uniform.hasValue());
+  if (!uniform) {
+    return;
+  }
+  const std::array<Distribution, 2U> marginals{uniform.value(),
+                                               uniform.value()};
+  const IndependentMarginals law{marginals};
+  const SensitivitySpec spec{.draws = 8U,
+                             .replicates = 8U,
+                             .output_dimension = 1U,
+                             .first_order = true,
+                             .total_order = true,
+                             .sampling = samplingPolicy(1024U)};
+  const differentiation::VectorFunction interaction =
+      [](ConstVectorView input) -> Result<Vector> {
+    return Result<Vector>::success(scalarResult(input.at(0U) * input.at(1U)));
+  };
+  Rng rng(7U);
+  const auto result = sensitivityIndices(
+      interaction, law, spec, rng,
+      {.elements = 4096U, .bytes = 1048576U, .evaluations = 4096U});
+  VSS_CHECK(result.hasValue());
+  if (result) {
+    const Scalar finiteEstimate = result.value().first_order.at(0U, 1U);
+    VSS_CHECK(std::isfinite(finiteEstimate));
+    VSS_CHECK(finiteEstimate < 0.0);
   }
 }
 } // namespace
@@ -243,6 +307,7 @@ int main() try {
   replicatedAdditiveAndInteractionIndicesMatchAnalyticTargets();
   requestedShapesCallbackFailuresAndPreflightAreExplicit();
   uncertaintyBudgetAliasRetainsCrossTerms();
+  finiteSensitivityEstimatesAreNotClipped();
 } catch (...) {
   return 1;
 }
