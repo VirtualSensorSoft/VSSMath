@@ -84,6 +84,8 @@ void outputHessianAndResourceLimit() {
     VSS_CHECK(result.value().shape().extent(2U) == 2U);
     close(result.value().at(std::array<Index, 3>{0U, 0U, 0U}), 6.0);
     close(result.value().at(std::array<Index, 3>{0U, 0U, 1U}), 2.0);
+    close(result.value().at(std::array<Index, 3>{0U, 1U, 0U}), 2.0);
+    close(result.value().at(std::array<Index, 3>{0U, 1U, 1U}), 2.0);
     close(result.value().at(std::array<Index, 3>{1U, 0U, 0U}), 0.0);
     close(result.value().at(std::array<Index, 3>{1U, 0U, 1U}), 0.0);
     close(result.value().at(std::array<Index, 3>{1U, 1U, 0U}), 0.0);
@@ -192,6 +194,38 @@ void authorizedOneSidedHessianAndBoundedProduct() {
   VSS_CHECK(calls > 0U);
 }
 
+void authorizedOneSidedScalarHessian() {
+  const Vector x(std::array<Scalar, 1>{0.0});
+  auto step = ParameterStep(1.0);
+  step.lowerBound = 0.0;
+  const std::array<ParameterStep, 1> steps{step};
+  const HessianPolicy policy{.steps = steps,
+                             .check_tolerance = 1.0e-7,
+                             .halvings = 3U,
+                             .one_sided = true};
+  std::size_t calls = 0U;
+  std::size_t rightSideCalls = 0U;
+  const auto result = numericalHessian(
+      [&calls, &rightSideCalls](ConstVectorView v) {
+        ++calls;
+        VSS_CHECK(v.at(0U) >= 0.0);
+        if (v.at(0U) > 0.0) {
+          ++rightSideCalls;
+        }
+        return Result<Scalar>::success(v.at(0U) * v.at(0U));
+      },
+      x.view(), policy,
+      Limits{.elements = 1000U, .bytes = 100000U, .evaluations = 1000U});
+  VSS_CHECK(result.hasValue());
+  if (result) {
+    VSS_CHECK(result.value().rows() == 1U);
+    VSS_CHECK(result.value().columns() == 1U);
+    close(result.value().at(0U, 0U), 2.0);
+  }
+  VSS_CHECK(calls > 0U);
+  VSS_CHECK(rightSideCalls > 0U);
+}
+
 void hessianRefinementAndShapeFailures() {
   const Vector x(std::array<Scalar, 1>{0.0});
   const std::array<ParameterStep, 1> steps{ParameterStep(1.0)};
@@ -273,12 +307,17 @@ void scaleConditionedHessian() {
                                .check_tolerance = 1.0e-8,
                                .halvings = 3U,
                                .one_sided = false};
+    const ScalarFunction f = [scale](ConstVectorView v) {
+      const Scalar normalized = v.at(0U) / scale;
+      return Result<Scalar>::success(scale * normalized * normalized);
+    };
+    const auto gradient = numericalGradient(f, x.view(), steps);
+    VSS_CHECK(gradient.hasValue());
+    if (gradient) {
+      close(gradient.value().values().at(0U), 0.5);
+    }
     const auto result = numericalHessian(
-        [scale](ConstVectorView v) {
-          const Scalar normalized = v.at(0U) / scale;
-          return Result<Scalar>::success(scale * normalized * normalized);
-        },
-        x.view(), policy,
+        f, x.view(), policy,
         Limits{.elements = 1000U, .bytes = 100000U, .evaluations = 1000U});
     VSS_CHECK(result.hasValue());
     if (result) {
@@ -535,6 +574,7 @@ int main() {
   outputHessianAndResourceLimit();
   hessianVectorProduct();
   authorizedOneSidedHessianAndBoundedProduct();
+  authorizedOneSidedScalarHessian();
   hessianRefinementAndShapeFailures();
   scaleConditionedHessian();
   forwardAutomaticDifferentiation();
@@ -544,7 +584,8 @@ int main() {
 }
 
 // VSS-MATH-TRACEABILITY: CASE-C065.scalar CASE-C065.output CASE-C065.product
-// VSS-MATH-TRACEABILITY: CASE-C065.boundary CASE-C065.refinement
+// VSS-MATH-TRACEABILITY: CASE-C065.boundary CASE-C065.product.boundary
+// VSS-MATH-TRACEABILITY: CASE-C065.refinement
 // VSS-MATH-TRACEABILITY: CASE-C065.hessian-authorized-one-sided
 // VSS-MATH-TRACEABILITY: CASE-C065.hessian.scale-conditioned-quadratic
 // VSS-MATH-TRACEABILITY: CASE-C066.block.axes CASE-C066.binary
