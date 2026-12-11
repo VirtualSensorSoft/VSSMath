@@ -98,7 +98,7 @@ void checkEveryRank(const QuantileState& state,
 }
 
 void deterministicSketchHonorsRankBoundsForAdversarialPrefixes() {
-  std::array<std::vector<Scalar>, 5U> streams;
+  std::array<std::vector<Scalar>, 6U> streams;
   for (Index i = 0U; i < 80U; ++i) {
     streams[0U].push_back(static_cast<Scalar>(i));
     streams[1U].push_back(static_cast<Scalar>(79U - i));
@@ -112,6 +112,8 @@ void deterministicSketchHonorsRankBoundsForAdversarialPrefixes() {
       value = -1.0;
     }
     streams[4U].push_back(value);
+    const Scalar largest = std::numeric_limits<Scalar>::max();
+    streams[5U].push_back(i % 2U == 0U ? largest : -largest);
   }
   for (const Scalar epsilon : {0.01, 0.1, 0.49}) {
     for (const auto& stream : streams) {
@@ -140,31 +142,58 @@ void exactSmallStreamsAndRollingQueriesMatchTheOrderStatisticApi() {
     VSS_CHECK(add(state, value).ok());
   }
   checkEveryRank(state, std::vector<Scalar>(stream.begin(), stream.end()), 0.1);
-  const Vector window = vector({3.0, 1.0, 2.0, 2.0, -1.0});
+  const Vector window = vector({1.0, 3.0, 5.0, 9.0});
   for (const QuantileRule rule :
        {QuantileRule::linear, QuantileRule::inverse_empirical}) {
     const auto rolling = rollingQuantile(window.view(), 0.25, rule, ample());
     const auto exact = quantile(window.view(), 0.25, rule, ample());
     VSS_CHECK(rolling.hasValue());
     VSS_CHECK(exact.hasValue());
-    VSS_CHECK(rolling.value() == exact.value());
+    if (rolling && exact) {
+      VSS_CHECK(rolling.value() == exact.value());
+      const Scalar expected = rule == QuantileRule::linear ? 2.5 : 1.0;
+      VSS_CHECK(rolling.value() == expected);
+    }
   }
+
+  const Vector empty;
+  const Vector nonfinite =
+      vector({1.0, std::numeric_limits<Scalar>::infinity()});
+  VSS_CHECK(rollingQuantile(empty.view(), 0.25, QuantileRule::linear, ample())
+                .status()
+                .code() == ErrorCode::InsufficientSamples);
+  VSS_CHECK(
+      rollingQuantile(nonfinite.view(), 0.25, QuantileRule::linear, ample())
+          .status()
+          .code() == ErrorCode::NonFiniteInput);
 }
 
 void invalidQueriesAndCapacityFailuresAreTransactional() {
-  auto created = makeStreamingQuantile(0.1, 1U, ample());
+  auto created = makeStreamingQuantile(0.25, 1U, ample());
   VSS_CHECK(created.hasValue());
   QuantileState state = std::move(created).value();
-  VSS_CHECK(add(state, 4.0).ok());
+  VSS_CHECK(add(state, 1.0).ok());
   const auto before = state.markers.view();
   const Scalar firstValue = before.front().value;
   const Index firstCount = state.count;
-  const Status exhausted = add(state, 5.0);
+  const auto beforeCapacityQuery = streamingQuantile(state, 0.5);
+  VSS_CHECK(beforeCapacityQuery.hasValue());
+  const Status exhausted = add(state, 2.0);
   VSS_CHECK(!exhausted.ok());
   VSS_CHECK(exhausted.code() == ErrorCode::ResourceLimit);
   VSS_CHECK(state.count == firstCount);
   VSS_CHECK(state.markers.view().size() == 1U);
   VSS_CHECK(state.markers.view().front().value == firstValue);
+  const auto afterCapacityQuery = streamingQuantile(state, 0.5);
+  VSS_CHECK(afterCapacityQuery.hasValue());
+  if (beforeCapacityQuery && afterCapacityQuery) {
+    VSS_CHECK(afterCapacityQuery.value().value ==
+              beforeCapacityQuery.value().value);
+    VSS_CHECK(afterCapacityQuery.value().lower_rank ==
+              beforeCapacityQuery.value().lower_rank);
+    VSS_CHECK(afterCapacityQuery.value().upper_rank ==
+              beforeCapacityQuery.value().upper_rank);
+  }
 
   const auto invalidProbability = streamingQuantile(state, 1.1);
   VSS_CHECK(!invalidProbability.hasValue());
@@ -173,10 +202,44 @@ void invalidQueriesAndCapacityFailuresAreTransactional() {
   VSS_CHECK(!nonfinite.ok());
   VSS_CHECK(nonfinite.code() == ErrorCode::NonFiniteInput);
   VSS_CHECK(state.count == firstCount);
+  const auto afterNonfiniteQuery = streamingQuantile(state, 0.5);
+  VSS_CHECK(afterNonfiniteQuery.hasValue());
+  if (beforeCapacityQuery && afterNonfiniteQuery) {
+    VSS_CHECK(afterNonfiniteQuery.value().value ==
+              beforeCapacityQuery.value().value);
+    VSS_CHECK(afterNonfiniteQuery.value().lower_rank ==
+              beforeCapacityQuery.value().lower_rank);
+    VSS_CHECK(afterNonfiniteQuery.value().upper_rank ==
+              beforeCapacityQuery.value().upper_rank);
+  }
 
   auto badEpsilon = makeStreamingQuantile(0.0, 2U, ample());
   VSS_CHECK(!badEpsilon.hasValue());
   VSS_CHECK(badEpsilon.status().code() == ErrorCode::InvalidDomain);
+}
+
+void factoryBoundariesAndEmptyQueriesAreExplicit() {
+  auto valid = makeStreamingQuantile(0.1, 8U, ample());
+  VSS_CHECK(valid.hasValue());
+  if (!valid) {
+    return;
+  }
+  VSS_CHECK(valid.value().count == 0U);
+  VSS_CHECK(valid.value().markers.view().empty());
+  VSS_CHECK(valid.value().epsilon == 0.1);
+  VSS_CHECK(valid.value().capacity == 8U);
+
+  const auto zeroEpsilon = makeStreamingQuantile(0.0, 8U, ample());
+  const auto unitEpsilon = makeStreamingQuantile(1.0, 8U, ample());
+  const auto zeroCapacity = makeStreamingQuantile(0.1, 0U, ample());
+  for (const auto* invalid : {&zeroEpsilon, &unitEpsilon, &zeroCapacity}) {
+    VSS_CHECK(!invalid->hasValue());
+    VSS_CHECK(invalid->status().code() == ErrorCode::InvalidDomain);
+  }
+
+  const auto emptyQuery = streamingQuantile(valid.value(), 0.5);
+  VSS_CHECK(!emptyQuery.hasValue());
+  VSS_CHECK(emptyQuery.status().code() == ErrorCode::InsufficientSamples);
 }
 
 } // namespace
@@ -185,4 +248,5 @@ int main() {
   deterministicSketchHonorsRankBoundsForAdversarialPrefixes();
   exactSmallStreamsAndRollingQueriesMatchTheOrderStatisticApi();
   invalidQueriesAndCapacityFailuresAreTransactional();
+  factoryBoundariesAndEmptyQueriesAreExplicit();
 }

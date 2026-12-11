@@ -192,14 +192,20 @@ void truncationAndIntervalLikelihoods() {
         normalLaw.value(), IntervalSupport{1.0, 1.0, false, false}, policy());
     const auto bin = quantizedLikelihood(
         normalLaw.value(), IntervalSupport{-0.5, 0.5, true, true}, policy());
+    const auto discreteAtomBin = quantizedLikelihood(
+        coin.value(), IntervalSupport{1.0, 1.0, true, true}, policy());
+    const auto discreteUpperBin = quantizedLikelihood(
+        coin.value(), IntervalSupport{0.0, 1.0, false, true}, policy());
     const auto lowerOnly = quantizedLikelihood(
         coin.value(), IntervalSupport{0.0, 1.0, true, false}, policy());
     const auto upperOnly = censoredLogProbability(
         coin.value(), IntervalSupport{0.0, 1.0, false, true}, policy());
     VSS_CHECK(atom.hasValue() && halfNormal.hasValue() && empty.hasValue() &&
-              bin.hasValue());
+              bin.hasValue() && discreteAtomBin.hasValue() &&
+              discreteUpperBin.hasValue());
     VSS_CHECK(lowerOnly.hasValue() && upperOnly.hasValue());
-    if (atom && halfNormal && empty && bin && lowerOnly && upperOnly) {
+    if (atom && halfNormal && empty && bin && discreteAtomBin &&
+        discreteUpperBin && lowerOnly && upperOnly) {
       VSS_CHECK(std::abs(atom.value() - std::log(0.25)) < 1.0e-14);
       VSS_CHECK(std::abs(halfNormal.value() - std::log(0.5)) < 1.0e-14);
       VSS_CHECK(std::abs(lowerOnly.value() - std::log(0.75)) < 1.0e-14);
@@ -207,6 +213,8 @@ void truncationAndIntervalLikelihoods() {
       VSS_CHECK(std::isinf(empty.value()) && empty.value() < 0.0);
       VSS_CHECK(std::abs(bin.value() -
                          std::log(std::erf(0.5 / std::sqrt(2.0)))) < 2.0e-10);
+      VSS_CHECK(std::abs(discreteAtomBin.value() - std::log(0.25)) < 1.0e-14);
+      VSS_CHECK(std::abs(discreteUpperBin.value() - std::log(0.25)) < 1.0e-14);
     }
     const auto reversed = quantizedLikelihood(
         normalLaw.value(), IntervalSupport{2.0, 1.0, true, true}, policy());
