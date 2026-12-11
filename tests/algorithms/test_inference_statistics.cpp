@@ -21,6 +21,7 @@
 #include <vss/math/statistics/Bootstrap.hpp>
 #include <vss/math/statistics/Diagnostics.hpp>
 #include <vss/math/statistics/Inference.hpp>
+#include <vss/math/statistics/Population.hpp>
 
 using namespace vss::math;
 using namespace vss::math::statistics;
