@@ -277,6 +277,34 @@ void covarianceEstimatorUncertaintyMatchesWickIdentityAndSelection() {
                          expected.at(row).at(column)) < 1.0e-12);
     }
   }
+  Matrix correlated(2U, 2U);
+  correlated.at(0U, 0U) = 1.0;
+  correlated.at(0U, 1U) = 0.5;
+  correlated.at(1U, 0U) = 0.5;
+  correlated.at(1U, 1U) = 2.0;
+  const std::array<CovarianceEntry, 3U> permuted{
+      CovarianceEntry{.row = 0U, .column = 1U},
+      CovarianceEntry{.row = 1U, .column = 1U},
+      CovarianceEntry{.row = 0U, .column = 0U}};
+  const CovarianceUncertaintySpec permutedSelection{
+      .premise = NormalIID{true}, .plug_in = false, .selected = permuted};
+  const auto permutedResult = covarianceEstimatorUncertainty(
+      correlated.view(), 5U, permutedSelection,
+      Limits{.elements = 16U, .bytes = 1024U, .evaluations = 16U});
+  VSS_CHECK(permutedResult.hasValue());
+  if (permutedResult) {
+    const std::array<std::array<Scalar, 3U>, 3U> permutedExpected{{
+        {{0.5625, 0.5, 0.25}},
+        {{0.5, 2.0, 0.125}},
+        {{0.25, 0.125, 0.5}},
+    }};
+    for (Index row = 0U; row < 3U; ++row) {
+      for (Index column = 0U; column < 3U; ++column) {
+        VSS_CHECK(std::abs(permutedResult.value().value.at(row, column) -
+                           permutedExpected.at(row).at(column)) < 1.0e-12);
+      }
+    }
+  }
   const CovarianceUncertaintySpec noPremise{
       .premise = NormalIID{false}, .plug_in = false, .selected = selected};
   const auto rejectedPremise = covarianceEstimatorUncertainty(
