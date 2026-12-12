@@ -17,6 +17,7 @@
 #include <vss/math/Matrix.hpp>
 #include <vss/math/SampleView.hpp>
 #include <vss/math/Vector.hpp>
+#include <vss/math/statistics/EstimatorDiagnostics.hpp>
 #include <vss/math/statistics/Missing.hpp>
 #include <vss/math/statistics/Population.hpp>
 
@@ -139,6 +140,18 @@ void empiricalCovarianceModesRetainTheirSupportRules() {
         hasPsdWarning || warning == ErrorCode::NotPositiveSemidefinite;
   }
   VSS_CHECK(hasPsdWarning);
+  const auto validatedDiagnostics =
+      validateEstimatorDiagnostics(pairwise.value().diagnostics);
+  VSS_CHECK(validatedDiagnostics.hasValue());
+  if (validatedDiagnostics) {
+    bool warningPreserved = false;
+    for (const ErrorCode warning :
+         validatedDiagnostics.value().warnings.view()) {
+      warningPreserved =
+          warningPreserved || warning == ErrorCode::NotPositiveSemidefinite;
+    }
+    VSS_CHECK(warningPreserved);
+  }
 
   const auto strict =
       covarianceWithMissing(x, selection(MissingMode::reject), ample());
