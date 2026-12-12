@@ -316,11 +316,11 @@ void pairwiseDiagnosticsDescribeOnlyActualTupleSupport() {
   values.at(4U, 0U) = 13.0;
   const std::array<std::uint8_t, 15U> validity{1U, 1U, 0U, 1U, 0U, 1U, 0U, 1U,
                                                1U, 1U, 1U, 1U, 1U, 0U, 0U};
-  MissingPolicy policy{.mode = MissingMode::pairwise,
-                       .policy = {},
-                       .minimum_support = 2U,
-                       .initial_mean = std::nullopt,
-                       .initial_covariance = std::nullopt};
+  const MissingPolicy policy{.mode = MissingMode::pairwise,
+                             .policy = {},
+                             .minimum_support = 2U,
+                             .initial_mean = std::nullopt,
+                             .initial_covariance = std::nullopt};
   const auto estimate = covarianceWithMissing(
       SampleView{
           .rows = values.view(), .observation_shape = {}, .valid = validity},
@@ -332,23 +332,33 @@ void pairwiseDiagnosticsDescribeOnlyActualTupleSupport() {
 
   const auto& diagnostics = estimate.value().diagnostics;
   const auto tuples = diagnostics.tuple_support.view();
-  const std::array<std::array<Index, 2U>, 6U> expectedCoordinates{
-      {{0U, 0U}, {0U, 1U}, {0U, 2U}, {1U, 1U}, {1U, 2U}, {2U, 2U}}};
-  const std::array<Index, 6U> expectedSupport{4U, 2U, 2U, 3U, 2U, 3U};
-  VSS_CHECK(tuples.size() == expectedCoordinates.size());
-  if (tuples.size() == expectedCoordinates.size()) {
-    for (Index i = 0U; i < tuples.size(); ++i) {
-      const auto coordinates = tuples[i].coordinates.view();
+  struct ExpectedPair final {
+    Index first;
+    Index second;
+    Index support;
+  };
+  const std::array<ExpectedPair, 6U> expectedTuples{{{0U, 0U, 4U},
+                                                     {0U, 1U, 2U},
+                                                     {0U, 2U, 2U},
+                                                     {1U, 1U, 3U},
+                                                     {1U, 2U, 2U},
+                                                     {2U, 2U, 3U}}};
+  VSS_CHECK(tuples.size() == expectedTuples.size());
+  if (tuples.size() == expectedTuples.size()) {
+    auto tuple = tuples.begin();
+    for (const ExpectedPair& expected : expectedTuples) {
+      const auto& coordinates = tuple->coordinates.view();
       VSS_CHECK(coordinates.size() == 2U);
       if (coordinates.size() == 2U) {
-        VSS_CHECK(coordinates[0U] == expectedCoordinates[i][0U]);
-        VSS_CHECK(coordinates[1U] == expectedCoordinates[i][1U]);
+        VSS_CHECK(coordinates[0U] == expected.first);
+        VSS_CHECK(coordinates[1U] == expected.second);
       }
-      const Support& support = tuples[i].support;
+      const Support& support = tuple->support;
       VSS_CHECK(support.input == 5U);
-      VSS_CHECK(support.valid == expectedSupport[i]);
-      VSS_CHECK(support.positive == expectedSupport[i]);
-      VSS_CHECK(support.weight_mass == static_cast<Scalar>(expectedSupport[i]));
+      VSS_CHECK(support.valid == expected.support);
+      VSS_CHECK(support.positive == expected.support);
+      VSS_CHECK(support.weight_mass == static_cast<Scalar>(expected.support));
+      ++tuple;
     }
   }
   VSS_CHECK(!diagnostics.global.weight_mass.has_value());
