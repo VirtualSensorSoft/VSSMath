@@ -75,6 +75,26 @@ struct LinearEstimate final {
 leastSquaresMinNorm(ConstMatrixView design, ConstMatrixView observations,
                     SolvePolicy policy, Limits limits);
 
+/// @brief Applies the cutoff Moore–Penrose pseudoinverse to multiple RHS.
+/// @details This operation has the same numerical and error contract as
+///          @ref leastSquaresMinNorm. For an m×n design and m×p right-hand
+///          sides it returns the minimum-norm retained-SVD action, reports the
+///          applied singular-value cutoff, and computes residual norms against
+///          the original inputs. Singular directions at or below the cutoff
+///          contribute zero to every parameter column. Rank, conditioning,
+///          convergence, finite-input, and resource policies are unchanged.
+/// @param design Finite m×n design matrix; borrowed for the duration of call.
+/// @param right_hand_sides Finite m×p matrix whose columns are solved in order.
+/// @param policy Rank cutoff, condition floor, and SVD iteration policy.
+/// @param limits Peak output/workspace limits, including retained factors.
+/// @return Owned minimum-norm parameters and diagnostics, or the same failure
+///         statuses as @ref leastSquaresMinNorm without partial results.
+/// @throws std::bad_alloc if storage within the configured limits cannot be
+///         allocated.
+[[nodiscard]] Result<LinearEstimate>
+pseudoinverseSolve(ConstMatrixView design, ConstMatrixView right_hand_sides,
+                   SolvePolicy policy, Limits limits);
+
 /// @brief Computes classical unweighted total least-squares coefficients.
 /// @details Forms the augmented matrix `[design observations]` and selects its
 ///          `observations.columns()` smallest right-singular directions. The

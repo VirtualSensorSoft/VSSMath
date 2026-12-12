@@ -1691,6 +1691,20 @@ int main() {
                "installed rank-aware minimum-norm least-squares API failed")) {
     return 1;
   }
+  const auto pseudoinverse = linear::pseudoinverseSolve(
+      rankAwareDesign.view(), rankAwareObservations.view(), rankAwarePolicy,
+      limits);
+  if (!require(pseudoinverse.hasValue() && pseudoinverse.value().rank == 1U &&
+                   pseudoinverse.value().rank_cutoff ==
+                       rankAware.value().rank_cutoff &&
+                   std::abs(pseudoinverse.value().parameters.at(0U, 0U) -
+                            rankAware.value().parameters.at(0U, 0U)) <
+                       1.0e-12 &&
+                   std::abs(pseudoinverse.value().parameters.at(1U, 0U) -
+                            rankAware.value().parameters.at(1U, 0U)) < 1.0e-12,
+               "installed cutoff pseudoinverse API failed")) {
+    return 1;
+  }
   const auto nullBasis =
       linear::nullSpace(rankAwareDesign.view(), rankAwarePolicy, limits);
   if (!require(nullBasis.hasValue() && nullBasis.value().rows() == 2U &&

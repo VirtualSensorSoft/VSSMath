@@ -280,6 +280,12 @@ Result<LinearEstimate> leastSquaresMinNorm(ConstMatrixView design,
   return Result<LinearEstimate>::success(std::move(estimate));
 }
 
+Result<LinearEstimate> pseudoinverseSolve(ConstMatrixView design,
+                                          ConstMatrixView rightHandSides,
+                                          SolvePolicy policy, Limits limits) {
+  return leastSquaresMinNorm(design, rightHandSides, policy, limits);
+}
+
 Result<LinearEstimate> totalLeastSquares(ConstMatrixView design,
                                          ConstMatrixView observations,
                                          SolvePolicy policy, Limits limits) {
