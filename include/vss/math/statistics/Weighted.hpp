@@ -40,6 +40,9 @@ struct WeightSpec final {
 /// @details Positive weights are normalized by their per-support maximum;
 ///          each coordinate uses only valid cells with positive weight.
 ///          Componentwise weights are accepted only by this operation.
+///          Raw weight-mass diagnostics are absent when their sums exceed the
+///          scalar range; the estimator premise discloses this while the
+///          normalized support powers remain available.
 ///          Complexity is O(Nd); owned output/workspace is O(d).
 [[nodiscard]] Result<Estimate<Vector>> weightedMean(const SampleView& sample,
                                                     const WeightSpec& weights,

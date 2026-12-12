@@ -87,7 +87,9 @@ struct EstimatorDiagnostics final {
   CenterRule center;
   /// @brief Exact or approximate method used to produce the estimate.
   Approximation approximation;
-  /// @brief Global support shared by the estimate when applicable.
+  /// @brief Global support shared by the estimate when applicable; its mass,
+  ///        normalized powers and effective count are absent when no common
+  ///        support exists.
   Support global;
   /// @brief Per-coordinate support when support differs across coordinates.
   Array<Support> coordinate_support;

@@ -1,9 +1,11 @@
 #include "Test.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <string>
 #include <vss/math/Array.hpp>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
@@ -13,6 +15,7 @@
 #include <vss/math/VectorView.hpp>
 #include <vss/math/covariance/PropagationResult.hpp>
 #include <vss/math/statistics/EstimatorDiagnostics.hpp>
+#include <vss/math/statistics/Missing.hpp>
 #include <vss/math/statistics/Moments.hpp>
 #include <vss/math/statistics/Population.hpp>
 #include <vss/math/statistics/Weighted.hpp>
@@ -79,6 +82,36 @@ void diagnosticsValidatorAcceptsExactWeightSupportAndOptionalFields() {
   VSS_CHECK(result.value().global.normalized_weight_powers[0] == 5.0 / 9.0);
   VSS_CHECK(result.value().global.normalized_weight_powers[1] == 1.0 / 3.0);
   VSS_CHECK(result.value().global.normalized_weight_powers[2] == 17.0 / 81.0);
+  VSS_CHECK(result.value().estimand == diagnostics.estimand);
+  VSS_CHECK(result.value().weight == diagnostics.weight);
+  VSS_CHECK(result.value().center == diagnostics.center);
+  VSS_CHECK(result.value().approximation == diagnostics.approximation);
+  VSS_CHECK(result.value().reciprocal_condition == 0.5);
+  VSS_CHECK(result.value().rank == 2U);
+  VSS_CHECK(result.value().numerical_error == 1.0e-12);
+  VSS_CHECK(result.value().sampling_error == 0.1);
+  VSS_CHECK(result.value().algorithm == diagnostics.algorithm);
+  VSS_CHECK(result.value().premises == diagnostics.premises);
+  VSS_CHECK(result.value().warnings.view().empty());
+
+  auto unsupportedSampling = diagnosticsWith(support);
+  unsupportedSampling.sampling_error = 0.1;
+  unsupportedSampling.premises =
+      "dependent observations; calibration is not provided";
+  const auto unsupportedResult =
+      validateEstimatorDiagnostics(unsupportedSampling);
+  VSS_CHECK(!unsupportedResult.hasValue());
+
+  auto absent = diagnosticsWith(unweightedSupport(3U));
+  const auto absentResult = validateEstimatorDiagnostics(absent);
+  VSS_CHECK(absentResult.hasValue());
+  if (absentResult) {
+    VSS_CHECK(!absentResult.value().reciprocal_condition.has_value());
+    VSS_CHECK(!absentResult.value().rank.has_value());
+    VSS_CHECK(!absentResult.value().numerical_error.has_value());
+    VSS_CHECK(!absentResult.value().sampling_error.has_value());
+    VSS_CHECK(absentResult.value().warnings.view().empty());
+  }
 }
 
 void diagnosticsValidatorRejectsContradictoryAndFatalRecords() {
@@ -104,9 +137,15 @@ void diagnosticsValidatorRejectsContradictoryAndFatalRecords() {
   VSS_CHECK(dof.status().code() == ErrorCode::InvalidDomain);
 
   auto badCondition = diagnosticsWith(unweightedSupport(3U));
+  badCondition.rank = 2U;
   badCondition.reciprocal_condition = 1.01;
   const auto condition = validateEstimatorDiagnostics(badCondition);
   VSS_CHECK(!condition.hasValue());
+
+  auto missingRank = diagnosticsWith(unweightedSupport(3U));
+  missingRank.reciprocal_condition = 0.5;
+  const auto conditionWithoutRank = validateEstimatorDiagnostics(missingRank);
+  VSS_CHECK(!conditionWithoutRank.hasValue());
 
   auto badError = diagnosticsWith(unweightedSupport(3U));
   badError.numerical_error = -1.0;
@@ -188,6 +227,141 @@ void extremeFiniteWeightsKeepNormalizedPowersWhenRawMassOverflows() {
     VSS_CHECK(support.normalized_weight_powers[1] == 0.25);
     VSS_CHECK(support.normalized_weight_powers[2] == 0.125);
     VSS_CHECK(support.effective_count == 2.0);
+    VSS_CHECK(result.value().diagnostics.premises.find("unrepresentable") !=
+              std::string::npos);
+  }
+}
+
+void computedWeightedSupportMatchesIndependentReference() {
+  Matrix values(3U, 1U);
+  values.at(0U, 0U) = 1.0;
+  values.at(1U, 0U) = 4.0;
+  values.at(2U, 0U) = 100.0;
+  const std::array<Scalar, 3U> rawWeights{1.0, 2.0, 0.0};
+  const WeightSpec weights{.rule = WeightRule::empirical,
+                           .rowWeights =
+                               ConstVectorView::create(rawWeights, 3U).value(),
+                           .componentWeights = std::nullopt,
+                           .frequencyCounts = {}};
+  const auto estimate = weightedMean(
+      SampleView{.rows = values.view(), .observation_shape = {}, .valid = {}},
+      weights, Limits{.elements = 128U, .bytes = 16384U, .evaluations = 0U});
+  VSS_CHECK(estimate.hasValue());
+  if (!estimate) {
+    return;
+  }
+  VSS_CHECK(estimate.value().value.at(0U) == 3.0);
+  const Support& global = estimate.value().diagnostics.global;
+  VSS_CHECK(global.input == 3U);
+  VSS_CHECK(global.valid == 3U);
+  VSS_CHECK(global.positive == 2U);
+  VSS_CHECK(global.weight_mass == 3.0);
+  VSS_CHECK(global.squared_weight_mass == 5.0);
+  const Support& support =
+      estimate.value().diagnostics.coordinate_support.view()[0U];
+  VSS_CHECK(support.input == 3U);
+  VSS_CHECK(support.valid == 3U);
+  VSS_CHECK(support.positive == 2U);
+  VSS_CHECK(support.weight_mass == 3.0);
+  VSS_CHECK(support.squared_weight_mass == 5.0);
+  VSS_CHECK(support.normalized_weight_powers[0] == 5.0 / 9.0);
+  VSS_CHECK(support.normalized_weight_powers[1] == 1.0 / 3.0);
+  VSS_CHECK(support.normalized_weight_powers[2] == 17.0 / 81.0);
+  VSS_CHECK(support.effective_count.has_value());
+  if (support.effective_count.has_value()) {
+    VSS_CHECK(std::abs(*support.effective_count - 9.0 / 5.0) < 1.0e-14);
+  }
+  VSS_CHECK(!support.degrees_of_freedom.has_value());
+  VSS_CHECK(!estimate.value().diagnostics.reciprocal_condition.has_value());
+  VSS_CHECK(!estimate.value().diagnostics.rank.has_value());
+  VSS_CHECK(!estimate.value().diagnostics.numerical_error.has_value());
+  VSS_CHECK(!estimate.value().diagnostics.sampling_error.has_value());
+}
+
+void unweightedEstimatedCenterCovarianceReportsDegreesOfFreedom() {
+  Matrix values(3U, 1U);
+  values.at(0U, 0U) = 1.0;
+  values.at(1U, 0U) = 2.0;
+  values.at(2U, 0U) = 4.0;
+  const CenterSpec center{.rule = CenterRule::estimated,
+                          .center = std::nullopt};
+  const PopulationPolicy policy{.normalization = VarianceMode::iid_sample,
+                                .missingness = MissingMode::complete_row,
+                                .estimand = Estimand::observed};
+  const auto estimate = covarianceMatrix(
+      SampleView{.rows = values.view(), .observation_shape = {}, .valid = {}},
+      center, policy,
+      Limits{.elements = 128U, .bytes = 16384U, .evaluations = 0U});
+  VSS_CHECK(estimate.hasValue());
+  if (estimate) {
+    VSS_CHECK(estimate.value().diagnostics.global.valid == 3U);
+    VSS_CHECK(estimate.value().diagnostics.center == CenterRule::estimated);
+    VSS_CHECK(estimate.value().diagnostics.global.degrees_of_freedom == 2.0);
+    VSS_CHECK(
+        validateEstimatorDiagnostics(estimate.value().diagnostics).hasValue());
+  }
+}
+
+void pairwiseDiagnosticsDescribeOnlyActualTupleSupport() {
+  Matrix values(5U, 3U);
+  values.at(0U, 0U) = 1.0;
+  values.at(0U, 1U) = 2.0;
+  values.at(1U, 0U) = 3.0;
+  values.at(1U, 2U) = 6.0;
+  values.at(2U, 1U) = 4.0;
+  values.at(2U, 2U) = 7.0;
+  values.at(3U, 0U) = 9.0;
+  values.at(3U, 1U) = 10.0;
+  values.at(3U, 2U) = 11.0;
+  values.at(4U, 0U) = 13.0;
+  const std::array<std::uint8_t, 15U> validity{1U, 1U, 0U, 1U, 0U, 1U, 0U, 1U,
+                                               1U, 1U, 1U, 1U, 1U, 0U, 0U};
+  MissingPolicy policy{.mode = MissingMode::pairwise,
+                       .policy = {},
+                       .minimum_support = 2U,
+                       .initial_mean = std::nullopt,
+                       .initial_covariance = std::nullopt};
+  const auto estimate = covarianceWithMissing(
+      SampleView{
+          .rows = values.view(), .observation_shape = {}, .valid = validity},
+      policy, Limits{.elements = 512U, .bytes = 65536U, .evaluations = 0U});
+  VSS_CHECK(estimate.hasValue());
+  if (!estimate) {
+    return;
+  }
+
+  const auto& diagnostics = estimate.value().diagnostics;
+  const auto tuples = diagnostics.tuple_support.view();
+  const std::array<std::array<Index, 2U>, 6U> expectedCoordinates{
+      {{0U, 0U}, {0U, 1U}, {0U, 2U}, {1U, 1U}, {1U, 2U}, {2U, 2U}}};
+  const std::array<Index, 6U> expectedSupport{4U, 2U, 2U, 3U, 2U, 3U};
+  VSS_CHECK(tuples.size() == expectedCoordinates.size());
+  if (tuples.size() == expectedCoordinates.size()) {
+    for (Index i = 0U; i < tuples.size(); ++i) {
+      const auto coordinates = tuples[i].coordinates.view();
+      VSS_CHECK(coordinates.size() == 2U);
+      if (coordinates.size() == 2U) {
+        VSS_CHECK(coordinates[0U] == expectedCoordinates[i][0U]);
+        VSS_CHECK(coordinates[1U] == expectedCoordinates[i][1U]);
+      }
+      const Support& support = tuples[i].support;
+      VSS_CHECK(support.input == 5U);
+      VSS_CHECK(support.valid == expectedSupport[i]);
+      VSS_CHECK(support.positive == expectedSupport[i]);
+      VSS_CHECK(support.weight_mass == static_cast<Scalar>(expectedSupport[i]));
+    }
+  }
+  VSS_CHECK(!diagnostics.global.weight_mass.has_value());
+  VSS_CHECK(!diagnostics.global.squared_weight_mass.has_value());
+  VSS_CHECK(!diagnostics.global.effective_count.has_value());
+  for (const auto& power : diagnostics.global.normalized_weight_powers) {
+    VSS_CHECK(!power.has_value());
+  }
+  const auto checked = validateEstimatorDiagnostics(diagnostics);
+  VSS_CHECK(checked.hasValue());
+  if (checked) {
+    VSS_CHECK(checked.value().warnings.view().size() ==
+              diagnostics.warnings.view().size());
   }
 }
 
@@ -316,6 +490,9 @@ int main() {
   diagnosticsValidatorRejectsContradictoryAndFatalRecords();
   diagnosticsValidatorRequiresSortedUniqueTupleSupport();
   frequencyDiagnosticsDistinguishPhysicalRowsAndReplications();
+  computedWeightedSupportMatchesIndependentReference();
+  unweightedEstimatedCenterCovarianceReportsDegreesOfFreedom();
+  pairwiseDiagnosticsDescribeOnlyActualTupleSupport();
   extremeFiniteWeightsKeepNormalizedPowersWhenRawMassOverflows();
   groupedStatisticsKeepsEachGroupsWeightsAndSupportSeparate();
   groupedStatisticsMapsComponentSupportToFlattenedCoordinates();

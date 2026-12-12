@@ -450,10 +450,18 @@ Result<Estimate<Vector>> weightedMean(const SampleView& sample,
                         power3.total() / (total * total * total),
                         power4.total() / (total * total * total * total));
   }
+  const bool rawWeightMomentUnrepresentable =
+      weights.rule == WeightRule::empirical &&
+      (!global.weight_mass.has_value() ||
+       !global.squared_weight_mass.has_value());
+  const char* premises =
+      rawWeightMomentUnrepresentable
+          ? "valid coordinates with positive nonnegative empirical weights; "
+            "one or more raw weight moments are unrepresentable"
+          : "valid coordinates with positive nonnegative empirical weights";
   auto diagnostics = diagnosticsFor(
       weights.rule, global, std::move(supports).value(),
-      "maximum-scaled compensated weighted coordinate mean",
-      "valid coordinates with positive nonnegative empirical weights");
+      "maximum-scaled compensated weighted coordinate mean", premises);
   return Result<Estimate<Vector>>::success(
       Estimate<Vector>{.value = std::move(mean),
                        .diagnostics = std::move(diagnostics),

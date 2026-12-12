@@ -44,9 +44,11 @@ sampleWithMissingPolicy(const SampleView& x, const MissingPolicy& policy,
 
 /// @brief Estimates empirical covariance under an explicit missing-data rule.
 /// @details Pairwise mode returns the descriptive matrix even when it is
-///          indefinite and records a PSD warning. Gaussian EM estimates a
-///          stationary candidate under the declared observed-data Gaussian
-///          model; it does not imply a global optimum.
+///          indefinite and records a PSD warning. Each pair is centered on its
+///          own contributing rows and has its own tuple support; common global
+///          mass and effective-count diagnostics are absent in this mode.
+///          Gaussian EM estimates a stationary candidate under the declared
+///          observed-data Gaussian model; it does not imply a global optimum.
 [[nodiscard]] Result<Estimate<Matrix>>
 covarianceWithMissing(const SampleView& x, const MissingPolicy& policy,
                       Limits limits);

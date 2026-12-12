@@ -100,23 +100,26 @@ Result<EstimatorDiagnostics>
 diagnostics(Extent input, Extent validCount, WeightRule weight,
             CenterRule center, std::string algorithm, std::string premises,
             std::vector<TupleSupport> tuples = {},
-            std::vector<ErrorCode> warnings = {}, Limits limits = {}) {
+            std::vector<ErrorCode> warnings = {}, Limits limits = {},
+            bool commonSupport = true) {
   const auto n = static_cast<Scalar>(validCount);
   const Support support{
       .input = input,
       .valid = validCount,
       .positive = validCount,
       .frequency_mass = std::nullopt,
-      .weight_mass = n,
+      .weight_mass = commonSupport ? std::optional<Scalar>(n) : std::nullopt,
       .normalized_weight_powers =
-          validCount == 0U
+          !commonSupport || validCount == 0U
               ? std::array<std::optional<Scalar>, 3>{}
               : std::array<std::optional<Scalar>, 3>{1.0 / n, 1.0 / (n * n),
                                                      1.0 / (n * n * n)},
-      .effective_count =
-          validCount == 0U ? std::nullopt : std::optional<Scalar>(n),
+      .effective_count = !commonSupport || validCount == 0U
+                             ? std::nullopt
+                             : std::optional<Scalar>(n),
       .degrees_of_freedom = std::nullopt,
-      .squared_weight_mass = std::nullopt};
+      .squared_weight_mass =
+          commonSupport ? std::optional<Scalar>(n) : std::nullopt};
   auto tupleArray = Array<TupleSupport>::copy(tuples, limits);
   auto warningArray = Array<ErrorCode>::copy(warnings, limits);
   if (!tupleArray || !warningArray) {
@@ -1244,7 +1247,7 @@ Result<Estimate<Matrix>> covarianceWithMissing(const SampleView& x,
       diagnostics(n, rowsWithObservations, WeightRule::unweighted,
                   CenterRule::estimated, "pairwise empirical covariance",
                   "pair-specific support and centering; may be indefinite",
-                  std::move(tupleSupport), std::move(warnings), limits);
+                  std::move(tupleSupport), std::move(warnings), limits, false);
   if (!meta) {
     return fail<Estimate<Matrix>>(meta.status().code(),
                                   std::string(meta.status().message()));
