@@ -54,6 +54,11 @@ Fixture provenance and expected bounds are documented alongside the test map.
   condition diagnostics.
 - QR uses deterministic column-pivoted Householder factorization and provides
   least-squares solutions only when the documented rank conditions hold.
+- Rank-aware least squares also exposes a cutoff pseudoinverse operation for
+  multiple right-hand sides. It reports the applied inclusive singular-value
+  cutoff and residuals against the original inputs, zeroes discarded singular
+  directions, and follows the same rank, convergence, error, and resource
+  policies as the minimum-norm least-squares operation.
 - Full QR also supports original-column order or deterministic optional
   pivoting for tall, square, and wide matrices. It returns an owning square
   orthogonal factor and upper-trapezoidal factor; numerical rank is certified
