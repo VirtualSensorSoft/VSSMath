@@ -204,7 +204,7 @@ annotations.
 
 | tests/algorithms/test_ratio_estimate.cpp:470 | bugprone-exception-escape | Ratio-estimator test main | Assertions intentionally terminate the test when an acceptance check fails | The shared test helper reports failures and the test process exits non-zero | Reviewed |
 
-| tests/algorithms/test_estimator_diagnostics.cpp:313 | bugprone-exception-escape | Estimator-diagnostics test main | Assertions intentionally terminate the test when an acceptance check fails | The shared test helper reports failures and the test process exits non-zero | Reviewed |
+| tests/algorithms/test_estimator_diagnostics.cpp:487 | bugprone-exception-escape | Estimator-diagnostics test main | Assertions intentionally terminate the test when an acceptance check fails | The shared test helper reports failures and the test process exits non-zero | Reviewed |
 | tests/algorithms/test_dependence.cpp:30 | clang-analyzer-optin.core.EnumCastOutOfRange | Invalid-enumerator test helper | Deliberately forms an out-of-range enum value so public APIs can verify invalid-enum handling | Call-site acceptance tests verify the relevant APIs return InvalidDomain without using the invalid value as an array index | Reviewed |
 | tests/algorithms/test_filter_design.cpp:37 | clang-analyzer-optin.core.EnumCastOutOfRange | Invalid window enum fixture | Deliberately forms an out-of-range window enum to exercise public validation | `windowCoefficients` acceptance cases require InvalidDomain for unsupported window kind and convention | Reviewed |
 | tests/algorithms/test_change_point.cpp:391 | bugprone-exception-escape | Change-point test main | Acceptance assertions intentionally terminate the test on failure | The shared test helper reports failures and exits non-zero | Reviewed |
