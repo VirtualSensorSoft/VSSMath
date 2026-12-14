@@ -1360,3 +1360,11 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.logistic.factory.invalid
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.lognormal.factory
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.lognormal.factory.invalid
+
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.convolution-bernoulli
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.convolution-bernoulli-limits
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.mixture-discrete
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.mixture-discrete-limits
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.convolution.wrapper
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.mixture.owning-children
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.mixture.wrapper
