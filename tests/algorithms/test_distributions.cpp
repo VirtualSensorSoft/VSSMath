@@ -77,12 +77,27 @@ void factoriesRejectInvalidParameters() {
 }
 
 void evaluateNominalLawAnchors() {
-  const auto gaussian = evaluate(normal(0.0, 1.0).value(), 0.0, policy());
-  VSS_CHECK(gaussian.hasValue());
-  if (gaussian) {
-    VSS_CHECK(std::abs(gaussian.value().density_or_mass - 0.3989422804014327) <
-              1.0e-14);
-    VSS_CHECK(gaussian.value().cdf == 0.5);
+  // VSS-MATH-TRACEABILITY: C059 CASE-C059.evaluate
+  const auto standardGaussian = normal(0.0, 1.0);
+  VSS_CHECK(standardGaussian.hasValue());
+  if (standardGaussian) {
+    const auto gaussian = evaluate(standardGaussian.value(), 0.0, policy());
+    VSS_CHECK(gaussian.hasValue());
+    if (gaussian) {
+      VSS_CHECK(std::abs(gaussian.value().density_or_mass -
+                         (1.0 / std::sqrt(2.0 * std::numbers::pi))) < 1.0e-14);
+      VSS_CHECK(gaussian.value().cdf == 0.5);
+      VSS_CHECK(gaussian.value().survival == 0.5);
+    }
+    const auto atPositiveInfinity =
+        evaluate(standardGaussian.value(),
+                 std::numeric_limits<Scalar>::infinity(), policy());
+    VSS_CHECK(atPositiveInfinity.hasValue());
+    if (atPositiveInfinity) {
+      VSS_CHECK(atPositiveInfinity.value().density_or_mass == 0.0);
+      VSS_CHECK(atPositiveInfinity.value().cdf == 1.0);
+      VSS_CHECK(atPositiveInfinity.value().survival == 0.0);
+    }
   }
   const auto bernoulliLaw = bernoulli(0.25);
   VSS_CHECK(bernoulliLaw.hasValue());
@@ -636,18 +651,25 @@ void c059DiscreteCompositeAcceptance() {
     }();
     VSS_CHECK(ownedNormalMixture.hasValue());
     if (ownedNormalMixture) {
-      const auto retained = evaluate(ownedNormalMixture.value(), 0.0, policy());
-      VSS_CHECK(retained.hasValue());
-      if (retained) {
-        VSS_CHECK(std::abs(retained.value().density_or_mass -
-                           (1.0 / std::sqrt(2.0 * std::numbers::pi))) <
-                  1.0e-14);
-        VSS_CHECK(retained.value().cdf == 0.5);
-        VSS_CHECK(retained.value().survival == 0.5);
-        VSS_CHECK(std::abs(retained.value().log_tails.log_cdf +
-                           std::numbers::ln2) < 1.0e-14);
-        VSS_CHECK(std::abs(retained.value().log_tails.log_survival +
-                           std::numbers::ln2) < 1.0e-14);
+      constexpr std::array<Scalar, 5> lawCheckpoints{-3.0, -1.0, 0.0, 1.5, 5.0};
+      for (const Scalar point : lawCheckpoints) {
+        const auto expected = evaluate(standardNormal.value(), point, policy());
+        const auto retained =
+            evaluate(ownedNormalMixture.value(), point, policy());
+        VSS_CHECK(expected.hasValue() && retained.hasValue());
+        if (expected && retained) {
+          VSS_CHECK(std::abs(retained.value().density_or_mass -
+                             expected.value().density_or_mass) < 1.0e-14);
+          VSS_CHECK(std::abs(retained.value().cdf - expected.value().cdf) <
+                    1.0e-14);
+          VSS_CHECK(std::abs(retained.value().survival -
+                             expected.value().survival) < 1.0e-14);
+          VSS_CHECK(std::abs(retained.value().log_tails.log_cdf -
+                             expected.value().log_tails.log_cdf) < 1.0e-14);
+          VSS_CHECK(std::abs(retained.value().log_tails.log_survival -
+                             expected.value().log_tails.log_survival) <
+                    1.0e-14);
+        }
       }
     }
 
@@ -658,9 +680,19 @@ void c059DiscreteCompositeAcceptance() {
         finiteConvolution(normalTerms, policy(),
                           {.elements = 2U, .bytes = 128U, .evaluations = 2U});
     VSS_CHECK(sum.hasValue() && boundedSum.hasValue());
+    // VSS-MATH-TRACEABILITY: C059 CASE-C059.convolution.wrapper
     for (const auto& law : {sum, boundedSum}) {
       if (!law) {
         continue;
+      }
+      VSS_CHECK(law.value().family() == Family::normal);
+      const auto summedMean = mean(law.value(), policy(), {8U, 128U, 100U});
+      const auto summedVariance =
+          variance(law.value(), policy(), {8U, 128U, 100U});
+      VSS_CHECK(summedMean.hasValue() && summedVariance.hasValue());
+      if (summedMean && summedVariance) {
+        VSS_CHECK(std::abs(summedMean.value()) < 1.0e-14);
+        VSS_CHECK(std::abs(summedVariance.value() - 2.0) < 1.0e-14);
       }
       const auto center = evaluate(law.value(), 0.0, policy());
       VSS_CHECK(center.hasValue());
@@ -1360,6 +1392,7 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.logistic.factory.invalid
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.lognormal.factory
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.lognormal.factory.invalid
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.evaluate
 
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.convolution-bernoulli
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.convolution-bernoulli-limits
