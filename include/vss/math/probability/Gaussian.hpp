@@ -8,14 +8,16 @@
 #include <vss/math/MatrixView.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/Result.hpp>
+#include <vss/math/SampleView.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/VectorView.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
 #include <vss/math/probability/Distribution.hpp>
+#include <vss/math/statistics/Weighted.hpp>
 
 namespace vss::math::probability {
 
-enum class JointFamily : std::uint8_t { normal, student_t };
+enum class JointFamily : std::uint8_t { normal, student_t, empirical_joint };
 
 namespace detail {
 class JointDistributionFactory;
@@ -24,7 +26,7 @@ class LikelihoodEngine;
 class JointMomentsEngine;
 } // namespace detail
 
-/// @brief Immutable owning multivariate normal or Student-t law.
+/// @brief Immutable owning multivariate normal, Student-t, or empirical law.
 /// @details The retained covariance/scale eigenspace defines intrinsic
 ///          support. Views borrow from this object's immutable shared state.
 class JointDistribution final {
@@ -42,17 +44,21 @@ public:
   /// Destroy this joint-law handle and release its shared state when unused.
   ~JointDistribution() = default;
 
-  /// Return whether the law is multivariate normal or Student-t.
+  /// Return whether the law is multivariate normal, Student-t, or empirical.
   [[nodiscard]] JointFamily family() const noexcept;
   /// Return the ambient dimension of the represented random vector.
   [[nodiscard]] Extent dimension() const noexcept;
-  /// Return the numerical rank of the covariance or scale support.
+  /// Return parametric support rank; empirical laws return the inapplicable
+  /// sentinel zero.
   [[nodiscard]] Index supportRank() const noexcept;
-  /// Return Student-t degrees of freedom, or positive infinity for normal.
+  /// Return Student-t degrees of freedom; normal and empirical laws return
+  /// zero. For empirical laws, zero is an inapplicable sentinel.
   [[nodiscard]] Scalar degreesOfFreedom() const noexcept;
-  /// Borrow the immutable location vector from the retained law state.
+  /// Borrow the immutable parametric location vector; empirical laws return
+  /// an empty view.
   [[nodiscard]] ConstVectorView location() const noexcept;
-  /// Borrow the immutable covariance or scale matrix from the retained state.
+  /// Borrow the immutable parametric covariance or scale matrix; empirical
+  /// laws return an empty view.
   [[nodiscard]] ConstMatrixView scale() const noexcept;
 
 private:
@@ -75,6 +81,9 @@ multivariateNormal(ConstVectorView location, ConstMatrixView covariance,
 multivariateStudentT(ConstVectorView location, ConstMatrixView scale,
                      Scalar degreesOfFreedom, SolvePolicy policy,
                      Limits limits);
+[[nodiscard]] Result<JointDistribution>
+empiricalJoint(const SampleView& observations,
+               const statistics::WeightSpec& masses, Limits limits);
 [[nodiscard]] Result<JointDistribution>
 conditionalGaussian(const JointDistribution& law, std::span<const Index> keep,
                     std::span<const Index> observed, ConstVectorView values,

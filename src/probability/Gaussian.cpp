@@ -28,16 +28,56 @@ namespace vss::math::probability {
 
 struct JointDistribution::State final {
   JointFamily family{JointFamily::normal};
+  Extent dimension{};
   Vector location;
   Matrix scale;
   Matrix basis;
   Vector eigenvalues;
+  std::vector<Scalar> empiricalValues;
+  std::vector<Scalar> empiricalLogMasses;
   Index rank{};
   Scalar degreesOfFreedom{};
   Scalar logPseudoDeterminant{};
 };
 
 namespace {
+
+class CompensatedSum final {
+public:
+  void add(long double value) noexcept {
+    const long double next = sum_ + value;
+    if (std::abs(sum_) >= std::abs(value)) {
+      correction_ += (sum_ - next) + value;
+    } else {
+      correction_ += (value - next) + sum_;
+    }
+    sum_ = next;
+  }
+
+  [[nodiscard]] long double value() const noexcept {
+    return sum_ + correction_;
+  }
+
+private:
+  long double sum_{};
+  long double correction_{};
+};
+
+bool checkedSizeMultiply(Extent lhs, Extent rhs, Extent& result) noexcept {
+  if (lhs != 0U && rhs > std::numeric_limits<Extent>::max() / lhs) {
+    return false;
+  }
+  result = lhs * rhs;
+  return true;
+}
+
+bool checkedSizeAdd(Extent lhs, Extent rhs, Extent& result) noexcept {
+  if (lhs > std::numeric_limits<Extent>::max() - rhs) {
+    return false;
+  }
+  result = lhs + rhs;
+  return true;
+}
 
 bool withinLimits(Extent dimension, Limits limits) {
   if (dimension == 0U) {
@@ -102,6 +142,7 @@ buildState(JointFamily family, ConstVectorView location, ConstMatrixView scale,
   }
   auto state = std::make_shared<JointDistribution::State>();
   state->family = family;
+  state->dimension = dimension;
   state->location = Vector(dimension);
   state->scale = Matrix(dimension, dimension);
   for (Index i = 0U; i < dimension; ++i) {
@@ -168,6 +209,220 @@ buildState(JointFamily family, ConstVectorView location, ConstMatrixView scale,
       std::move(state));
 }
 
+Result<std::shared_ptr<const JointDistribution::State>>
+buildEmpiricalState(const SampleView& observations,
+                    const statistics::WeightSpec& masses, Limits limits) {
+  const Extent rowCount = observations.rows.rows();
+  const Extent columnCount = observations.rows.columns();
+  if (rowCount == 0U || columnCount == 0U) {
+    return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+        ErrorCode::InvalidExtent,
+        "empirical joint observations must have rows and coordinates");
+  }
+  if (!observations.valid.empty()) {
+    return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+        ErrorCode::InvalidDomain,
+        "empirical joint laws do not accept incomplete-cell masks");
+  }
+
+  Extent dimension = 1U;
+  if (observations.observation_shape.empty()) {
+    if (columnCount != 1U) {
+      return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+          ErrorCode::DimensionMismatch,
+          "scalar empirical observations must have one coordinate");
+    }
+  } else {
+    for (const Extent extent : observations.observation_shape) {
+      if (extent == 0U) {
+        return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+            ErrorCode::InvalidExtent,
+            "empirical joint observation extents must be positive");
+      }
+      if (!checkedSizeMultiply(dimension, extent, dimension)) {
+        return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+            ErrorCode::SizeOverflow,
+            "empirical joint observation shape overflows");
+      }
+    }
+    if (dimension != columnCount) {
+      return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+          ErrorCode::DimensionMismatch,
+          "empirical joint shape does not match flattened row width");
+    }
+  }
+
+  const bool unweighted = masses.rule == WeightRule::unweighted;
+  const bool empirical = masses.rule == WeightRule::empirical;
+  if (unweighted) {
+    if (masses.rowWeights || masses.componentWeights ||
+        !masses.frequencyCounts.empty()) {
+      return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+          ErrorCode::InvalidDomain,
+          "unweighted empirical joint input cannot include weight arrays");
+    }
+  } else if (empirical) {
+    if (!masses.rowWeights || masses.componentWeights ||
+        !masses.frequencyCounts.empty()) {
+      return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+          ErrorCode::InvalidDomain,
+          "empirical joint input requires only row masses");
+    }
+    if (masses.rowWeights->size() != rowCount) {
+      return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+          ErrorCode::DimensionMismatch,
+          "empirical joint row masses must match the row count");
+    }
+  } else {
+    return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+        ErrorCode::InvalidDomain,
+        "empirical joint laws accept only unweighted or empirical row masses");
+  }
+
+  const auto massAt = [&](Index row) -> Scalar {
+    return empirical ? masses.rowWeights->at(row) : 1.0;
+  };
+  Scalar maximumMass = 0.0;
+  Extent positiveRows = 0U;
+  for (Index row = 0U; row < rowCount; ++row) {
+    const Scalar mass = massAt(row);
+    if (!std::isfinite(mass)) {
+      return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+          ErrorCode::NonFiniteInput,
+          "empirical joint row masses must be finite");
+    }
+    if (mass < 0.0) {
+      return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+          ErrorCode::InvalidDomain,
+          "empirical joint row masses must be nonnegative");
+    }
+    if (mass > 0.0) {
+      ++positiveRows;
+      maximumMass = std::max(maximumMass, mass);
+    }
+    for (Index column = 0U; column < columnCount; ++column) {
+      if (!std::isfinite(observations.rows.at(row, column))) {
+        return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+            ErrorCode::NonFiniteInput,
+            "empirical joint observations must be finite");
+      }
+    }
+  }
+  if (positiveRows == 0U) {
+    return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+        ErrorCode::InvalidDomain,
+        "empirical joint row masses must have positive total mass");
+  }
+
+  CompensatedSum totalScaledMass;
+  for (Index row = 0U; row < rowCount; ++row) {
+    const Scalar mass = massAt(row);
+    if (mass > 0.0) {
+      totalScaledMass.add(static_cast<long double>(mass) / maximumMass);
+    }
+  }
+  const long double scaledTotal = totalScaledMass.value();
+  if (!std::isfinite(scaledTotal) || scaledTotal <= 0.0L) {
+    return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+        ErrorCode::NonFiniteResult,
+        "empirical joint total mass is not representable");
+  }
+
+  Extent tupleElements = 0U;
+  Extent scalarElements = 0U;
+  Extent scalarBytes = 0U;
+  Extent indexBytes = 0U;
+  Extent requiredBytes = 0U;
+  if (!checkedSizeMultiply(positiveRows, dimension, tupleElements) ||
+      !checkedSizeAdd(tupleElements, positiveRows, scalarElements) ||
+      !checkedSizeMultiply(scalarElements, sizeof(Scalar), scalarBytes) ||
+      !checkedSizeMultiply(positiveRows, sizeof(Index), indexBytes) ||
+      !checkedSizeAdd(scalarBytes, indexBytes, requiredBytes)) {
+    return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+        ErrorCode::SizeOverflow,
+        "empirical joint storage-size calculation overflows");
+  }
+  if (scalarElements > limits.elements || requiredBytes > limits.bytes) {
+    return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+        ErrorCode::ResourceLimit,
+        "empirical joint state and sorting workspace exceed configured limits");
+  }
+
+  std::vector<Index> order;
+  order.reserve(positiveRows);
+  for (Index row = 0U; row < rowCount; ++row) {
+    if (massAt(row) > 0.0) {
+      order.push_back(row);
+    }
+  }
+  const auto lessRows = [&](Index lhs, Index rhs) {
+    for (Index column = 0U; column < dimension; ++column) {
+      const Scalar left = observations.rows.at(lhs, column);
+      const Scalar right = observations.rows.at(rhs, column);
+      if (left < right) {
+        return true;
+      }
+      if (right < left) {
+        return false;
+      }
+    }
+    return massAt(lhs) < massAt(rhs);
+  };
+  std::sort(order.begin(), order.end(), lessRows);
+
+  auto state = std::make_shared<JointDistribution::State>();
+  state->family = JointFamily::empirical_joint;
+  state->dimension = dimension;
+  state->empiricalValues.reserve(tupleElements);
+  state->empiricalLogMasses.reserve(positiveRows);
+  const long double logMaximumMass = std::log(maximumMass);
+  const long double logScaledTotal = std::log(scaledTotal);
+  Index begin = 0U;
+  while (begin < order.size()) {
+    Index end = begin + 1U;
+    const Index representative = order[begin];
+    while (end < order.size()) {
+      bool equal = true;
+      for (Index column = 0U; column < dimension; ++column) {
+        if (observations.rows.at(representative, column) !=
+            observations.rows.at(order[end], column)) {
+          equal = false;
+          break;
+        }
+      }
+      if (!equal) {
+        break;
+      }
+      ++end;
+    }
+
+    const Scalar groupMaximum = massAt(order[end - 1U]);
+    CompensatedSum groupScaledMass;
+    for (Index index = begin; index < end; ++index) {
+      groupScaledMass.add(static_cast<long double>(massAt(order[index])) /
+                          groupMaximum);
+    }
+    const long double logMass = std::log(groupMaximum) - logMaximumMass +
+                                std::log(groupScaledMass.value()) -
+                                logScaledTotal;
+    if (!std::isfinite(logMass) ||
+        std::abs(logMass) > std::numeric_limits<Scalar>::max()) {
+      return Result<std::shared_ptr<const JointDistribution::State>>::failure(
+          ErrorCode::NonFiniteResult,
+          "empirical joint normalized log mass is not representable");
+    }
+    for (Index column = 0U; column < dimension; ++column) {
+      const Scalar coordinate = observations.rows.at(representative, column);
+      state->empiricalValues.push_back(coordinate == 0.0 ? 0.0 : coordinate);
+    }
+    state->empiricalLogMasses.push_back(static_cast<Scalar>(logMass));
+    begin = end;
+  }
+
+  return Result<std::shared_ptr<const JointDistribution::State>>::success(
+      std::move(state));
+}
+
 } // namespace
 
 namespace detail {
@@ -179,6 +434,18 @@ public:
          Scalar degreesOfFreedom, SolvePolicy policy, Limits limits) {
     auto state =
         buildState(family, location, scale, degreesOfFreedom, policy, limits);
+    if (!state) {
+      return Result<JointDistribution>::failure(
+          state.status().code(), std::string(state.status().message()));
+    }
+    return Result<JointDistribution>::success(
+        JointDistribution(std::move(state).value()));
+  }
+
+  static Result<JointDistribution>
+  createEmpirical(const SampleView& observations,
+                  const statistics::WeightSpec& masses, Limits limits) {
+    auto state = buildEmpiricalState(observations, masses, limits);
     if (!state) {
       return Result<JointDistribution>::failure(
           state.status().code(), std::string(state.status().message()));
@@ -217,7 +484,7 @@ JointFamily JointDistribution::family() const noexcept {
   return state_ ? state_->family : JointFamily::normal;
 }
 Extent JointDistribution::dimension() const noexcept {
-  return state_ ? state_->location.size() : 0U;
+  return state_ ? state_->dimension : 0U;
 }
 Index JointDistribution::supportRank() const noexcept {
   return state_ ? state_->rank : 0U;
@@ -252,6 +519,13 @@ Result<JointDistribution> multivariateStudentT(ConstVectorView location,
       limits);
 }
 
+Result<JointDistribution> empiricalJoint(const SampleView& observations,
+                                         const statistics::WeightSpec& masses,
+                                         Limits limits) {
+  return detail::JointDistributionFactory::createEmpirical(observations, masses,
+                                                           limits);
+}
+
 Result<Scalar>
 detail::JointDistributionEngine::logLikelihood(const JointDistribution& law,
                                                ConstVectorView value,
@@ -261,7 +535,7 @@ detail::JointDistributionEngine::logLikelihood(const JointDistribution& law,
                                    "joint distribution is moved from");
   }
   const auto& state = *law.state_;
-  if (value.size() != state.location.size()) {
+  if (value.size() != state.dimension) {
     return Result<Scalar>::failure(ErrorCode::DimensionMismatch,
                                    "joint sample dimension does not match law");
   }
@@ -271,6 +545,53 @@ detail::JointDistributionEngine::logLikelihood(const JointDistribution& law,
       policy.abs_log_error <= 0.0 || policy.iteration.max_evaluations == 0U) {
     return Result<Scalar>::failure(ErrorCode::InvalidTolerance,
                                    "joint likelihood policy is invalid");
+  }
+  if (state.family == JointFamily::empirical_joint) {
+    for (Index coordinate = 0U; coordinate < value.size(); ++coordinate) {
+      if (!std::isfinite(value.at(coordinate))) {
+        return Result<Scalar>::failure(ErrorCode::NonFiniteInput,
+                                       "joint sample must be finite");
+      }
+    }
+    Index first = 0U;
+    Index last = state.empiricalLogMasses.size();
+    while (first < last) {
+      const Index middle = first + (last - first) / 2U;
+      int comparison = 0;
+      const Extent offset = middle * state.dimension;
+      for (Index coordinate = 0U; coordinate < state.dimension; ++coordinate) {
+        const Scalar atom = state.empiricalValues[offset + coordinate];
+        const Scalar query = value.at(coordinate);
+        if (atom < query) {
+          comparison = -1;
+          break;
+        }
+        if (query < atom) {
+          comparison = 1;
+          break;
+        }
+      }
+      if (comparison < 0) {
+        first = middle + 1U;
+      } else {
+        last = middle;
+      }
+    }
+    if (first < state.empiricalLogMasses.size()) {
+      const Extent offset = first * state.dimension;
+      bool equal = true;
+      for (Index coordinate = 0U; coordinate < state.dimension; ++coordinate) {
+        if (state.empiricalValues[offset + coordinate] !=
+            value.at(coordinate)) {
+          equal = false;
+          break;
+        }
+      }
+      if (equal) {
+        return Result<Scalar>::success(state.empiricalLogMasses[first]);
+      }
+    }
+    return Result<Scalar>::success(-std::numeric_limits<Scalar>::infinity());
   }
   Vector residual(state.location.size(), 0.0);
   long double norm = 0.0L;
@@ -348,12 +669,43 @@ Result<Vector> detail::JointMomentsEngine::mean(const JointDistribution& law,
     return Result<Vector>::failure(ErrorCode::InvalidDomain,
                                    "joint distribution is moved from");
   }
-  if (law.state_->location.size() > limits.elements ||
-      law.state_->location.size() > limits.bytes / sizeof(Scalar)) {
+  const auto& state = *law.state_;
+  if (state.dimension > limits.elements ||
+      state.dimension > limits.bytes / sizeof(Scalar)) {
     return Result<Vector>::failure(ErrorCode::ResourceLimit,
                                    "joint mean exceeds configured limits");
   }
-  return Result<Vector>::success(law.state_->location);
+  if (state.family != JointFamily::empirical_joint) {
+    return Result<Vector>::success(state.location);
+  }
+  Vector result(state.dimension, 0.0);
+  CompensatedSum totalMass;
+  for (const Scalar logMass : state.empiricalLogMasses) {
+    totalMass.add(std::exp(static_cast<long double>(logMass)));
+  }
+  if (!std::isfinite(totalMass.value()) || totalMass.value() <= 0.0L) {
+    return Result<Vector>::failure(ErrorCode::NonFiniteResult,
+                                   "empirical joint mass is not representable");
+  }
+  for (Index column = 0U; column < state.dimension; ++column) {
+    CompensatedSum weightedCoordinate;
+    for (Index atom = 0U; atom < state.empiricalLogMasses.size(); ++atom) {
+      const long double mass =
+          std::exp(static_cast<long double>(state.empiricalLogMasses[atom]));
+      const long double coordinate =
+          state.empiricalValues[atom * state.dimension + column];
+      weightedCoordinate.add(mass * coordinate);
+    }
+    const long double estimate = weightedCoordinate.value() / totalMass.value();
+    if (!std::isfinite(estimate) ||
+        std::abs(estimate) > std::numeric_limits<Scalar>::max()) {
+      return Result<Vector>::failure(
+          ErrorCode::NonFiniteResult,
+          "empirical joint mean is not representable");
+    }
+    result.at(column) = static_cast<Scalar>(estimate);
+  }
+  return Result<Vector>::success(std::move(result));
 }
 
 Result<Matrix>
@@ -364,6 +716,86 @@ detail::JointMomentsEngine::covariance(const JointDistribution& law,
                                    "joint distribution is moved from");
   }
   const auto& state = *law.state_;
+  if (state.family == JointFamily::empirical_joint) {
+    Extent outputElements = 0U;
+    Extent simultaneousElements = 0U;
+    Extent requiredBytes = 0U;
+    if (!checkedSizeMultiply(state.dimension, state.dimension,
+                             outputElements) ||
+        !checkedSizeAdd(outputElements, state.dimension,
+                        simultaneousElements) ||
+        !checkedSizeMultiply(simultaneousElements, sizeof(Scalar),
+                             requiredBytes)) {
+      return Result<Matrix>::failure(
+          ErrorCode::SizeOverflow,
+          "empirical joint covariance-size calculation overflows");
+    }
+    if (outputElements > limits.elements || requiredBytes > limits.bytes) {
+      return Result<Matrix>::failure(
+          ErrorCode::ResourceLimit,
+          "empirical joint covariance and workspace exceed configured limits");
+    }
+
+    Vector center(state.dimension, 0.0);
+    Matrix result(state.dimension, state.dimension, 0.0);
+    CompensatedSum totalMass;
+    for (const Scalar logMass : state.empiricalLogMasses) {
+      totalMass.add(std::exp(static_cast<long double>(logMass)));
+    }
+    if (!std::isfinite(totalMass.value()) || totalMass.value() <= 0.0L) {
+      return Result<Matrix>::failure(
+          ErrorCode::NonFiniteResult,
+          "empirical joint mass is not representable");
+    }
+    for (Index column = 0U; column < state.dimension; ++column) {
+      CompensatedSum weightedCoordinate;
+      for (Index atom = 0U; atom < state.empiricalLogMasses.size(); ++atom) {
+        const long double mass =
+            std::exp(static_cast<long double>(state.empiricalLogMasses[atom]));
+        weightedCoordinate.add(
+            mass * state.empiricalValues[atom * state.dimension + column]);
+      }
+      const long double estimate =
+          weightedCoordinate.value() / totalMass.value();
+      if (!std::isfinite(estimate) ||
+          std::abs(estimate) > std::numeric_limits<Scalar>::max()) {
+        return Result<Matrix>::failure(
+            ErrorCode::NonFiniteResult,
+            "empirical joint mean is not representable");
+      }
+      center.at(column) = static_cast<Scalar>(estimate);
+    }
+    for (Index row = 0U; row < state.dimension; ++row) {
+      for (Index column = row; column < state.dimension; ++column) {
+        CompensatedSum centeredProduct;
+        for (Index atom = 0U; atom < state.empiricalLogMasses.size(); ++atom) {
+          const long double mass = std::exp(
+              static_cast<long double>(state.empiricalLogMasses[atom]));
+          const long double left =
+              static_cast<long double>(
+                  state.empiricalValues[atom * state.dimension + row]) -
+              center.at(row);
+          const long double right =
+              static_cast<long double>(
+                  state.empiricalValues[atom * state.dimension + column]) -
+              center.at(column);
+          centeredProduct.add(mass * left * right);
+        }
+        const long double estimate =
+            centeredProduct.value() / totalMass.value();
+        if (!std::isfinite(estimate) ||
+            std::abs(estimate) > std::numeric_limits<Scalar>::max()) {
+          return Result<Matrix>::failure(
+              ErrorCode::NonFiniteResult,
+              "empirical joint covariance is not representable");
+        }
+        const Scalar value = static_cast<Scalar>(estimate);
+        result.at(row, column) = value;
+        result.at(column, row) = value;
+      }
+    }
+    return Result<Matrix>::success(std::move(result));
+  }
   if (state.family == JointFamily::student_t && state.degreesOfFreedom <= 2.0) {
     return Result<Matrix>::failure(ErrorCode::InvalidDomain,
                                    "Student-t covariance does not exist");
