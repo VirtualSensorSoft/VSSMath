@@ -591,7 +591,7 @@ void c059DiscreteCompositeAcceptance() {
     if (atCap) {
       constexpr std::array<Index, 3> retainedIndices{0U, 511U, 1023U};
       for (const Index index : retainedIndices) {
-        const Scalar point = static_cast<Scalar>(index);
+        const auto point = static_cast<Scalar>(index);
         const auto retained = evaluate(atCap.value(), point, policy());
         VSS_CHECK(retained.hasValue());
         if (retained) {
@@ -621,11 +621,11 @@ void c059DiscreteCompositeAcceptance() {
   VSS_CHECK(standardNormal.hasValue());
   if (standardNormal) {
     const auto ownedNormalMixture = []() {
-      const auto first = normal(0.0, 1.0);
+      auto first = normal(0.0, 1.0);
       if (!first) {
         return first;
       }
-      const auto second = normal(0.0, 1.0);
+      auto second = normal(0.0, 1.0);
       if (!second) {
         return second;
       }
