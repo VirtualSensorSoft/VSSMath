@@ -12,8 +12,10 @@
 #include <optional>
 #include <tuple>
 #include <utility>
+#include <vector>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/VectorView.hpp>
@@ -471,6 +473,178 @@ void compositeInputLimitsPreflight() {
         empirical(observationView.value(), massView.value(),
                   {8U, std::size_t{4U} * 2U * sizeof(Scalar), 100U});
     VSS_CHECK(exactStorage.hasValue());
+  }
+}
+
+void c059DiscreteCompositeAcceptance() {
+  const auto left = bernoulli(0.5);
+  const auto right = bernoulli(0.5);
+  VSS_CHECK(left.hasValue() && right.hasValue());
+  if (left && right) {
+    const std::array<Distribution, 2> terms{left.value(), right.value()};
+    const auto verifyCoinSum = [](const Result<Distribution>& law) {
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        return;
+      }
+      constexpr std::array<Scalar, 3> points{0.0, 1.0, 2.0};
+      constexpr std::array<Scalar, 3> masses{0.25, 0.5, 0.25};
+      constexpr std::array<Scalar, 3> cdfs{0.25, 0.75, 1.0};
+      for (Index index = 0U; index < points.size(); ++index) {
+        const auto value = evaluate(law.value(), points[index], policy());
+        VSS_CHECK(value.hasValue());
+        if (value) {
+          VSS_CHECK(std::abs(value.value().density_or_mass - masses[index]) <
+                    1.0e-14);
+          VSS_CHECK(std::abs(value.value().cdf - cdfs[index]) < 1.0e-14);
+        }
+      }
+    };
+
+    verifyCoinSum(finiteConvolution(terms, policy()));
+    verifyCoinSum(finiteConvolution(terms, policy(), {12U, 96U, 6U}));
+    const auto exhausted = finiteConvolution(terms, policy(), {12U, 96U, 5U});
+    VSS_CHECK(!exhausted.hasValue());
+    VSS_CHECK(exhausted.status().code() == ErrorCode::ResourceLimit);
+  }
+
+  const auto pointMass = [](Scalar point) {
+    const std::array<Scalar, 1> observations{point};
+    const std::array<Scalar, 1> masses{1.0};
+    const auto observationView =
+        ConstVectorView::create(observations, observations.size());
+    const auto massView = ConstVectorView::create(masses, masses.size());
+    if (!observationView || !massView) {
+      return Result<Distribution>::failure(ErrorCode::InvalidExtent,
+                                           "invalid point-mass fixture");
+    }
+    return empirical(observationView.value(), massView.value(), {4U, 32U, 1U});
+  };
+  const auto atZero = pointMass(0.0);
+  const auto atTwo = pointMass(2.0);
+  const auto atTen = pointMass(10.0);
+  VSS_CHECK(atZero.hasValue() && atTwo.hasValue() && atTen.hasValue());
+  if (atZero && atTwo && atTen) {
+    const std::array<WeightedLaw, 3> terms{
+        {{atZero.value(), 0.25}, {atTwo.value(), 0.75}, {atTen.value(), 0.0}}};
+    const auto shortOverload = mixture(terms, policy());
+    const auto limitsOverload = mixture(terms, policy(), {3U, 128U, 3U});
+    VSS_CHECK(shortOverload.hasValue() && limitsOverload.hasValue());
+    for (const auto& law : {shortOverload, limitsOverload}) {
+      if (!law) {
+        continue;
+      }
+      const auto zero = evaluate(law.value(), 0.0, policy());
+      const auto two = evaluate(law.value(), 2.0, policy());
+      const auto excluded = evaluate(law.value(), 10.0, policy());
+      VSS_CHECK(zero.hasValue() && two.hasValue() && excluded.hasValue());
+      if (zero && two && excluded) {
+        VSS_CHECK(std::abs(zero.value().density_or_mass - 0.25) < 1.0e-14);
+        VSS_CHECK(std::abs(zero.value().cdf - 0.25) < 1.0e-14);
+        VSS_CHECK(std::abs(two.value().density_or_mass - 0.75) < 1.0e-14);
+        VSS_CHECK(two.value().cdf == 1.0);
+        VSS_CHECK(excluded.value().density_or_mass == 0.0);
+        VSS_CHECK(excluded.value().cdf == 1.0);
+      }
+    }
+
+    const auto normalLaw = normal(0.0, 1.0);
+    VSS_CHECK(normalLaw.hasValue());
+    if (normalLaw) {
+      const std::array<WeightedLaw, 2> mixedMeasures{
+          {{atZero.value(), 0.5}, {normalLaw.value(), 0.5}}};
+      const auto rejected = mixture(mixedMeasures, policy());
+      VSS_CHECK(!rejected.hasValue());
+      VSS_CHECK(rejected.status().code() == ErrorCode::InvalidDomain);
+    }
+  }
+
+  if (atZero) {
+    const auto atCap = [&]() {
+      std::vector<WeightedLaw> terms;
+      terms.reserve(1024U);
+      for (Index index = 0U; index < 1024U; ++index) {
+        terms.push_back({atZero.value(), 1.0});
+      }
+      return mixture(terms, policy(), {1024U, 65536U, 1024U});
+    }();
+    VSS_CHECK(atCap.hasValue());
+    if (atCap) {
+      const auto retained = evaluate(atCap.value(), 0.0, policy());
+      VSS_CHECK(retained.hasValue());
+      if (retained) {
+        VSS_CHECK(std::abs(retained.value().density_or_mass - 1.0) < 1.0e-14);
+        VSS_CHECK(std::abs(retained.value().cdf - 1.0) < 1.0e-14);
+      }
+    }
+
+    const auto overCap = [&]() {
+      std::vector<WeightedLaw> terms;
+      terms.reserve(1025U);
+      for (Index index = 0U; index < 1025U; ++index) {
+        terms.push_back({atZero.value(), 1.0});
+      }
+      return mixture(terms, policy(), {1025U, 65536U, 1025U});
+    }();
+    VSS_CHECK(!overCap.hasValue());
+    VSS_CHECK(overCap.status().code() == ErrorCode::ResourceLimit);
+  }
+
+  const auto standardNormal = normal(0.0, 1.0);
+  VSS_CHECK(standardNormal.hasValue());
+  if (standardNormal) {
+    const std::array<Distribution, 2> normalTerms{standardNormal.value(),
+                                                  standardNormal.value()};
+    const auto sum = finiteConvolution(normalTerms, policy());
+    const auto boundedSum =
+        finiteConvolution(normalTerms, policy(), {2U, 128U, 2U});
+    VSS_CHECK(sum.hasValue() && boundedSum.hasValue());
+    for (const auto& law : {sum, boundedSum}) {
+      if (!law) {
+        continue;
+      }
+      const auto center = evaluate(law.value(), 0.0, policy());
+      VSS_CHECK(center.hasValue());
+      if (center) {
+        VSS_CHECK(std::abs(center.value().density_or_mass -
+                           1.0 / std::sqrt(4.0 * std::numbers::pi)) < 1.0e-14);
+        VSS_CHECK(center.value().cdf == 0.5);
+        VSS_CHECK(center.value().survival == 0.5);
+      }
+    }
+
+    const std::array<WeightedLaw, 2> identicalNormals{
+        {{standardNormal.value(), 0.5}, {standardNormal.value(), 0.5}}};
+    const auto shortMixture = mixture(identicalNormals, policy());
+    const auto boundedMixture =
+        mixture(identicalNormals, policy(), {2U, 128U, 2U});
+    VSS_CHECK(shortMixture.hasValue() && boundedMixture.hasValue());
+    for (const auto& law : {shortMixture, boundedMixture}) {
+      if (!law) {
+        continue;
+      }
+      const auto center = evaluate(law.value(), 0.0, policy());
+      VSS_CHECK(center.hasValue());
+      if (center) {
+        VSS_CHECK(std::abs(center.value().density_or_mass -
+                           1.0 / std::sqrt(2.0 * std::numbers::pi)) < 1.0e-14);
+        VSS_CHECK(center.value().cdf == 0.5);
+        VSS_CHECK(center.value().survival == 0.5);
+        VSS_CHECK(std::abs(center.value().log_tails.log_cdf +
+                           std::numbers::ln2) < 1.0e-14);
+        VSS_CHECK(std::abs(center.value().log_tails.log_survival +
+                           std::numbers::ln2) < 1.0e-14);
+      }
+    }
+
+    std::vector<WeightedLaw> defaultOverCapTerms;
+    defaultOverCapTerms.reserve(1025U);
+    for (Index index = 0U; index < 1025U; ++index) {
+      defaultOverCapTerms.push_back({standardNormal.value(), 1.0});
+    }
+    const auto defaultOverCap = mixture(defaultOverCapTerms, policy());
+    VSS_CHECK(!defaultOverCap.hasValue());
+    VSS_CHECK(defaultOverCap.status().code() == ErrorCode::ResourceLimit);
   }
 }
 
@@ -1084,6 +1258,7 @@ int main() {
     acceptedFactoryFixturesAndEndpoints();
     quantilesMomentsSamplingAndComposites();
     compositeInputLimitsPreflight();
+    c059DiscreteCompositeAcceptance();
     convolutionRegimes();
     familyQuantileMomentAndReplayGrid();
   } catch (const std::exception& error) {
