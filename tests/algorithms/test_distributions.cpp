@@ -620,6 +620,37 @@ void c059DiscreteCompositeAcceptance() {
   const auto standardNormal = normal(0.0, 1.0);
   VSS_CHECK(standardNormal.hasValue());
   if (standardNormal) {
+    const auto ownedNormalMixture = []() {
+      const auto first = normal(0.0, 1.0);
+      if (!first) {
+        return first;
+      }
+      const auto second = normal(0.0, 1.0);
+      if (!second) {
+        return second;
+      }
+      const std::array<WeightedLaw, 2> sourceTerms{
+          {{.law = first.value(), .weight = 0.5},
+           {.law = second.value(), .weight = 0.5}}};
+      return mixture(sourceTerms, policy());
+    }();
+    VSS_CHECK(ownedNormalMixture.hasValue());
+    if (ownedNormalMixture) {
+      const auto retained = evaluate(ownedNormalMixture.value(), 0.0, policy());
+      VSS_CHECK(retained.hasValue());
+      if (retained) {
+        VSS_CHECK(std::abs(retained.value().density_or_mass -
+                           (1.0 / std::sqrt(2.0 * std::numbers::pi))) <
+                  1.0e-14);
+        VSS_CHECK(retained.value().cdf == 0.5);
+        VSS_CHECK(retained.value().survival == 0.5);
+        VSS_CHECK(std::abs(retained.value().log_tails.log_cdf +
+                           std::numbers::ln2) < 1.0e-14);
+        VSS_CHECK(std::abs(retained.value().log_tails.log_survival +
+                           std::numbers::ln2) < 1.0e-14);
+      }
+    }
+
     const std::array<Distribution, 2> normalTerms{standardNormal.value(),
                                                   standardNormal.value()};
     const auto sum = finiteConvolution(normalTerms, policy());
