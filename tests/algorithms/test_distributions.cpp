@@ -576,7 +576,12 @@ void c059DiscreteCompositeAcceptance() {
       std::vector<WeightedLaw> terms;
       terms.reserve(1024U);
       for (Index index = 0U; index < 1024U; ++index) {
-        terms.push_back(WeightedLaw{.law = atZero.value(), .weight = 1.0});
+        const auto component = pointMass(static_cast<Scalar>(index));
+        VSS_CHECK(component.hasValue());
+        if (!component) {
+          return component;
+        }
+        terms.push_back(WeightedLaw{.law = component.value(), .weight = 1.0});
       }
       return mixture(
           terms, policy(),
@@ -584,11 +589,17 @@ void c059DiscreteCompositeAcceptance() {
     }();
     VSS_CHECK(atCap.hasValue());
     if (atCap) {
-      const auto retained = evaluate(atCap.value(), 0.0, policy());
-      VSS_CHECK(retained.hasValue());
-      if (retained) {
-        VSS_CHECK(std::abs(retained.value().density_or_mass - 1.0) < 1.0e-14);
-        VSS_CHECK(std::abs(retained.value().cdf - 1.0) < 1.0e-14);
+      constexpr std::array<Index, 3> retainedIndices{0U, 511U, 1023U};
+      for (const Index index : retainedIndices) {
+        const Scalar point = static_cast<Scalar>(index);
+        const auto retained = evaluate(atCap.value(), point, policy());
+        VSS_CHECK(retained.hasValue());
+        if (retained) {
+          const Scalar expected_cdf = static_cast<Scalar>(index + 1U) / 1024.0;
+          VSS_CHECK(std::abs(retained.value().density_or_mass -
+                             (1.0 / 1024.0)) < 1.0e-14);
+          VSS_CHECK(std::abs(retained.value().cdf - expected_cdf) < 1.0e-14);
+        }
       }
     }
 
