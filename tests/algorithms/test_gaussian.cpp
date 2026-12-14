@@ -212,8 +212,8 @@ void jointMomentsAndRankPolicy() {
   if (student) {
     const auto studentMean =
         mean(student.value(), probabilityPolicy(), {16U, 512U, 1000U});
-    const auto studentCovariance =
-        covariance(student.value(), probabilityPolicy(), {32U, 1024U, 1000U});
+    const auto studentCovariance = probability::covariance(
+        student.value(), probabilityPolicy(), {32U, 1024U, 1000U});
     VSS_CHECK(studentMean.hasValue() && studentCovariance.hasValue());
     if (studentMean && studentCovariance) {
       VSS_CHECK(studentMean.value().at(0U) == 1.0);

@@ -22,6 +22,7 @@
 #include <vss/math/MultivariateMoments.hpp>
 #include <vss/math/Operations.hpp>
 #include <vss/math/PrintOptions.hpp>
+#include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/SampleView.hpp>
 #include <vss/math/Tensor.hpp>
@@ -46,6 +47,9 @@
 #include <vss/math/linear/Sparse.hpp>
 #include <vss/math/linear/Structured.hpp>
 #include <vss/math/probability/Composite.hpp>
+#include <vss/math/probability/DistributionMoments.hpp>
+#include <vss/math/probability/Gaussian.hpp>
+#include <vss/math/probability/Likelihood.hpp>
 #include <vss/math/probability/MomentBounds.hpp>
 #include <vss/math/probability/SamplingDesign.hpp>
 #include <vss/math/signal/Autoregression.hpp>
@@ -696,6 +700,54 @@ bool verifyInstalledProbabilityAndSamplingContracts() {
   return true;
 }
 
+bool verifyInstalledEmpiricalJointContract() {
+  using namespace vss::math;
+  using namespace vss::math::probability;
+  using EmpiricalJointFactory = Result<JointDistribution> (*)(
+      const SampleView&, const statistics::WeightSpec&, Limits);
+  static_assert(std::is_same_v<decltype(static_cast<EmpiricalJointFactory>(
+                                   &empiricalJoint)),
+                               EmpiricalJointFactory>);
+
+  Matrix rows(2U, 2U, 0.0);
+  rows.at(1U, 0U) = 2.0;
+  rows.at(1U, 1U) = 4.0;
+  const std::array<Index, 1U> shape{2U};
+  const SampleView observations{rows.view(), shape, {}};
+  Vector masses{std::array<Scalar, 2U>{1.0, 3.0}};
+  const ConstVectorView massView = masses.view();
+  const statistics::WeightSpec weights{.rule = WeightRule::empirical,
+                                       .rowWeights = massView,
+                                       .componentWeights = std::nullopt,
+                                       .frequencyCounts = {}};
+  constexpr Limits limits{16U, 1024U, 0U};
+  const auto law = empiricalJoint(observations, weights, limits);
+  if (!require(law.hasValue() && law.value().dimension() == 2U &&
+                   law.value().family() == JointFamily::empirical_joint &&
+                   law.value().location().size() == 0U &&
+                   law.value().scale().rows() == 0U,
+               "installed empirical joint construction/accessors failed")) {
+    return false;
+  }
+  const ProbabilityPolicy policy{
+      {1.0e-12, 1.0e-12, 32U, 256U, std::nullopt}, 256U, 1.0e-10};
+  const std::array<Scalar, 2U> second{2.0, 4.0};
+  const auto secondView = ConstVectorView::create(second, 2U);
+  const auto atomMass = logLikelihood(law.value(), secondView.value(), policy);
+  const auto estimate = probability::mean(law.value(), policy, {2U, 64U, 0U});
+  const auto spread =
+      probability::covariance(law.value(), policy, {4U, 128U, 0U});
+  return require(atomMass.hasValue() && estimate.hasValue() &&
+                     spread.hasValue() &&
+                     std::abs(atomMass.value() - std::log(0.75)) < 1.0e-14 &&
+                     std::abs(estimate.value().at(0U) - 1.5) < 1.0e-14 &&
+                     std::abs(estimate.value().at(1U) - 3.0) < 1.0e-14 &&
+                     std::abs(spread.value().at(0U, 0U) - 0.75) < 1.0e-14 &&
+                     std::abs(spread.value().at(0U, 1U) - 1.5) < 1.0e-14 &&
+                     std::abs(spread.value().at(1U, 1U) - 3.0) < 1.0e-14,
+                 "installed empirical joint queries failed");
+}
+
 bool verifyInstalledU06StatisticsContracts() {
   using namespace vss::math;
 
@@ -1258,6 +1310,9 @@ int main() {
     return 1;
   }
   if (!verifyInstalledProbabilityAndSamplingContracts()) {
+    return 1;
+  }
+  if (!verifyInstalledEmpiricalJointContract()) {
     return 1;
   }
   if (!verifyInstalledU06StatisticsContracts()) {
