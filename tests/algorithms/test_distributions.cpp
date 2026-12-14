@@ -77,7 +77,6 @@ void factoriesRejectInvalidParameters() {
 }
 
 void evaluateNominalLawAnchors() {
-  // VSS-MATH-TRACEABILITY: C059 CASE-C059.evaluate
   const auto standardGaussian = normal(0.0, 1.0);
   VSS_CHECK(standardGaussian.hasValue());
   if (standardGaussian) {
@@ -680,7 +679,6 @@ void c059DiscreteCompositeAcceptance() {
         finiteConvolution(normalTerms, policy(),
                           {.elements = 2U, .bytes = 128U, .evaluations = 2U});
     VSS_CHECK(sum.hasValue() && boundedSum.hasValue());
-    // VSS-MATH-TRACEABILITY: C059 CASE-C059.convolution.wrapper
     for (const auto& law : {sum, boundedSum}) {
       if (!law) {
         continue;
@@ -1392,8 +1390,6 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.logistic.factory.invalid
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.lognormal.factory
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.lognormal.factory.invalid
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.evaluate
-
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.convolution-bernoulli
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.convolution-bernoulli-limits
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.mixture-discrete
