@@ -15,14 +15,17 @@
 #include <vss/math/MatrixView.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/Result.hpp>
+#include <vss/math/SampleView.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/VectorView.hpp>
+#include <vss/math/covariance/PropagationResult.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
 #include <vss/math/linear/SymmetricEigen.hpp>
 #include <vss/math/probability/Distribution.hpp>
 #include <vss/math/probability/DistributionMoments.hpp>
 #include <vss/math/probability/Gaussian.hpp>
 #include <vss/math/probability/Special.hpp>
+#include <vss/math/statistics/Weighted.hpp>
 
 namespace vss::math::probability {
 
@@ -789,9 +792,11 @@ detail::JointMomentsEngine::covariance(const JointDistribution& law,
               ErrorCode::NonFiniteResult,
               "empirical joint covariance is not representable");
         }
-        const Scalar value = static_cast<Scalar>(estimate);
+        const auto value = static_cast<Scalar>(estimate);
         result.at(row, column) = value;
-        result.at(column, row) = value;
+        const Index mirrorRow = column;
+        const Index mirrorColumn = row;
+        result.at(mirrorRow, mirrorColumn) = value;
       }
     }
     return Result<Matrix>::success(std::move(result));
