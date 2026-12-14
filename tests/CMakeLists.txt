@@ -251,6 +251,9 @@ vss_math_add_algorithm_test(test_likelihood algorithms/test_likelihood.cpp
                              math.probability.likelihood)
 vss_math_add_algorithm_test(test_gaussian algorithms/test_gaussian.cpp
                              math.probability.gaussian)
+vss_math_add_algorithm_test(test_empirical_joint
+                             algorithms/test_empirical_joint.cpp
+                             math.probability.empirical_joint)
 vss_math_add_test(test_error_precedence unit/test_error_precedence.cpp
                   math.error_precedence)
 vss_math_add_test(test_numerical_boundaries unit/test_numerical_boundaries.cpp
