@@ -140,7 +140,7 @@ void acceptedMultivariateStudentTFactoryFixtures() {
     VSS_CHECK(jointTail.hasValue() && scalarTail.hasValue());
     if (jointCenter && scalarCenterEvaluation) {
       const Scalar independentCenterDensity =
-          2.0 / (std::numbers::pi * std::sqrt(3.0));
+          2.0 / (std::numbers::pi * std::numbers::sqrt3);
       VSS_CHECK(std::abs(std::exp(jointCenter.value()) -
                          independentCenterDensity) < tolerance);
       VSS_CHECK(std::abs(std::exp(jointCenter.value()) -
@@ -150,14 +150,15 @@ void acceptedMultivariateStudentTFactoryFixtures() {
     }
     if (jointTail && scalarTail) {
       const Scalar independentTailDensity =
-          (2.0 / (std::numbers::pi * std::sqrt(3.0))) *
+          (2.0 / (std::numbers::pi * std::numbers::sqrt3)) *
           std::pow(1.0 + 4.0 / 3.0, -2.0);
       VSS_CHECK(std::abs(jointTail.value() -
                          scalarTail.value().log_density_or_mass) < tolerance);
       VSS_CHECK(std::abs(std::exp(jointTail.value()) - independentTailDensity) <
                 tolerance);
       const Scalar independentCdf =
-          0.5 + (std::atan(2.0 / std::sqrt(3.0)) + 2.0 * std::sqrt(3.0) / 7.0) /
+          0.5 + (std::atan(2.0 / std::numbers::sqrt3) +
+                 2.0 * std::numbers::sqrt3 / 7.0) /
                     std::numbers::pi;
       VSS_CHECK(std::abs(scalarTail.value().cdf - independentCdf) < tolerance);
     }
