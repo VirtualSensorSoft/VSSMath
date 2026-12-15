@@ -1,0 +1,861 @@
+#include "Test.hpp"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <exception>
+#include <iostream>
+#include <iterator>
+#include <limits>
+#include <numbers>
+#include <optional>
+#include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
+#include <vss/math/Result.hpp>
+#include <vss/math/probability/Distribution.hpp>
+#include <vss/math/probability/DistributionMoments.hpp>
+
+namespace {
+using namespace vss::math;
+using namespace vss::math::probability;
+
+constexpr std::array<Scalar, 3> locations{-2.0, 0.0, 3.0};
+constexpr std::array<Scalar, 3> scales{0.25, 1.0, 4.0};
+constexpr std::array<Scalar, 5> positiveZ{0.0, 1.0, 8.0, 20.0, 40.0};
+constexpr std::array<Scalar, 9> signedZ{0.0,   -1.0, 1.0,   -8.0, 8.0,
+                                        -20.0, 20.0, -40.0, 40.0};
+constexpr std::array<Scalar, 9> probabilities{
+    0.0, 1.0 / 4096.0, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0 - 1.0 / 4096.0, 1.0};
+constexpr std::array<Scalar, 7> interiorProbabilities{
+    1.0 / 4096.0, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0 - 1.0 / 4096.0};
+constexpr std::array<Scalar, 5> degreesOfFreedom{1.0, 2.0, 3.0, 4.0, 30.0};
+
+struct NormalSampleSeed final {
+  Scalar location;
+  Scalar scale;
+  std::uint64_t seed;
+};
+
+struct StudentSampleSeed final {
+  Scalar nu;
+  Scalar location;
+  Scalar scale;
+  std::uint64_t seed;
+};
+
+struct ReplayFixture final {
+  std::array<std::uint64_t, 4> prefixBits;
+  std::uint64_t nextWordAfterScreen;
+};
+
+constexpr ReplayFixture normalReplayFixture{
+    {0x40028E1B0B39D000ULL, 0x3FE125AF83523000ULL, 0x3FE61912A90DC400ULL,
+     0x3FD2516467C23800ULL},
+    0x316F13F1FAA359A9ULL};
+constexpr ReplayFixture studentReplayFixture{
+    {0xBFF34A99EF90FE00ULL, 0xBFE9A01561696000ULL, 0x3FD946E6A4FD2800ULL,
+     0x3FF3F498C6C65A00ULL},
+    0x47A140F7420EA285ULL};
+
+// First eight bytes of SHA-256, interpreted big-endian, over the P07-v1
+// canonical seed input (family slug, little-endian binary64 parameters,
+// operation "sample").
+constexpr std::array<NormalSampleSeed, 9> normalSampleSeeds{{
+    {-2.0, 0.25, 0x6EE11B281289DBD6ULL},
+    {-2.0, 1.0, 0xE5EC9050EDA10098ULL},
+    {-2.0, 4.0, 0xECFF3FE11B1BB663ULL},
+    {0.0, 0.25, 0xCD2E2BE5CBDBD4E8ULL},
+    {0.0, 1.0, 0xA207E0AF2C6041DDULL},
+    {0.0, 4.0, 0x1DA29F9180992B70ULL},
+    {3.0, 0.25, 0x6096E9862FC8B243ULL},
+    {3.0, 1.0, 0x8C32E89BA3D8BF86ULL},
+    {3.0, 4.0, 0xB0B345FEBEE10ADAULL},
+}};
+
+constexpr std::array<StudentSampleSeed, 45> studentSampleSeeds{{
+    {1.0, -2.0, 0.25, 0x6A585422D9B9FD40ULL},
+    {1.0, -2.0, 1.0, 0xE0280C82B6CA9A7CULL},
+    {1.0, -2.0, 4.0, 0x5C923511E657E392ULL},
+    {1.0, 0.0, 0.25, 0x20C10EB506FE68C4ULL},
+    {1.0, 0.0, 1.0, 0x32981188BF279EC9ULL},
+    {1.0, 0.0, 4.0, 0xB389A660DE797B02ULL},
+    {1.0, 3.0, 0.25, 0xE5C8C76B78696334ULL},
+    {1.0, 3.0, 1.0, 0xCB516FFFE9EA7D9FULL},
+    {1.0, 3.0, 4.0, 0x00BA11C73EBFAAA3ULL},
+    {2.0, -2.0, 0.25, 0x1F1608EB69696C92ULL},
+    {2.0, -2.0, 1.0, 0x99A5C5B2252E944EULL},
+    {2.0, -2.0, 4.0, 0x81A513B25E159D4EULL},
+    {2.0, 0.0, 0.25, 0x1C915D521F5AC942ULL},
+    {2.0, 0.0, 1.0, 0xBC57C42BCA879F56ULL},
+    {2.0, 0.0, 4.0, 0x2FE53A646AEA3DD1ULL},
+    {2.0, 3.0, 0.25, 0xFB2DB36C54A90936ULL},
+    {2.0, 3.0, 1.0, 0x6414C28EECC00A1FULL},
+    {2.0, 3.0, 4.0, 0xF08A8B17A8D44D6CULL},
+    {3.0, -2.0, 0.25, 0x5DCF1AC1AFC8C8DEULL},
+    {3.0, -2.0, 1.0, 0x2F8B2DA59CF833A1ULL},
+    {3.0, -2.0, 4.0, 0xC153FA2ED4A87BFAULL},
+    {3.0, 0.0, 0.25, 0xC86962138C12C1CEULL},
+    {3.0, 0.0, 1.0, 0xCE107E236A8570AFULL},
+    {3.0, 0.0, 4.0, 0x066850E48EA891E2ULL},
+    {3.0, 3.0, 0.25, 0x89831E8DC2FCCE71ULL},
+    {3.0, 3.0, 1.0, 0xE92C7110F543E380ULL},
+    {3.0, 3.0, 4.0, 0x34FB47CBCB243976ULL},
+    {4.0, -2.0, 0.25, 0xD465299DFAD274AAULL},
+    {4.0, -2.0, 1.0, 0x1433341B71A5FADEULL},
+    {4.0, -2.0, 4.0, 0xFD874E68075C2623ULL},
+    {4.0, 0.0, 0.25, 0x633A409A8308A507ULL},
+    {4.0, 0.0, 1.0, 0x9EDC5CAF1A419A2DULL},
+    {4.0, 0.0, 4.0, 0x2AC1E7AA81BEB3B9ULL},
+    {4.0, 3.0, 0.25, 0x447545E09749C950ULL},
+    {4.0, 3.0, 1.0, 0x025F8FCBF5E5F93CULL},
+    {4.0, 3.0, 4.0, 0xF1B7DAE0EED7773DULL},
+    {30.0, -2.0, 0.25, 0x845C80324805C7D5ULL},
+    {30.0, -2.0, 1.0, 0xF754D0021E4C3C1CULL},
+    {30.0, -2.0, 4.0, 0xBC474E64223EDE72ULL},
+    {30.0, 0.0, 0.25, 0x046C23FD1C4B6507ULL},
+    {30.0, 0.0, 1.0, 0x67A0B20BF7561193ULL},
+    {30.0, 0.0, 4.0, 0xD02CD01CF36C5305ULL},
+    {30.0, 3.0, 0.25, 0xB5E7ECDAF537C2A4ULL},
+    {30.0, 3.0, 1.0, 0xDF76C70635B66979ULL},
+    {30.0, 3.0, 4.0, 0x99AD8505E9FF691EULL},
+}};
+
+constexpr std::array<Scalar, 15> normalSixteenthQuantiles{
+    -1.5341205443525463117,  -1.1503493803760081783,
+    -0.88714655901887605669, -0.67448975019608174320,
+    -0.48877641111466949891, -0.31863936396437516302,
+    -0.15731068461017069552, 0.0,
+    0.15731068461017069552,  0.31863936396437516302,
+    0.48877641111466949891,  0.67448975019608174320,
+    0.88714655901887605669,  1.1503493803760081783,
+    1.5341205443525463117};
+
+constexpr std::array<std::array<Scalar, 15>, 5> studentTSixteenthQuantiles{{
+    {{-5.0273394921258481045, -2.4142135623730950488, -1.4966057626654890176,
+      -1.0, -0.6681786379192989200, -0.41421356237309504880,
+      -0.19891236737965800691, 0.0, 0.19891236737965800691,
+      0.41421356237309504880, 0.6681786379192989200, 1.0, 1.4966057626654890176,
+      2.4142135623730950488, 5.0273394921258481045}},
+    {{-2.5560386016907751961, -1.6035674514745463081, -1.1322770341445957506,
+      -0.81649658092772603273, -0.57207755354735538927, -0.36514837167011074230,
+      -0.17817416127494958979, 0.0, 0.17817416127494958979,
+      0.36514837167011074230, 0.57207755354735538927, 0.81649658092772603273,
+      1.1322770341445957506, 1.6035674514745463081, 2.5560386016907751961}},
+    {{-2.1130867292364239433, -1.4226252814618093187, -1.0394735612700100436,
+      -0.76489232840434528066, -0.54279657233609649331, -0.34921808874173845215,
+      -0.17114803723465060491, 0.0, 0.17114803723465060491,
+      0.34921808874173845215, 0.54279657233609649331, 0.76489232840434528066,
+      1.0394735612700100436, 1.4226252814618093187, 2.1130867292364239433}},
+    {{-1.9356548620254178089, -1.3443975555090914243, -0.99744335883620118774,
+      -0.74069708411268263298, -0.52868419672100766437, -0.34137558853884633659,
+      -0.16764100069663705302, 0.0, 0.16764100069663705302,
+      0.34137558853884633659, 0.52868419672100766437, 0.74069708411268263298,
+      0.99744335883620118774, 1.3443975555090914243, 1.9356548620254178089}},
+    {{-1.5782321882106298297, -1.1730648709194748623, -0.90055074846823851725,
+      -0.68275569332129255301, -0.49386236955728855856, -0.32158112926225641013,
+      -0.15866001377924148515, 0.0, 0.15866001377924148515,
+      0.32158112926225641013, 0.49386236955728855856, 0.68275569332129255301,
+      0.90055074846823851725, 1.1730648709194748623, 1.5782321882106298297}},
+}};
+
+ProbabilityPolicy policy() {
+  return {{1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt}, 10000U, 2.0e-9};
+}
+
+bool probabilityMatches(Scalar actual, Scalar expected) {
+  if (expected == 0.0) {
+    return actual == 0.0;
+  }
+  if (expected < 1.0e-8) {
+    return std::abs(actual - expected) <= 2.0e-11 * expected;
+  }
+  return std::abs(actual - expected) <= 2.0e-13 + 2.0e-11 * std::abs(expected);
+}
+
+bool logMatches(Scalar actual, Scalar expected) {
+  return std::abs(actual - expected) <= 2.0e-9;
+}
+
+Scalar normalLogDensity(Scalar z, Scalar scale) {
+  return -0.5 * z * z - std::log(scale) -
+         0.5 * std::log(2.0 * std::numbers::pi);
+}
+
+Scalar studentLogDensity(Scalar nu, Scalar z, Scalar scale = 1.0) {
+  return std::lgamma(0.5 * (nu + 1.0)) - std::lgamma(0.5 * nu) -
+         0.5 * std::log(nu * std::numbers::pi) -
+         0.5 * (nu + 1.0) * std::log1p((z * z) / nu) - std::log(scale);
+}
+
+// Independent high-precision references for Q(z) and log(Q(z)), generated
+// from the Gaussian integral at 100 decimal digits. The z=40 survival
+// probability itself underflows binary64; its logarithm remains testable.
+constexpr std::array<Scalar, 5> normalSurvival{
+    0.5, 0.15865525393145705141476745436796208,
+    6.2209605742717841235159951725881884e-16,
+    2.7536241186062336950756227808574653e-89, 0.0};
+constexpr std::array<Scalar, 5> normalLogSurvival{
+    -0.69314718055994530941723212145817657,
+    -1.8410216450092635057707830732325290,
+    -35.013437159914549895504128152535311,
+    -203.91715537109726393680445865452690,
+    -804.60844201375378816660683291860994};
+constexpr std::array<Scalar, 7> normalQuantileZ{
+    -3.487104104114431106830138, -2.326347874040841100885606,
+    -0.674489750196081743202227, 0.0,
+    0.674489750196081743202227,  2.326347874040841100885606,
+    3.487104104114431106830138};
+
+// Student-t reference tails use an independent density integral in the test
+// below for quantile residuals. These tabulated values were generated using
+// the regularized-beta identity at 100 decimal digits and independently pinned
+// for the full center/mirrored-tail evaluation grid.
+constexpr std::array<std::array<Scalar, 5>, 5> studentSurvival{{
+    {{0.5, 0.25, 0.039583424160565542010851671340038026,
+      0.015902251256176375181629692936021296,
+      0.0079560899120258133182627167668431872}},
+    {{0.5, 0.21132486540518711774542560974902127,
+      0.0076340360826690690630373594990278577,
+      0.0012453319461835484885885944663778527,
+      0.00031220733609237031874770514949563786}},
+    {{0.5, 0.19550110947788532095550170875509097,
+      0.0020382887938927341221972440819852125,
+      0.00013660162512365586011713468353940217,
+      0.000017190340394579264141689992624439609}},
+    {{0.5, 0.18695048315002944250271568637762133,
+      0.00066194845460858393166316623151316304,
+      0.000018441552901498663241158393737387033,
+      0.0000011670081613006342976301421305789935}},
+    {{0.5, 0.16265430771301494561688700810299005,
+      0.0000000031329112378503794716808808928066067,
+      3.3745418328856432006160541319670948e-19,
+      6.8630225972032013935749175702671478e-28}},
+}};
+constexpr std::array<std::array<Scalar, 5>, 5> studentLogSurvival{{
+    {{-0.69314718055994530941723212145818, -1.3862943611198906188344642429164,
+      -3.2293448301554202742011487379719, -4.1412945913398824177179963809614,
+      -4.8338176168946644197984185351864}},
+    {{-0.69314718055994530941723212145818, -1.5543586830764358547187618528443,
+      -4.875138598095856246963819554535, -6.6883531611625778068022404126224,
+      -8.0718430521053007664766498584646}},
+    {{-0.69314718055994530941723212145818, -1.6321892244941224947105416693502,
+      -6.1956446496610145717288964977753, -8.8984417139462599083771874296125,
+      -10.971162936870326005217502263679}},
+    {{-0.69314718055994530941723212145818, -1.6769114931813458503578867648228,
+      -7.3203228681877839803536819958474, -10.900904129634388866640745627799,
+      -13.661067211281880192619951074832}},
+    {{-0.69314718055994530941723212145818, -1.8161281418575997086173941109851,
+      -19.58130315673729502358513546022, -42.53285720499674578952781080895,
+      -62.546234647299175603474213162949}},
+}};
+constexpr std::array<std::array<Scalar, 7>, 5> studentQuantileZ{{
+    {{-1303.797038145331916328822, -31.820515953773958039340, -1.0, 0.0, 1.0,
+      31.820515953773958039340, 1303.797038145331916328822}},
+    {{-45.238259494592871660910, -6.9645567342832741870823,
+      -0.8164965809277260327324, 0.0, 0.8164965809277260327324,
+      6.9645567342832741870823, 45.238259494592871660910}},
+    {{-16.457074362081541840681, -4.5407028585681335552552,
+      -0.7648923284043452806575, 0.0, 0.7648923284043452806575,
+      4.5407028585681335552552, 16.457074362081541840681}},
+    {{-10.369451948412544958977, -3.7469473879791968366075,
+      -0.7406970841126826329844, 0.0, 0.7406970841126826329844,
+      3.7469473879791968366075, 10.369451948412544958977}},
+    {{-3.9103173380091425234892, -2.4572615424005913724641,
+      -0.6827556933212925530051, 0.0, 0.6827556933212925530051,
+      2.4572615424005913724641, 3.9103173380091425234892}},
+}};
+
+Scalar independentStudentSurvival(Scalar nu, Scalar z) {
+  if (z == 0.0) {
+    return 0.5;
+  }
+  if (z < 0.0) {
+    return 1.0 - independentStudentSurvival(nu, -z);
+  }
+
+  // Transform integral_z^infinity f(t)dt using t=z/(1-u). Integrating a
+  // normalized density ratio avoids underflow in extreme-tail references.
+  const Scalar logAtZ = studentLogDensity(nu, z);
+  const Scalar logTailRatioLimit =
+      std::lgamma(0.5 * (nu + 1.0)) - std::lgamma(0.5 * nu) -
+      0.5 * std::log(nu * std::numbers::pi) - (nu + 1.0) * std::log(z) - logAtZ;
+  const auto ratio = [nu, z, logAtZ, logTailRatioLimit](Scalar u) {
+    const Scalar oneMinusU = 1.0 - u;
+    if (oneMinusU <= 0.0) {
+      return nu == 1.0 ? std::exp(logTailRatioLimit) : 0.0;
+    }
+    const Scalar t = z / oneMinusU;
+    const Scalar logRatio =
+        studentLogDensity(nu, t) - logAtZ - 2.0 * std::log(oneMinusU);
+    return std::exp(logRatio);
+  };
+  constexpr Index intervals = 8192U;
+  const Scalar step = 1.0 / static_cast<Scalar>(intervals);
+  Scalar sum = ratio(0.0) + ratio(1.0);
+  for (Index i = 1U; i < intervals; ++i) {
+    sum += (i % 2U == 0U ? 2.0 : 4.0) * ratio(step * static_cast<Scalar>(i));
+  }
+  return std::exp(logAtZ) * z * sum * step / 3.0;
+}
+
+void normalGridConstructionAndEvaluation() {
+  for (const Scalar location : locations) {
+    for (const Scalar scale : scales) {
+      const auto law = normal(location, scale);
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        continue;
+      }
+      for (const Scalar z : signedZ) {
+        const Scalar magnitude = std::abs(z);
+        const auto position =
+            std::find(positiveZ.begin(), positiveZ.end(), magnitude);
+        VSS_CHECK(position != positiveZ.end());
+        if (position == positiveZ.end()) {
+          continue;
+        }
+        const auto index = static_cast<std::size_t>(
+            std::distance(positiveZ.begin(), position));
+        const Scalar tail = normalSurvival.at(index);
+        const Scalar logTail = normalLogSurvival.at(index);
+        const Scalar expectedCdf = z < 0.0 ? tail : 1.0 - tail;
+        const Scalar expectedSurvival = z < 0.0 ? 1.0 - tail : tail;
+        const Scalar expectedLogCdf = z < 0.0 ? logTail : std::log1p(-tail);
+        const Scalar expectedLogSurvival =
+            z < 0.0 ? std::log1p(-tail) : logTail;
+        const auto value =
+            evaluate(law.value(), location + scale * z, policy());
+        VSS_CHECK(value.hasValue());
+        if (!value) {
+          continue;
+        }
+        const Scalar expectedLogDensity = normalLogDensity(z, scale);
+        VSS_CHECK(probabilityMatches(value.value().density_or_mass,
+                                     std::exp(expectedLogDensity)));
+        VSS_CHECK(probabilityMatches(value.value().cdf, expectedCdf));
+        VSS_CHECK(probabilityMatches(value.value().survival, expectedSurvival));
+        VSS_CHECK(
+            logMatches(value.value().log_density_or_mass, expectedLogDensity));
+        VSS_CHECK(logMatches(value.value().log_tails.log_cdf, expectedLogCdf));
+        VSS_CHECK(logMatches(value.value().log_tails.log_survival,
+                             expectedLogSurvival));
+      }
+    }
+  }
+  VSS_CHECK(normal(0.0, 0.0).status().code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(normal(0.0, -1.0).status().code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(
+      normal(std::numeric_limits<Scalar>::infinity(), 1.0).status().code() ==
+      ErrorCode::NonFiniteInput);
+  VSS_CHECK(
+      normal(std::numeric_limits<Scalar>::quiet_NaN(), 1.0).status().code() ==
+      ErrorCode::NonFiniteInput);
+  VSS_CHECK(
+      normal(0.0, std::numeric_limits<Scalar>::infinity()).status().code() ==
+      ErrorCode::NonFiniteInput);
+  VSS_CHECK(
+      normal(0.0, std::numeric_limits<Scalar>::quiet_NaN()).status().code() ==
+      ErrorCode::NonFiniteInput);
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  for (const Scalar x : {-infinity, infinity}) {
+    const auto endpoint = evaluate(normal(0.0, 1.0).value(), x, policy());
+    VSS_CHECK(endpoint.hasValue());
+    if (endpoint) {
+      VSS_CHECK(endpoint.value().density_or_mass == 0.0);
+      VSS_CHECK(endpoint.value().log_density_or_mass == -infinity);
+      VSS_CHECK(endpoint.value().cdf == (x < 0.0 ? 0.0 : 1.0));
+      VSS_CHECK(endpoint.value().survival == (x < 0.0 ? 1.0 : 0.0));
+      VSS_CHECK(endpoint.value().log_tails.log_cdf ==
+                (x < 0.0 ? -infinity : 0.0));
+      VSS_CHECK(endpoint.value().log_tails.log_survival ==
+                (x < 0.0 ? 0.0 : -infinity));
+    }
+  }
+}
+
+void normalGridQuantilesAndMoments() {
+  for (const Scalar location : locations) {
+    for (const Scalar scale : scales) {
+      const auto law = normal(location, scale);
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        continue;
+      }
+      for (std::size_t i = 0U; i < probabilities.size(); ++i) {
+        const Scalar p = probabilities.at(i);
+        const auto result = quantile(law.value(), p, policy());
+        VSS_CHECK(result.hasValue());
+        if (!result) {
+          continue;
+        }
+        if (p == 0.0 || p == 1.0) {
+          VSS_CHECK(std::isinf(result.value()));
+          VSS_CHECK((p == 0.0 && std::signbit(result.value())) ||
+                    (p == 1.0 && !std::signbit(result.value())));
+          continue;
+        }
+        const std::size_t referenceIndex = i - 1U;
+        const Scalar referenceZ = normalQuantileZ.at(referenceIndex);
+        const Scalar actualZ = (result.value() - location) / scale;
+        const Scalar density = std::exp(normalLogDensity(referenceZ, 1.0));
+        const Scalar targetTail = std::min(p, 1.0 - p);
+        const Scalar probabilityError = 2.0e-13 + 2.0e-11 * targetTail;
+        const Scalar coordinateBound =
+            std::max(1.0e-11, 2.0 * probabilityError / density) +
+            1.0e-11 * std::abs(referenceZ);
+        VSS_CHECK(std::abs(actualZ - referenceZ) <= coordinateBound);
+        const Scalar independentTail =
+            0.5 * std::erfc(std::abs(actualZ) / std::sqrt(2.0));
+        VSS_CHECK(probabilityMatches(independentTail, targetTail));
+      }
+      const auto lawMean = mean(law.value(), policy(), {64U, 4096U, 10000U});
+      const auto lawVariance =
+          variance(law.value(), policy(), {64U, 4096U, 10000U});
+      VSS_CHECK(lawMean.hasValue() && lawVariance.hasValue());
+      if (lawMean) {
+        VSS_CHECK(std::abs(lawMean.value() - location) <= 2.0e-12);
+      }
+      if (lawVariance) {
+        VSS_CHECK(std::abs(lawVariance.value() - scale * scale) <=
+                  2.0e-12 * scale * scale);
+      }
+    }
+  }
+}
+
+void studentTGridConstructionAndEvaluation() {
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  for (std::size_t nuIndex = 0U; nuIndex < degreesOfFreedom.size(); ++nuIndex) {
+    const Scalar nu = degreesOfFreedom.at(nuIndex);
+    for (const Scalar location : locations) {
+      for (const Scalar scale : scales) {
+        const auto law = studentT(nu, location, scale);
+        VSS_CHECK(law.hasValue());
+        if (!law) {
+          continue;
+        }
+        for (const Scalar z : signedZ) {
+          const Scalar magnitude = std::abs(z);
+          const auto position =
+              std::find(positiveZ.begin(), positiveZ.end(), magnitude);
+          VSS_CHECK(position != positiveZ.end());
+          if (position == positiveZ.end()) {
+            continue;
+          }
+          const auto zIndex = static_cast<std::size_t>(
+              std::distance(positiveZ.begin(), position));
+          const Scalar tail = studentSurvival.at(nuIndex).at(zIndex);
+          const Scalar logTail = studentLogSurvival.at(nuIndex).at(zIndex);
+          const Scalar expectedCdf = z < 0.0 ? tail : 1.0 - tail;
+          const Scalar expectedSurvival = z < 0.0 ? 1.0 - tail : tail;
+          const Scalar expectedLogCdf = z < 0.0 ? logTail : std::log1p(-tail);
+          const Scalar expectedLogSurvival =
+              z < 0.0 ? std::log1p(-tail) : logTail;
+          const auto value =
+              evaluate(law.value(), location + scale * z, policy());
+          VSS_CHECK(value.hasValue());
+          if (!value) {
+            continue;
+          }
+          const Scalar expectedLogDensity = studentLogDensity(nu, z, scale);
+          VSS_CHECK(probabilityMatches(value.value().density_or_mass,
+                                       std::exp(expectedLogDensity)));
+          VSS_CHECK(probabilityMatches(value.value().cdf, expectedCdf));
+          VSS_CHECK(
+              probabilityMatches(value.value().survival, expectedSurvival));
+          VSS_CHECK(logMatches(value.value().log_density_or_mass,
+                               expectedLogDensity));
+          VSS_CHECK(
+              logMatches(value.value().log_tails.log_cdf, expectedLogCdf));
+          VSS_CHECK(logMatches(value.value().log_tails.log_survival,
+                               expectedLogSurvival));
+          if (location == 0.0 && scale == 1.0 && nu <= 2.0 && z > 0.0) {
+            VSS_CHECK(probabilityMatches(value.value().survival,
+                                         independentStudentSurvival(nu, z)));
+          }
+        }
+      }
+    }
+  }
+
+  constexpr Scalar branchOffset = 0x1p-20;
+  for (const Scalar nu : degreesOfFreedom) {
+    const auto standard = studentT(nu, 0.0, 1.0);
+    VSS_CHECK(standard.hasValue());
+    if (!standard) {
+      continue;
+    }
+    const Scalar switchPoint = std::sqrt(nu);
+    for (const Scalar z : {switchPoint * (1.0 - branchOffset), switchPoint,
+                           switchPoint * (1.0 + branchOffset)}) {
+      const auto value = evaluate(standard.value(), z, policy());
+      VSS_CHECK(value.hasValue());
+      if (value) {
+        const Scalar independent = independentStudentSurvival(nu, z);
+        VSS_CHECK(probabilityMatches(value.value().survival, independent));
+        VSS_CHECK(logMatches(value.value().log_tails.log_survival,
+                             std::log(independent)));
+      }
+    }
+    for (const Scalar x : {-infinity, infinity}) {
+      const auto endpoint = evaluate(standard.value(), x, policy());
+      VSS_CHECK(endpoint.hasValue());
+      if (endpoint) {
+        VSS_CHECK(endpoint.value().density_or_mass == 0.0);
+        VSS_CHECK(endpoint.value().log_density_or_mass == -infinity);
+        VSS_CHECK(endpoint.value().cdf == (x < 0.0 ? 0.0 : 1.0));
+        VSS_CHECK(endpoint.value().survival == (x < 0.0 ? 1.0 : 0.0));
+      }
+    }
+  }
+
+  // The incomplete-beta complement must retain resolution near the centre.
+  // For |z|=2^-26, the density is smooth and the cubic Taylor remainder is
+  // below binary64 rounding, so F(z)=1/2+f(0)z is an independent local anchor.
+  constexpr Scalar nearCenter = 0x1p-26;
+  for (const Scalar nu : degreesOfFreedom) {
+    for (const Scalar location : locations) {
+      for (const Scalar scale : scales) {
+        const auto law = studentT(nu, location, scale);
+        VSS_CHECK(law.hasValue());
+        if (!law) {
+          continue;
+        }
+        const Scalar densityAtCenter = std::exp(studentLogDensity(nu, 0.0));
+        for (const Scalar sign : {-1.0, 1.0}) {
+          const Scalar x = location + scale * sign * nearCenter;
+          const Scalar standardized = (x - location) / scale;
+          const Scalar expectedCdf = 0.5 + densityAtCenter * standardized;
+          const Scalar expectedSurvival = 0.5 - densityAtCenter * standardized;
+          const auto value = evaluate(law.value(), x, policy());
+          VSS_CHECK(value.hasValue());
+          if (!value) {
+            continue;
+          }
+          VSS_CHECK(probabilityMatches(value.value().cdf, expectedCdf));
+          VSS_CHECK(
+              probabilityMatches(value.value().survival, expectedSurvival));
+        }
+      }
+    }
+  }
+  VSS_CHECK(studentT(0.0, 0.0, 1.0).status().code() ==
+            ErrorCode::InvalidDomain);
+  VSS_CHECK(studentT(-1.0, 0.0, 1.0).status().code() ==
+            ErrorCode::InvalidDomain);
+  VSS_CHECK(studentT(1.0, 0.0, 0.0).status().code() ==
+            ErrorCode::InvalidDomain);
+  VSS_CHECK(studentT(1.0, 0.0, -1.0).status().code() ==
+            ErrorCode::InvalidDomain);
+  const Scalar notANumber = std::numeric_limits<Scalar>::quiet_NaN();
+  VSS_CHECK(studentT(infinity, 0.0, 1.0).status().code() ==
+            ErrorCode::NonFiniteInput);
+  VSS_CHECK(studentT(notANumber, 0.0, 1.0).status().code() ==
+            ErrorCode::NonFiniteInput);
+  VSS_CHECK(studentT(1.0, infinity, 1.0).status().code() ==
+            ErrorCode::NonFiniteInput);
+  VSS_CHECK(studentT(1.0, 0.0, infinity).status().code() ==
+            ErrorCode::NonFiniteInput);
+  VSS_CHECK(studentT(1.0, 0.0, notANumber).status().code() ==
+            ErrorCode::NonFiniteInput);
+}
+
+void studentTGridQuantilesAndMoments() {
+  for (std::size_t nuIndex = 0U; nuIndex < degreesOfFreedom.size(); ++nuIndex) {
+    const Scalar nu = degreesOfFreedom.at(nuIndex);
+    for (const Scalar location : locations) {
+      for (const Scalar scale : scales) {
+        const auto law = studentT(nu, location, scale);
+        VSS_CHECK(law.hasValue());
+        if (!law) {
+          continue;
+        }
+        for (std::size_t i = 0U; i < probabilities.size(); ++i) {
+          const Scalar p = probabilities.at(i);
+          const auto result = quantile(law.value(), p, policy());
+          VSS_CHECK(result.hasValue());
+          if (!result) {
+            continue;
+          }
+          if (p == 0.0 || p == 1.0) {
+            VSS_CHECK(std::isinf(result.value()));
+            VSS_CHECK((p == 0.0 && std::signbit(result.value())) ||
+                      (p == 1.0 && !std::signbit(result.value())));
+            continue;
+          }
+          const std::size_t referenceIndex = i - 1U;
+          const Scalar referenceZ =
+              studentQuantileZ.at(nuIndex).at(referenceIndex);
+          const Scalar actualZ = (result.value() - location) / scale;
+          const Scalar density = std::exp(studentLogDensity(nu, referenceZ));
+          const Scalar targetTail = std::min(p, 1.0 - p);
+          const Scalar probabilityError = 2.0e-13 + 2.0e-11 * targetTail;
+          const Scalar coordinateBound =
+              std::max(1.0e-10, 2.0 * probabilityError / density) +
+              1.0e-11 * std::abs(referenceZ);
+          if (std::abs(actualZ - referenceZ) > coordinateBound) {
+            std::cerr << "Student-t quantile bracket mismatch: nu=" << nu
+                      << " location=" << location << " scale=" << scale
+                      << " p=" << p << " z=" << actualZ
+                      << " reference=" << referenceZ
+                      << " bound=" << coordinateBound << '\n';
+          }
+          VSS_CHECK(std::abs(actualZ - referenceZ) <= coordinateBound);
+          const Scalar independentTail =
+              independentStudentSurvival(nu, std::abs(actualZ));
+          if (!probabilityMatches(independentTail, targetTail)) {
+            std::cerr << "Student-t quantile residual mismatch: nu=" << nu
+                      << " location=" << location << " scale=" << scale
+                      << " p=" << p << " z=" << actualZ
+                      << " tail=" << independentTail
+                      << " expected=" << targetTail << '\n';
+          }
+          VSS_CHECK(probabilityMatches(independentTail, targetTail));
+        }
+
+        const auto lawMean = mean(law.value(), policy(), {64U, 4096U, 10000U});
+        if (nu > 1.0) {
+          VSS_CHECK(lawMean.hasValue());
+          if (lawMean) {
+            VSS_CHECK(std::abs(lawMean.value() - location) <= 2.0e-10);
+          }
+        } else {
+          VSS_CHECK(!lawMean.hasValue());
+          VSS_CHECK(lawMean.status().code() == ErrorCode::InvalidDomain);
+        }
+        const auto lawVariance =
+            variance(law.value(), policy(), {64U, 4096U, 10000U});
+        if (nu > 2.0) {
+          VSS_CHECK(lawVariance.hasValue());
+          if (lawVariance) {
+            const Scalar expectedVariance = scale * scale * nu / (nu - 2.0);
+            VSS_CHECK(std::abs(lawVariance.value() - expectedVariance) <=
+                      2.0e-10 * expectedVariance);
+          }
+        } else {
+          VSS_CHECK(!lawVariance.hasValue());
+          VSS_CHECK(lawVariance.status().code() == ErrorCode::InvalidDomain);
+        }
+      }
+    }
+  }
+
+  const auto cauchy = studentT(1.0, 0.0, 1.0);
+  VSS_CHECK(cauchy.hasValue());
+  if (cauchy) {
+    constexpr Scalar probability = 1.0e-5;
+    const auto extremeQuantile =
+        quantile(cauchy.value(), probability, policy());
+    VSS_CHECK(extremeQuantile.hasValue());
+    if (extremeQuantile) {
+      const Scalar reference = -1.0 / std::tan(std::numbers::pi * probability);
+      VSS_CHECK(std::isfinite(extremeQuantile.value()));
+      VSS_CHECK(std::abs(extremeQuantile.value() - reference) <= 1.0e-8);
+      const auto evaluated =
+          evaluate(cauchy.value(), extremeQuantile.value(), policy());
+      VSS_CHECK(evaluated.hasValue());
+      if (evaluated) {
+        VSS_CHECK(std::abs(evaluated.value().log_tails.log_cdf -
+                           std::log(probability)) <= 2.0e-9);
+      }
+    }
+  }
+
+  const auto symmetric = studentT(30.0, 0.0, 1.0);
+  VSS_CHECK(symmetric.hasValue());
+  if (symmetric) {
+    for (Index order = 1U; order <= 4U; ++order) {
+      const auto moment = rawMoment(symmetric.value(), order, policy());
+      VSS_CHECK(moment.hasValue());
+      if (moment) {
+        Scalar expected = 0.0;
+        if (order == 2U) {
+          expected = 30.0 / 28.0;
+        } else if (order == 4U) {
+          expected = 3.0 * 30.0 * 30.0 / (28.0 * 26.0);
+        }
+        VSS_CHECK(std::abs(moment.value() - expected) <=
+                  2.0e-10 * std::max(1.0, std::abs(expected)));
+      }
+    }
+  }
+  for (const Scalar nu : degreesOfFreedom) {
+    const auto law = studentT(nu, 0.0, 1.0);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    for (Index order = 1U; order <= 4U; ++order) {
+      const auto moment = rawMoment(law.value(), order, policy());
+      if (nu <= static_cast<Scalar>(order)) {
+        VSS_CHECK(!moment.hasValue());
+        VSS_CHECK(moment.status().code() == ErrorCode::InvalidDomain);
+      } else {
+        VSS_CHECK(moment.hasValue());
+      }
+    }
+  }
+  for (Index order = 1U; order <= 4U; ++order) {
+    const Scalar threshold = static_cast<Scalar>(order);
+    const Scalar justAbove =
+        std::nextafter(threshold, std::numeric_limits<Scalar>::infinity());
+    const auto law = studentT(justAbove, 0.0, 1.0);
+    VSS_CHECK(law.hasValue());
+    if (law) {
+      const auto moment = rawMoment(law.value(), order, policy());
+      VSS_CHECK(moment.hasValue());
+      if (moment) {
+        VSS_CHECK(std::isfinite(moment.value()));
+      }
+    }
+  }
+}
+
+void sampleGridCell(const Distribution& law, std::uint64_t seed,
+                    Scalar location, Scalar scale,
+                    const std::array<Scalar, 15>& standardizedBoundaries,
+                    const ReplayFixture* replayFixture = nullptr) {
+  constexpr Index screenDraws = 4096U;
+  constexpr Index binCount = 16U;
+  constexpr Scalar familywiseAlpha = 0.001;
+  constexpr Scalar qualifiedCellCount =
+      static_cast<Scalar>(normalSampleSeeds.size() + studentSampleSeeds.size());
+  constexpr Scalar referenceProbabilityError = 1.0e-8;
+  const Scalar dkwDelta =
+      std::sqrt(std::log(2.0 * qualifiedCellCount / familywiseAlpha) /
+                (2.0 * static_cast<Scalar>(screenDraws)));
+  const Scalar acceptanceDelta = dkwDelta + referenceProbabilityError;
+  const ProbabilityPolicy samplingPolicy{
+      {1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt}, 1U, 2.0e-9};
+  Rng rng(seed);
+  Rng replay(seed);
+  Rng expectedState(seed);
+  std::array<Index, binCount> counts{};
+  for (Index drawIndex = 0U; drawIndex < screenDraws; ++drawIndex) {
+    const auto draw = sample(law, rng, samplingPolicy);
+    if (!draw) {
+      std::cerr << "C059 sampling failure seed=" << seed
+                << " draw=" << drawIndex
+                << " code=" << static_cast<int>(draw.status().code())
+                << " message=" << draw.status().message() << '\n';
+      VSS_CHECK(draw.hasValue());
+      return;
+    }
+    VSS_CHECK(draw.hasValue());
+    if (!draw) {
+      continue;
+    }
+    VSS_CHECK(std::isfinite(draw.value()));
+    if (!std::isfinite(draw.value())) {
+      continue;
+    }
+    const Scalar standardized = (draw.value() - location) / scale;
+    const Index bin = static_cast<Index>(
+        std::upper_bound(standardizedBoundaries.begin(),
+                         standardizedBoundaries.end(), standardized) -
+        standardizedBoundaries.begin());
+    ++counts.at(bin);
+    const auto replayDraw = sample(law, replay, samplingPolicy);
+    VSS_CHECK(replayDraw.hasValue());
+    if (replayDraw) {
+      VSS_CHECK(draw.value() == replayDraw.value());
+      if (replayFixture != nullptr && drawIndex < 4U) {
+        VSS_CHECK(std::bit_cast<std::uint64_t>(draw.value()) ==
+                  replayFixture->prefixBits.at(drawIndex));
+      }
+    }
+  }
+
+  // DKW bounds the whole empirical CDF for each cell simultaneously; the
+  // union bound allocates familywise alpha across all 54 cells. Including the
+  // 1e-8 reference allowance, a gap above 0.061324 at a checked cutoff has
+  // at least 99% power.
+  Index cumulativeCount = 0U;
+  for (Index boundary = 0U; boundary < standardizedBoundaries.size();
+       ++boundary) {
+    cumulativeCount += counts.at(boundary);
+    const Scalar empiricalCdf =
+        static_cast<Scalar>(cumulativeCount) / screenDraws;
+    const Scalar referenceCdf = static_cast<Scalar>(boundary + 1U) / binCount;
+    VSS_CHECK(std::abs(empiricalCdf - referenceCdf) <= acceptanceDelta);
+  }
+
+  for (Index drawIndex = 0U; drawIndex < screenDraws; ++drawIndex) {
+    static_cast<void>(expectedState.next());
+  }
+  const std::uint64_t nextWord = expectedState.next();
+  VSS_CHECK(rng.next() == nextWord);
+  VSS_CHECK(replay.next() == nextWord);
+  if (replayFixture != nullptr) {
+    VSS_CHECK(nextWord == replayFixture->nextWordAfterScreen);
+  }
+}
+
+void normalAndStudentSamplingGrids() {
+  for (const NormalSampleSeed& entry : normalSampleSeeds) {
+    const auto law = normal(entry.location, entry.scale);
+    VSS_CHECK(law.hasValue());
+    if (law) {
+      sampleGridCell(law.value(), entry.seed, entry.location, entry.scale,
+                     normalSixteenthQuantiles,
+                     entry.seed == normalSampleSeeds.at(4U).seed
+                         ? &normalReplayFixture
+                         : nullptr);
+    }
+  }
+  for (const StudentSampleSeed& entry : studentSampleSeeds) {
+    const auto law = studentT(entry.nu, entry.location, entry.scale);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    const auto nu =
+        std::find(degreesOfFreedom.begin(), degreesOfFreedom.end(), entry.nu);
+    VSS_CHECK(nu != degreesOfFreedom.end());
+    if (nu != degreesOfFreedom.end()) {
+      const std::size_t nuIndex =
+          static_cast<std::size_t>(std::distance(degreesOfFreedom.begin(), nu));
+      sampleGridCell(law.value(), entry.seed, entry.location, entry.scale,
+                     studentTSixteenthQuantiles.at(nuIndex),
+                     entry.seed == studentSampleSeeds.at(4U).seed
+                         ? &studentReplayFixture
+                         : nullptr);
+    }
+  }
+}
+
+} // namespace
+
+int main() {
+  try {
+    normalGridConstructionAndEvaluation();
+    normalGridQuantilesAndMoments();
+    studentTGridConstructionAndEvaluation();
+    studentTGridQuantilesAndMoments();
+    normalAndStudentSamplingGrids();
+  } catch (const std::exception& error) {
+    std::cerr << "Unexpected exception in C059 probability grids: "
+              << error.what() << '\n';
+    return EXIT_FAILURE;
+  } catch (...) {
+    std::cerr
+        << "Unexpected non-standard exception in C059 probability grids\n";
+    return EXIT_FAILURE;
+  }
+  return EXIT_SUCCESS;
+}
+
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.normal.construct
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.normal.evaluate
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.normal.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.normal.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.normal.variance
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.student-t.construct
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.student-t.evaluate
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.student-t.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.student-t.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.student-t.variance

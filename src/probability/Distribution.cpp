@@ -1649,14 +1649,34 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
                            0.5 * std::log(nu * std::numbers::pi) -
                            std::log(p[2]);
     logDensity = logNorm - ((nu + 1.0) / 2.0) * std::log1p(z * z / nu);
-    const Scalar ratio = nu / (nu + z * z);
-    auto betaTail = incompleteBeta(nu / 2.0, 0.5, ratio, policy);
-    if (!betaTail) {
-      return Result<TailValues>::failure(
-          betaTail.status().code(), std::string(betaTail.status().message()));
-    }
     constexpr Scalar logHalf = -std::numbers::ln2;
-    const Scalar smaller = betaTail.value().log_cdf + logHalf;
+    Scalar smaller = logHalf;
+    if (z != 0.0) {
+      const Scalar scaledZ = std::abs(z) / std::sqrt(nu);
+      if (scaledZ < 1.0) {
+        // Near the centre, nu/(nu+z^2) rounds to 1 and erases the
+        // distinction between nearby CDF values. Reflect the beta identity
+        // and evaluate the small complement directly instead.
+        const Scalar scaledSquare = scaledZ * scaledZ;
+        const Scalar complement = scaledSquare / (1.0 + scaledSquare);
+        auto betaComplement = incompleteBeta(0.5, nu / 2.0, complement, policy);
+        if (!betaComplement) {
+          return Result<TailValues>::failure(
+              betaComplement.status().code(),
+              std::string(betaComplement.status().message()));
+        }
+        smaller = logHalf + betaComplement.value().log_survival;
+      } else {
+        const Scalar ratio = 1.0 / (1.0 + scaledZ * scaledZ);
+        auto betaTail = incompleteBeta(nu / 2.0, 0.5, ratio, policy);
+        if (!betaTail) {
+          return Result<TailValues>::failure(
+              betaTail.status().code(),
+              std::string(betaTail.status().message()));
+        }
+        smaller = betaTail.value().log_cdf + logHalf;
+      }
+    }
     tails = z < 0.0 ? LogTailPair{smaller, logOneMinusExp(smaller)}
                     : LogTailPair{logOneMinusExp(smaller), smaller};
     onSupport = std::isfinite(x);
@@ -4651,7 +4671,7 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
     }
     if (!left.value()) {
       upper = lower;
-      lower -= width;
+      lower -= 2.0 * width;
       if (!std::isfinite(lower)) {
         return Result<Scalar>::failure(ErrorCode::NonFiniteResult,
                                        "quantile lower bracket overflowed");
@@ -4663,7 +4683,7 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
       }
     } else {
       lower = upper;
-      upper += width;
+      upper += 2.0 * width;
       if (!std::isfinite(upper)) {
         return Result<Scalar>::failure(ErrorCode::NonFiniteResult,
                                        "quantile upper bracket overflowed");
