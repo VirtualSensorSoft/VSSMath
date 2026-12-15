@@ -115,6 +115,128 @@ void acceptedMultivariateNormalFactoryFixtures() {
                 .code() == ErrorCode::NotPositiveSemidefinite);
 }
 
+void acceptedMultivariateStudentTFactoryFixtures() {
+  constexpr Scalar tolerance = 2.0e-9;
+  const std::array<Scalar, 1> scalarCenter{0.0};
+  const auto scalarLocation = ConstVectorView::create(scalarCenter, 1U);
+  Matrix scalarScale(1U, 1U, 1.0);
+  const auto oneDimensional =
+      multivariateStudentT(scalarLocation.value(), scalarScale.view(), 3.0,
+                           solvePolicy(), {32U, 1024U, 1000U});
+  const auto scalarStudent = studentT(3.0, 0.0, 1.0);
+  VSS_CHECK(oneDimensional.hasValue() && scalarStudent.hasValue());
+  if (oneDimensional && scalarStudent) {
+    const auto jointCenter = logLikelihood(
+        oneDimensional.value(), scalarLocation.value(), probabilityPolicy());
+    const auto scalarCenterEvaluation =
+        evaluate(scalarStudent.value(), 0.0, probabilityPolicy());
+    const std::array<Scalar, 1> tailValue{2.0};
+    const auto tailView = ConstVectorView::create(tailValue, 1U);
+    const auto jointTail = logLikelihood(oneDimensional.value(),
+                                         tailView.value(), probabilityPolicy());
+    const auto scalarTail =
+        evaluate(scalarStudent.value(), 2.0, probabilityPolicy());
+    VSS_CHECK(jointCenter.hasValue() && scalarCenterEvaluation.hasValue());
+    VSS_CHECK(jointTail.hasValue() && scalarTail.hasValue());
+    if (jointCenter && scalarCenterEvaluation) {
+      const Scalar independentCenterDensity =
+          2.0 / (std::numbers::pi * std::sqrt(3.0));
+      VSS_CHECK(std::abs(std::exp(jointCenter.value()) -
+                         independentCenterDensity) < tolerance);
+      VSS_CHECK(std::abs(std::exp(jointCenter.value()) -
+                         scalarCenterEvaluation.value().density_or_mass) <
+                tolerance);
+      VSS_CHECK(scalarCenterEvaluation.value().cdf == 0.5);
+    }
+    if (jointTail && scalarTail) {
+      const Scalar independentTailDensity =
+          (2.0 / (std::numbers::pi * std::sqrt(3.0))) *
+          std::pow(1.0 + 4.0 / 3.0, -2.0);
+      VSS_CHECK(std::abs(jointTail.value() -
+                         scalarTail.value().log_density_or_mass) < tolerance);
+      VSS_CHECK(std::abs(std::exp(jointTail.value()) - independentTailDensity) <
+                tolerance);
+      const Scalar independentCdf =
+          0.5 + (std::atan(2.0 / std::sqrt(3.0)) + 2.0 * std::sqrt(3.0) / 7.0) /
+                    std::numbers::pi;
+      VSS_CHECK(std::abs(scalarTail.value().cdf - independentCdf) < tolerance);
+    }
+    const auto oneDimensionalCovariance = probability::covariance(
+        oneDimensional.value(), probabilityPolicy(), {8U, 128U, 100U});
+    VSS_CHECK(oneDimensionalCovariance.hasValue());
+    if (oneDimensionalCovariance) {
+      VSS_CHECK(std::abs(oneDimensionalCovariance.value().at(0U, 0U) - 3.0) <
+                tolerance);
+    }
+    const auto secondMoment =
+        rawMoment(scalarStudent.value(), 2U, probabilityPolicy());
+    VSS_CHECK(secondMoment.hasValue());
+    if (secondMoment) {
+      VSS_CHECK(std::abs(secondMoment.value() - 3.0) < tolerance);
+    }
+  }
+
+  const std::array<Scalar, 2> center{0.0, 0.0};
+  const auto location = ConstVectorView::create(center, 2U);
+  Matrix diagonalScale(2U, 2U, 0.0);
+  diagonalScale.at(0U, 0U) = 1.0;
+  diagonalScale.at(1U, 1U) = 4.0;
+  const auto fullRank =
+      multivariateStudentT(location.value(), diagonalScale.view(), 4.0,
+                           solvePolicy(), {32U, 1024U, 1000U});
+  VSS_CHECK(fullRank.hasValue());
+  if (fullRank) {
+    const auto centerDensity =
+        logLikelihood(fullRank.value(), location.value(), probabilityPolicy());
+    const auto covarianceMatrix = probability::covariance(
+        fullRank.value(), probabilityPolicy(), {16U, 512U, 1000U});
+    VSS_CHECK(centerDensity.hasValue() && covarianceMatrix.hasValue());
+    if (centerDensity) {
+      VSS_CHECK(std::abs(std::exp(centerDensity.value()) -
+                         1.0 / (4.0 * std::numbers::pi)) < tolerance);
+    }
+    if (covarianceMatrix) {
+      VSS_CHECK(std::abs(covarianceMatrix.value().at(0U, 0U) - 2.0) <
+                tolerance);
+      VSS_CHECK(std::abs(covarianceMatrix.value().at(1U, 1U) - 8.0) <
+                tolerance);
+      VSS_CHECK(std::abs(covarianceMatrix.value().at(0U, 1U)) < tolerance);
+    }
+  }
+
+  const auto covarianceBoundary =
+      multivariateStudentT(scalarLocation.value(), scalarScale.view(), 2.0,
+                           solvePolicy(), {32U, 1024U, 1000U});
+  const auto scalarBoundary = studentT(2.0, 0.0, 1.0);
+  VSS_CHECK(covarianceBoundary.hasValue() && scalarBoundary.hasValue());
+  if (covarianceBoundary) {
+    const auto stillEvaluable =
+        logLikelihood(covarianceBoundary.value(), scalarLocation.value(),
+                      probabilityPolicy());
+    VSS_CHECK(stillEvaluable.hasValue());
+    const auto undefinedCovariance = probability::covariance(
+        covarianceBoundary.value(), probabilityPolicy(), {8U, 128U, 100U});
+    VSS_CHECK(!undefinedCovariance.hasValue());
+    VSS_CHECK(undefinedCovariance.status().code() == ErrorCode::InvalidDomain);
+  }
+  if (scalarBoundary) {
+    VSS_CHECK(
+        evaluate(scalarBoundary.value(), 0.0, probabilityPolicy()).hasValue());
+    const auto undefinedSecondMoment =
+        rawMoment(scalarBoundary.value(), 2U, probabilityPolicy());
+    VSS_CHECK(!undefinedSecondMoment.hasValue());
+    VSS_CHECK(undefinedSecondMoment.status().code() ==
+              ErrorCode::InvalidDomain);
+  }
+
+  Matrix indefiniteScale(1U, 1U, -1.0);
+  const auto rejected =
+      multivariateStudentT(scalarLocation.value(), indefiniteScale.view(), 4.0,
+                           solvePolicy(), {32U, 1024U, 1000U});
+  VSS_CHECK(!rejected.hasValue());
+  VSS_CHECK(rejected.status().code() == ErrorCode::NotPositiveSemidefinite);
+}
+
 void gaussianConditioningAndReplay() {
   const std::array<Scalar, 2> locationValues{0.0, 0.0};
   const auto location = ConstVectorView::create(locationValues, 2U);
@@ -458,6 +580,7 @@ void singularConditionalGaussianIsInvariantToObservedBasis() {
 int main() {
   likelihoodAtGaussianCenter();
   acceptedMultivariateNormalFactoryFixtures();
+  acceptedMultivariateStudentTFactoryFixtures();
   gaussianConditioningAndReplay();
   singularSupportIsPreserved();
   normalSamplingUsesOneWordPerRetainedCoordinate();
@@ -481,4 +604,7 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.moments.joint-covariance.multivariate-student-t-zero-rank
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.moments.joint-mean.multivariate-student-t-threshold
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.moments.joint-covariance.multivariate-student-t-threshold
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.multivariate-student-t.factory
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.multivariate-student-t.factory.endpoint
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.multivariate-student-t.factory.invalid
 // clang-format on
