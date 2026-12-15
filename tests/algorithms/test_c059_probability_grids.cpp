@@ -30,8 +30,6 @@ constexpr std::array<Scalar, 9> signedZ{0.0,   -1.0, 1.0,   -8.0, 8.0,
                                         -20.0, 20.0, -40.0, 40.0};
 constexpr std::array<Scalar, 9> probabilities{
     0.0, 1.0 / 4096.0, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0 - 1.0 / 4096.0, 1.0};
-constexpr std::array<Scalar, 7> interiorProbabilities{
-    1.0 / 4096.0, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0 - 1.0 / 4096.0};
 constexpr std::array<Scalar, 5> degreesOfFreedom{1.0, 2.0, 3.0, 4.0, 30.0};
 
 struct NormalSampleSeed final {
