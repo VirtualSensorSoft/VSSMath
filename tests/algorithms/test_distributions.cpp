@@ -741,6 +741,261 @@ void c059DiscreteCompositeAcceptance() {
   }
 }
 
+Scalar negativeBinomialMassReference(Scalar successes, Scalar probability,
+                                     Index count) {
+  if (probability == 1.0) {
+    return count == 0U ? 1.0 : 0.0;
+  }
+  const Scalar k = static_cast<Scalar>(count);
+  return std::exp(std::lgamma(k + successes) - std::lgamma(successes) -
+                  std::lgamma(k + 1.0) + successes * std::log(probability) +
+                  k * std::log1p(-probability));
+}
+
+Scalar poissonMassReference(Scalar rate, Index count) {
+  if (rate == 0.0) {
+    return count == 0U ? 1.0 : 0.0;
+  }
+  const Scalar k = static_cast<Scalar>(count);
+  return std::exp(-rate + k * std::log(rate) - std::lgamma(k + 1.0));
+}
+
+void c059DiscreteFactoryAcceptance() {
+  constexpr Scalar tolerance = 2.0e-9;
+  constexpr std::array<Scalar, 4> shapeGrid{0.5, 1.0, 2.0, 8.0};
+  constexpr std::array<Scalar, 4> probabilityGrid{0.1, 0.25, 0.5, 1.0};
+
+  for (const Scalar shape : shapeGrid) {
+    for (const Scalar probability : probabilityGrid) {
+      const auto law = negativeBinomial(shape, probability);
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        continue;
+      }
+      const Scalar expectedMean = shape * (1.0 - probability) / probability;
+      const Scalar expectedVariance =
+          shape * (1.0 - probability) / (probability * probability);
+      const auto firstMoment = rawMoment(law.value(), 1U, policy());
+      const auto secondMoment = rawMoment(law.value(), 2U, policy());
+      VSS_CHECK(firstMoment.hasValue() && secondMoment.hasValue());
+      if (firstMoment && secondMoment) {
+        VSS_CHECK(std::abs(firstMoment.value() - expectedMean) < tolerance);
+        VSS_CHECK(std::abs(secondMoment.value() -
+                           (expectedMean * expectedMean + expectedVariance)) <
+                  2.0e-7 * std::max(1.0, expectedMean * expectedMean));
+      }
+
+      const Scalar standardDeviation = std::sqrt(expectedVariance);
+      const std::array<Index, 3> counts{
+          0U, static_cast<Index>(std::floor(expectedMean)),
+          static_cast<Index>(
+              std::ceil(expectedMean + 3.0 * standardDeviation))};
+      const Index tailLimit = static_cast<Index>(
+          std::ceil(expectedMean + 20.0 * standardDeviation + 100.0));
+      for (const Index count : counts) {
+        const auto actual =
+            evaluate(law.value(), static_cast<Scalar>(count), policy());
+        VSS_CHECK(actual.hasValue());
+        if (!actual) {
+          continue;
+        }
+        Scalar expectedCdf = 0.0;
+        for (Index term = 0U; term <= count; ++term) {
+          expectedCdf +=
+              negativeBinomialMassReference(shape, probability, term);
+        }
+        Scalar expectedSurvival = 0.0;
+        for (Index term = count + 1U; term <= tailLimit; ++term) {
+          expectedSurvival +=
+              negativeBinomialMassReference(shape, probability, term);
+        }
+        const Scalar expectedMass =
+            negativeBinomialMassReference(shape, probability, count);
+        VSS_CHECK(std::abs(actual.value().density_or_mass - expectedMass) <
+                  tolerance * std::max(1.0, expectedMass));
+        VSS_CHECK(std::abs(actual.value().cdf - expectedCdf) < tolerance);
+        VSS_CHECK(std::abs(actual.value().survival - expectedSurvival) <
+                  tolerance);
+        VSS_CHECK(actual.value().on_support);
+      }
+      if (shape == 1.0 && probability == 0.5) {
+        const auto atZero = evaluate(law.value(), 0.0, policy());
+        const auto atOne = evaluate(law.value(), 1.0, policy());
+        VSS_CHECK(atZero.hasValue() && atOne.hasValue());
+        if (atZero && atOne && firstMoment && secondMoment) {
+          VSS_CHECK(std::abs(atZero.value().density_or_mass - 0.5) < tolerance);
+          VSS_CHECK(std::abs(firstMoment.value() - 1.0) < tolerance);
+          VSS_CHECK(std::abs(secondMoment.value() - 3.0) < tolerance);
+          VSS_CHECK(std::abs(atOne.value().survival - 0.25) < tolerance);
+        }
+      }
+
+      const auto negative = evaluate(law.value(), -1.0, policy());
+      const auto noninteger = evaluate(law.value(), 1.5, policy());
+      VSS_CHECK(negative.hasValue() && noninteger.hasValue());
+      if (negative && noninteger) {
+        VSS_CHECK(negative.value().density_or_mass == 0.0);
+        VSS_CHECK(negative.value().cdf == 0.0);
+        VSS_CHECK(negative.value().survival == 1.0);
+        VSS_CHECK(!negative.value().on_support);
+        VSS_CHECK(noninteger.value().density_or_mass == 0.0);
+        VSS_CHECK(!noninteger.value().on_support);
+        const auto atOne = evaluate(law.value(), 1.0, policy());
+        VSS_CHECK(atOne.hasValue());
+        if (atOne) {
+          VSS_CHECK(std::abs(noninteger.value().cdf - atOne.value().cdf) <
+                    tolerance);
+          VSS_CHECK(std::abs(noninteger.value().survival -
+                             atOne.value().survival) < tolerance);
+        }
+      }
+    }
+  }
+}
+
+void c059DiscreteFactoryEndpointsAndPoissonGrid() {
+  constexpr Scalar tolerance = 2.0e-9;
+  for (const Scalar shape : {0.5, 1.0, 2.0, 8.0}) {
+    const auto negativeBinomialEndpoint = negativeBinomial(shape, 1.0);
+    VSS_CHECK(negativeBinomialEndpoint.hasValue());
+    if (negativeBinomialEndpoint) {
+      for (const Scalar x : {0.0, 1.0, 12.0}) {
+        const auto at = evaluate(negativeBinomialEndpoint.value(), x, policy());
+        VSS_CHECK(at.hasValue());
+        if (at) {
+          VSS_CHECK(at.value().density_or_mass == (x == 0.0 ? 1.0 : 0.0));
+          VSS_CHECK(at.value().cdf == 1.0);
+          VSS_CHECK(at.value().survival == 0.0);
+        }
+      }
+      for (const Index order : {1U, 2U, 3U, 4U}) {
+        const auto moment =
+            rawMoment(negativeBinomialEndpoint.value(), order, policy());
+        VSS_CHECK(moment.hasValue());
+        if (moment) {
+          VSS_CHECK(moment.value() == 0.0);
+        }
+      }
+    }
+  }
+
+  constexpr std::array<Scalar, 5> rates{0.0, 1.0, 2.0, 15.0, 1000.0};
+  for (const Scalar rate : rates) {
+    const auto law = poisson(rate);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    if (rate == 0.0) {
+      const auto atZero = evaluate(law.value(), 0.0, policy());
+      const auto positive = evaluate(law.value(), 5.0, policy());
+      VSS_CHECK(atZero.hasValue() && positive.hasValue());
+      if (atZero && positive) {
+        VSS_CHECK(atZero.value().density_or_mass == 1.0);
+        VSS_CHECK(atZero.value().cdf == 1.0);
+        VSS_CHECK(positive.value().density_or_mass == 0.0);
+        VSS_CHECK(positive.value().cdf == 1.0);
+      }
+      for (const Index order : {1U, 2U, 3U, 4U}) {
+        const auto moment = rawMoment(law.value(), order, policy());
+        VSS_CHECK(moment.hasValue());
+        if (moment) {
+          VSS_CHECK(moment.value() == 0.0);
+        }
+      }
+      continue;
+    }
+
+    const auto firstMoment = rawMoment(law.value(), 1U, policy());
+    const auto secondMoment = rawMoment(law.value(), 2U, policy());
+    VSS_CHECK(firstMoment.hasValue() && secondMoment.hasValue());
+    if (firstMoment && secondMoment) {
+      VSS_CHECK(std::abs(firstMoment.value() - rate) <
+                tolerance * std::max(1.0, rate));
+      VSS_CHECK(std::abs(secondMoment.value() - (rate * rate + rate)) <
+                2.0e-7 * std::max(1.0, rate * rate));
+    }
+
+    const Index nearRate = static_cast<Index>(std::floor(rate));
+    const Index farTail =
+        static_cast<Index>(std::ceil(rate + 3.0 * std::sqrt(rate)));
+    const std::array<Index, 3> counts{0U, nearRate, farTail};
+    const Index tailLimit =
+        static_cast<Index>(std::ceil(rate + 20.0 * std::sqrt(rate) + 100.0));
+    for (const Index count : counts) {
+      const auto actual =
+          evaluate(law.value(), static_cast<Scalar>(count), policy());
+      VSS_CHECK(actual.hasValue());
+      if (!actual) {
+        continue;
+      }
+      Scalar expectedCdf = 0.0;
+      for (Index term = 0U; term <= count; ++term) {
+        expectedCdf += poissonMassReference(rate, term);
+      }
+      Scalar expectedSurvival = 0.0;
+      for (Index term = count + 1U; term <= tailLimit; ++term) {
+        expectedSurvival += poissonMassReference(rate, term);
+      }
+      const Scalar expectedMass = poissonMassReference(rate, count);
+      VSS_CHECK(std::abs(actual.value().density_or_mass - expectedMass) <
+                tolerance * std::max(1.0, expectedMass));
+      VSS_CHECK(std::abs(actual.value().cdf - expectedCdf) < tolerance);
+      VSS_CHECK(std::abs(actual.value().survival - expectedSurvival) <
+                tolerance);
+      VSS_CHECK(actual.value().on_support);
+    }
+    if (rate == 1.0) {
+      const auto atZero = evaluate(law.value(), 0.0, policy());
+      const auto atOne = evaluate(law.value(), 1.0, policy());
+      VSS_CHECK(atZero.hasValue() && atOne.hasValue());
+      if (atZero && atOne && firstMoment && secondMoment) {
+        VSS_CHECK(std::abs(atZero.value().density_or_mass - std::exp(-1.0)) <
+                  tolerance);
+        VSS_CHECK(std::abs(firstMoment.value() - 1.0) < tolerance);
+        VSS_CHECK(std::abs(atOne.value().cdf - 2.0 / std::numbers::e) <
+                  tolerance);
+      }
+    }
+    const auto negative = evaluate(law.value(), -1.0, policy());
+    const auto noninteger = evaluate(law.value(), 1.5, policy());
+    VSS_CHECK(negative.hasValue() && noninteger.hasValue());
+    if (negative && noninteger) {
+      VSS_CHECK(negative.value().density_or_mass == 0.0);
+      VSS_CHECK(negative.value().cdf == 0.0);
+      VSS_CHECK(negative.value().survival == 1.0);
+      VSS_CHECK(!negative.value().on_support);
+      VSS_CHECK(noninteger.value().density_or_mass == 0.0);
+      VSS_CHECK(!noninteger.value().on_support);
+      const auto atOne = evaluate(law.value(), 1.0, policy());
+      VSS_CHECK(atOne.hasValue());
+      if (atOne) {
+        VSS_CHECK(std::abs(noninteger.value().cdf - atOne.value().cdf) <
+                  tolerance);
+        VSS_CHECK(std::abs(noninteger.value().survival -
+                           atOne.value().survival) < tolerance);
+      }
+    }
+  }
+}
+
+void c059NormalRawMomentAcceptance() {
+  const auto law = normal(0.0, 1.0);
+  VSS_CHECK(law.hasValue());
+  if (!law) {
+    return;
+  }
+  const std::array<std::pair<Index, Scalar>, 4> expected{
+      {{0U, 1.0}, {1U, 0.0}, {2U, 1.0}, {4U, 3.0}}};
+  for (const auto& [order, value] : expected) {
+    const auto actual = rawMoment(law.value(), order, policy());
+    VSS_CHECK(actual.hasValue());
+    if (actual) {
+      VSS_CHECK(std::abs(actual.value() - value) < 1.0e-12);
+    }
+  }
+}
+
 void convolutionRegimes() {
   const std::array<Distribution, 0> noTerms{};
   const auto empty = finiteConvolution(noTerms, policy());
@@ -1352,6 +1607,9 @@ int main() {
     quantilesMomentsSamplingAndComposites();
     compositeInputLimitsPreflight();
     c059DiscreteCompositeAcceptance();
+    c059DiscreteFactoryAcceptance();
+    c059DiscreteFactoryEndpointsAndPoissonGrid();
+    c059NormalRawMomentAcceptance();
     convolutionRegimes();
     familyQuantileMomentAndReplayGrid();
   } catch (const std::exception& error) {
@@ -1397,3 +1655,8 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.convolution.wrapper
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.mixture.owning-children
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.mixture.wrapper
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.negative-binomial.factory
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.negative-binomial.factory.endpoint
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.poisson.factory
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.poisson.factory.endpoint
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.raw-moment.normal
