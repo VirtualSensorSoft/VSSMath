@@ -307,6 +307,17 @@ void studentTMomentExistenceAndZeroRank() {
         }
       }
     }
+    const auto elementLimitedCovariance = probability::covariance(
+        deterministic.value(), probabilityPolicy(), {3U, 1024U, 1000U});
+    VSS_CHECK(!elementLimitedCovariance.hasValue());
+    VSS_CHECK(elementLimitedCovariance.status().code() ==
+              ErrorCode::ResourceLimit);
+
+    const auto byteLimitedCovariance = probability::covariance(
+        deterministic.value(), probabilityPolicy(), {4U, 31U, 1000U});
+    VSS_CHECK(!byteLimitedCovariance.hasValue());
+    VSS_CHECK(byteLimitedCovariance.status().code() ==
+              ErrorCode::ResourceLimit);
   }
 }
 
