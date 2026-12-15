@@ -746,7 +746,7 @@ Scalar negativeBinomialMassReference(Scalar successes, Scalar probability,
   if (probability == 1.0) {
     return count == 0U ? 1.0 : 0.0;
   }
-  const Scalar k = static_cast<Scalar>(count);
+  const auto k = static_cast<Scalar>(count);
   return std::exp(std::lgamma(k + successes) - std::lgamma(successes) -
                   std::lgamma(k + 1.0) + successes * std::log(probability) +
                   k * std::log1p(-probability));
@@ -756,7 +756,7 @@ Scalar poissonMassReference(Scalar rate, Index count) {
   if (rate == 0.0) {
     return count == 0U ? 1.0 : 0.0;
   }
-  const Scalar k = static_cast<Scalar>(count);
+  const auto k = static_cast<Scalar>(count);
   return std::exp(-rate + k * std::log(rate) - std::lgamma(k + 1.0));
 }
 
@@ -790,7 +790,7 @@ void c059DiscreteFactoryAcceptance() {
           0U, static_cast<Index>(std::floor(expectedMean)),
           static_cast<Index>(
               std::ceil(expectedMean + 3.0 * standardDeviation))};
-      const Index tailLimit = static_cast<Index>(
+      const auto tailLimit = static_cast<Index>(
           std::ceil(expectedMean + 20.0 * standardDeviation + 100.0));
       for (const Index count : counts) {
         const auto actual =
@@ -916,11 +916,11 @@ void c059DiscreteFactoryEndpointsAndPoissonGrid() {
                 2.0e-7 * std::max(1.0, rate * rate));
     }
 
-    const Index nearRate = static_cast<Index>(std::floor(rate));
-    const Index farTail =
+    const auto nearRate = static_cast<Index>(std::floor(rate));
+    const auto farTail =
         static_cast<Index>(std::ceil(rate + 3.0 * std::sqrt(rate)));
     const std::array<Index, 3> counts{0U, nearRate, farTail};
-    const Index tailLimit =
+    const auto tailLimit =
         static_cast<Index>(std::ceil(rate + 20.0 * std::sqrt(rate) + 100.0));
     for (const Index count : counts) {
       const auto actual =
