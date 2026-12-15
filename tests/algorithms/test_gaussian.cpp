@@ -220,6 +220,7 @@ void jointMomentsAndRankPolicy() {
       VSS_CHECK(studentMean.value().at(1U) == -2.0);
       VSS_CHECK(std::abs(studentCovariance.value().at(0U, 0U) - 6.0) < 1.0e-12);
       VSS_CHECK(std::abs(studentCovariance.value().at(0U, 1U) - 1.5) < 1.0e-12);
+      VSS_CHECK(std::abs(studentCovariance.value().at(1U, 0U) - 1.5) < 1.0e-12);
       VSS_CHECK(std::abs(studentCovariance.value().at(1U, 1U) - 12.0) <
                 1.0e-12);
     }
@@ -246,6 +247,66 @@ void jointMomentsAndRankPolicy() {
         rankOne.value(), keep, observed, values.value(),
         solvePolicy(RankPolicy::reject), {64U, 2048U, 1000U});
     VSS_CHECK(strict.status().code() == ErrorCode::RankDeficient);
+  }
+}
+
+void studentTMomentExistenceAndZeroRank() {
+  const std::array<Scalar, 2> center{1.0, -2.0};
+  const auto location = ConstVectorView::create(center, 2U);
+  Matrix positiveRankScale(2U, 2U, 0.0);
+  positiveRankScale.at(0U, 0U) = 2.0;
+  positiveRankScale.at(0U, 1U) = 0.5;
+  positiveRankScale.at(1U, 0U) = 0.5;
+  positiveRankScale.at(1U, 1U) = 4.0;
+
+  const auto infiniteMean =
+      multivariateStudentT(location.value(), positiveRankScale.view(), 1.0,
+                           solvePolicy(), {64U, 2048U, 1000U});
+  VSS_CHECK(infiniteMean.hasValue());
+  if (infiniteMean) {
+    const auto result =
+        mean(infiniteMean.value(), probabilityPolicy(), {16U, 512U, 1000U});
+    VSS_CHECK(!result.hasValue());
+    VSS_CHECK(result.status().code() == ErrorCode::InvalidDomain);
+  }
+
+  const auto infiniteCovariance =
+      multivariateStudentT(location.value(), positiveRankScale.view(), 2.0,
+                           solvePolicy(), {64U, 2048U, 1000U});
+  VSS_CHECK(infiniteCovariance.hasValue());
+  if (infiniteCovariance) {
+    const auto result = probability::covariance(
+        infiniteCovariance.value(), probabilityPolicy(), {32U, 1024U, 1000U});
+    VSS_CHECK(!result.hasValue());
+    VSS_CHECK(result.status().code() == ErrorCode::InvalidDomain);
+  }
+
+  Matrix zeroScale(2U, 2U, 0.0);
+  const auto deterministic =
+      multivariateStudentT(location.value(), zeroScale.view(), 1.0,
+                           solvePolicy(), {64U, 2048U, 1000U});
+  VSS_CHECK(deterministic.hasValue());
+  if (deterministic) {
+    VSS_CHECK(deterministic.value().supportRank() == 0U);
+    const auto deterministicMean =
+        mean(deterministic.value(), probabilityPolicy(), {16U, 512U, 1000U});
+    VSS_CHECK(deterministicMean.hasValue());
+    if (deterministicMean) {
+      VSS_CHECK(deterministicMean.value().at(0U) == 1.0);
+      VSS_CHECK(deterministicMean.value().at(1U) == -2.0);
+    }
+    const auto deterministicCovariance = probability::covariance(
+        deterministic.value(), probabilityPolicy(), {32U, 1024U, 1000U});
+    VSS_CHECK(deterministicCovariance.hasValue());
+    if (deterministicCovariance) {
+      VSS_CHECK(deterministicCovariance.value().rows() == 2U);
+      VSS_CHECK(deterministicCovariance.value().columns() == 2U);
+      for (Index row = 0U; row < 2U; ++row) {
+        for (Index column = 0U; column < 2U; ++column) {
+          VSS_CHECK(deterministicCovariance.value().at(row, column) == 0.0);
+        }
+      }
+    }
   }
 }
 
@@ -390,6 +451,7 @@ int main() {
   singularSupportIsPreserved();
   normalSamplingUsesOneWordPerRetainedCoordinate();
   jointMomentsAndRankPolicy();
+  studentTMomentExistenceAndZeroRank();
   singularConditioningAndEmptyMarginal();
   singularConditionalGaussianIsInvariantToObservedBasis();
 }
@@ -401,3 +463,11 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.multivariate-normal.factory
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.multivariate-normal.factory.endpoint
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.multivariate-normal.factory.invalid
+// clang-format off
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.moments.joint-mean.multivariate-student-t
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.moments.joint-covariance.multivariate-student-t
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.moments.joint-mean.multivariate-student-t-zero-rank
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.moments.joint-covariance.multivariate-student-t-zero-rank
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.moments.joint-mean.multivariate-student-t-threshold
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.moments.joint-covariance.multivariate-student-t-threshold
+// clang-format on

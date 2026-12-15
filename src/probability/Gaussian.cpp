@@ -678,6 +678,12 @@ Result<Vector> detail::JointMomentsEngine::mean(const JointDistribution& law,
     return Result<Vector>::failure(ErrorCode::ResourceLimit,
                                    "joint mean exceeds configured limits");
   }
+  if (state.family == JointFamily::student_t && state.rank > 0U &&
+      state.degreesOfFreedom <= 1.0) {
+    return Result<Vector>::failure(
+        ErrorCode::InvalidDomain,
+        "Student-t mean does not exist for degrees of freedom at or below one");
+  }
   if (state.family != JointFamily::empirical_joint) {
     return Result<Vector>::success(state.location);
   }
@@ -801,14 +807,19 @@ detail::JointMomentsEngine::covariance(const JointDistribution& law,
     }
     return Result<Matrix>::success(std::move(result));
   }
-  if (state.family == JointFamily::student_t && state.degreesOfFreedom <= 2.0) {
-    return Result<Matrix>::failure(ErrorCode::InvalidDomain,
-                                   "Student-t covariance does not exist");
-  }
   if (state.scale.size() > limits.elements ||
       state.scale.size() > limits.bytes / sizeof(Scalar)) {
     return Result<Matrix>::failure(
         ErrorCode::ResourceLimit, "joint covariance exceeds configured limits");
+  }
+  if (state.family == JointFamily::student_t && state.rank > 0U &&
+      state.degreesOfFreedom <= 2.0) {
+    return Result<Matrix>::failure(ErrorCode::InvalidDomain,
+                                   "Student-t covariance does not exist");
+  }
+  if (state.family == JointFamily::student_t && state.rank == 0U) {
+    return Result<Matrix>::success(
+        Matrix(state.dimension, state.dimension, 0.0));
   }
   Matrix result(state.scale);
   if (state.family == JointFamily::student_t) {
