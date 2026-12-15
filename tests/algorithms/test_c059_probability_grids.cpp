@@ -15,6 +15,7 @@
 #include <optional>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
+#include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/probability/Distribution.hpp>
 #include <vss/math/probability/DistributionMoments.hpp>
@@ -123,14 +124,14 @@ constexpr std::array<StudentSampleSeed, 45> studentSampleSeeds{{
 }};
 
 constexpr std::array<Scalar, 15> normalSixteenthQuantiles{
-    -1.5341205443525463117,  -1.1503493803760081783,
-    -0.88714655901887605669, -0.67448975019608174320,
-    -0.48877641111466949891, -0.31863936396437516302,
-    -0.15731068461017069552, 0.0,
-    0.15731068461017069552,  0.31863936396437516302,
-    0.48877641111466949891,  0.67448975019608174320,
-    0.88714655901887605669,  1.1503493803760081783,
-    1.5341205443525463117};
+    -1.5341205443525463117, -1.1503493803760081783, -0.88714655901887605669,
+    -0.67448975019608174320, -0.48877641111466949891,
+    // NOLINTNEXTLINE(modernize-use-std-numbers): quantile reference, not 1/pi.
+    -0.31863936396437516302, -0.15731068461017069552, 0.0,
+    0.15731068461017069552,
+    // NOLINTNEXTLINE(modernize-use-std-numbers): quantile reference, not 1/pi.
+    0.31863936396437516302, 0.48877641111466949891, 0.67448975019608174320,
+    0.88714655901887605669, 1.1503493803760081783, 1.5341205443525463117};
 
 constexpr std::array<std::array<Scalar, 15>, 5> studentTSixteenthQuantiles{{
     {{-5.0273394921258481045, -2.4142135623730950488, -1.4966057626654890176,
@@ -197,8 +198,7 @@ constexpr std::array<Scalar, 5> normalSurvival{
     6.2209605742717841235159951725881884e-16,
     2.7536241186062336950756227808574653e-89, 0.0};
 constexpr std::array<Scalar, 5> normalLogSurvival{
-    -0.69314718055994530941723212145817657,
-    -1.8410216450092635057707830732325290,
+    -std::numbers::ln2, -1.8410216450092635057707830732325290,
     -35.013437159914549895504128152535311,
     -203.91715537109726393680445865452690,
     -804.60844201375378816660683291860994};
@@ -234,19 +234,19 @@ constexpr std::array<std::array<Scalar, 5>, 5> studentSurvival{{
       6.8630225972032013935749175702671478e-28}},
 }};
 constexpr std::array<std::array<Scalar, 5>, 5> studentLogSurvival{{
-    {{-0.69314718055994530941723212145818, -1.3862943611198906188344642429164,
+    {{-std::numbers::ln2, -1.3862943611198906188344642429164,
       -3.2293448301554202742011487379719, -4.1412945913398824177179963809614,
       -4.8338176168946644197984185351864}},
-    {{-0.69314718055994530941723212145818, -1.5543586830764358547187618528443,
+    {{-std::numbers::ln2, -1.5543586830764358547187618528443,
       -4.875138598095856246963819554535, -6.6883531611625778068022404126224,
       -8.0718430521053007664766498584646}},
-    {{-0.69314718055994530941723212145818, -1.6321892244941224947105416693502,
+    {{-std::numbers::ln2, -1.6321892244941224947105416693502,
       -6.1956446496610145717288964977753, -8.8984417139462599083771874296125,
       -10.971162936870326005217502263679}},
-    {{-0.69314718055994530941723212145818, -1.6769114931813458503578867648228,
+    {{-std::numbers::ln2, -1.6769114931813458503578867648228,
       -7.3203228681877839803536819958474, -10.900904129634388866640745627799,
       -13.661067211281880192619951074832}},
-    {{-0.69314718055994530941723212145818, -1.8161281418575997086173941109851,
+    {{-std::numbers::ln2, -1.8161281418575997086173941109851,
       -19.58130315673729502358513546022, -42.53285720499674578952781080895,
       -62.546234647299175603474213162949}},
 }};
@@ -271,22 +271,23 @@ Scalar independentStudentSurvival(Scalar nu, Scalar z) {
   if (z == 0.0) {
     return 0.5;
   }
-  if (z < 0.0) {
-    return 1.0 - independentStudentSurvival(nu, -z);
-  }
+  const bool negative = z < 0.0;
+  const Scalar positiveMagnitude = std::abs(z);
 
   // Transform integral_z^infinity f(t)dt using t=z/(1-u). Integrating a
   // normalized density ratio avoids underflow in extreme-tail references.
-  const Scalar logAtZ = studentLogDensity(nu, z);
+  const Scalar logAtZ = studentLogDensity(nu, positiveMagnitude);
   const Scalar logTailRatioLimit =
       std::lgamma(0.5 * (nu + 1.0)) - std::lgamma(0.5 * nu) -
-      0.5 * std::log(nu * std::numbers::pi) - (nu + 1.0) * std::log(z) - logAtZ;
-  const auto ratio = [nu, z, logAtZ, logTailRatioLimit](Scalar u) {
+      0.5 * std::log(nu * std::numbers::pi) -
+      (nu + 1.0) * std::log(positiveMagnitude) - logAtZ;
+  const auto ratio = [nu, positiveMagnitude, logAtZ,
+                      logTailRatioLimit](Scalar u) {
     const Scalar oneMinusU = 1.0 - u;
     if (oneMinusU <= 0.0) {
       return nu == 1.0 ? std::exp(logTailRatioLimit) : 0.0;
     }
-    const Scalar t = z / oneMinusU;
+    const Scalar t = positiveMagnitude / oneMinusU;
     const Scalar logRatio =
         studentLogDensity(nu, t) - logAtZ - 2.0 * std::log(oneMinusU);
     return std::exp(logRatio);
@@ -297,7 +298,9 @@ Scalar independentStudentSurvival(Scalar nu, Scalar z) {
   for (Index i = 1U; i < intervals; ++i) {
     sum += (i % 2U == 0U ? 2.0 : 4.0) * ratio(step * static_cast<Scalar>(i));
   }
-  return std::exp(logAtZ) * z * sum * step / 3.0;
+  const Scalar positiveTail =
+      std::exp(logAtZ) * positiveMagnitude * sum * step / 3.0;
+  return negative ? 1.0 - positiveTail : positiveTail;
 }
 
 void normalGridConstructionAndEvaluation() {
@@ -310,7 +313,7 @@ void normalGridConstructionAndEvaluation() {
       }
       for (const Scalar z : signedZ) {
         const Scalar magnitude = std::abs(z);
-        const auto position =
+        const auto* const position =
             std::find(positiveZ.begin(), positiveZ.end(), magnitude);
         VSS_CHECK(position != positiveZ.end());
         if (position == positiveZ.end()) {
@@ -407,7 +410,7 @@ void normalGridQuantilesAndMoments() {
             1.0e-11 * std::abs(referenceZ);
         VSS_CHECK(std::abs(actualZ - referenceZ) <= coordinateBound);
         const Scalar independentTail =
-            0.5 * std::erfc(std::abs(actualZ) / std::sqrt(2.0));
+            0.5 * std::erfc(std::abs(actualZ) / std::numbers::sqrt2);
         VSS_CHECK(probabilityMatches(independentTail, targetTail));
       }
       const auto lawMean = mean(law.value(), policy(), {64U, 4096U, 10000U});
@@ -438,7 +441,7 @@ void studentTGridConstructionAndEvaluation() {
         }
         for (const Scalar z : signedZ) {
           const Scalar magnitude = std::abs(z);
-          const auto position =
+          const auto* const position =
               std::find(positiveZ.begin(), positiveZ.end(), magnitude);
           VSS_CHECK(position != positiveZ.end());
           if (position == positiveZ.end()) {
@@ -698,7 +701,7 @@ void studentTGridQuantilesAndMoments() {
     }
   }
   for (Index order = 1U; order <= 4U; ++order) {
-    const Scalar threshold = static_cast<Scalar>(order);
+    const auto threshold = static_cast<Scalar>(order);
     const Scalar justAbove =
         std::nextafter(threshold, std::numeric_limits<Scalar>::infinity());
     const auto law = studentT(justAbove, 0.0, 1.0);
@@ -720,7 +723,7 @@ void sampleGridCell(const Distribution& law, std::uint64_t seed,
   constexpr Index screenDraws = 4096U;
   constexpr Index binCount = 16U;
   constexpr Scalar familywiseAlpha = 0.001;
-  constexpr Scalar qualifiedCellCount =
+  constexpr auto qualifiedCellCount =
       static_cast<Scalar>(normalSampleSeeds.size() + studentSampleSeeds.size());
   constexpr Scalar referenceProbabilityError = 1.0e-8;
   const Scalar dkwDelta =
@@ -752,7 +755,7 @@ void sampleGridCell(const Distribution& law, std::uint64_t seed,
       continue;
     }
     const Scalar standardized = (draw.value() - location) / scale;
-    const Index bin = static_cast<Index>(
+    const auto bin = static_cast<Index>(
         std::upper_bound(standardizedBoundaries.begin(),
                          standardizedBoundaries.end(), standardized) -
         standardizedBoundaries.begin());
@@ -811,11 +814,11 @@ void normalAndStudentSamplingGrids() {
     if (!law) {
       continue;
     }
-    const auto nu =
+    const auto* const nu =
         std::find(degreesOfFreedom.begin(), degreesOfFreedom.end(), entry.nu);
     VSS_CHECK(nu != degreesOfFreedom.end());
     if (nu != degreesOfFreedom.end()) {
-      const std::size_t nuIndex =
+      const auto nuIndex =
           static_cast<std::size_t>(std::distance(degreesOfFreedom.begin(), nu));
       sampleGridCell(law.value(), entry.seed, entry.location, entry.scale,
                      studentTSixteenthQuantiles.at(nuIndex),
