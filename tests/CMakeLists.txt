@@ -235,6 +235,9 @@ vss_math_add_algorithm_test(test_special_functions
 vss_math_add_algorithm_test(test_distributions
                              algorithms/test_distributions.cpp
                              math.probability.distributions)
+vss_math_add_algorithm_test(test_c059_probability_grids
+                             algorithms/test_c059_probability_grids.cpp
+                             math.probability.c059_grids)
 vss_math_add_algorithm_test(test_composite
                              algorithms/test_composite.cpp
                              math.probability.composite)
