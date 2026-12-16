@@ -349,6 +349,13 @@ void forwardAutomaticDifferentiation() {
   }
 }
 
+template <class Enum> Enum invalidDualOperation() {
+  volatile const std::uint8_t rawValue = 255U;
+  // Deliberately construct an unknown operation for validation tests.
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+  return static_cast<Enum>(rawValue);
+}
+
 void dualOperations() {
   const Dual x{.primal = 2.0,
                .tangent = Vector(std::array<Scalar, 2>{1.0, 0.0})};
@@ -417,16 +424,16 @@ void dualOperations() {
   VSS_CHECK(emptyBinary.hasValue());
   if (emptyUnary) {
     close(emptyUnary.value().primal, -2.0);
-    VSS_CHECK(emptyUnary.value().tangent.size() == 0U);
+    VSS_CHECK(emptyUnary.value().tangent.empty());
   }
   if (emptyBinary) {
     close(emptyBinary.value().primal, 0.5);
-    VSS_CHECK(emptyBinary.value().tangent.size() == 0U);
+    VSS_CHECK(emptyBinary.value().tangent.empty());
   }
   const auto unknownUnary =
-      dualUnary(static_cast<DualUnaryOp>(255), emptyX, limits);
+      dualUnary(invalidDualOperation<DualUnaryOp>(), emptyX, limits);
   const auto unknownBinary =
-      dualBinary(static_cast<DualBinaryOp>(255), emptyX, emptyY, limits);
+      dualBinary(invalidDualOperation<DualBinaryOp>(), emptyX, emptyY, limits);
   VSS_CHECK(!unknownUnary.hasValue());
   VSS_CHECK(!unknownBinary.hasValue());
   if (!unknownUnary) {
