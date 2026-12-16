@@ -1506,8 +1506,8 @@ void mixtureQuantileAndMomentGrids() {
   const auto narrowRight = normal(1.0e16 + 2.0, 1.0);
   VSS_CHECK(narrowLeft.hasValue() && narrowRight.hasValue());
   if (narrowLeft && narrowRight) {
-    const std::array<WeightedLaw, 2> terms{{{narrowLeft.value(), 1.0},
-                                            {narrowRight.value(), 1.0}}};
+    const std::array<WeightedLaw, 2> terms{
+        {{narrowLeft.value(), 1.0}, {narrowRight.value(), 1.0}}};
     const auto law = mixture(terms, policy());
     VSS_CHECK(law.hasValue());
     if (law) {

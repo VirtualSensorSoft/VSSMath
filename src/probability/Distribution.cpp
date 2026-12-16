@@ -5074,8 +5074,9 @@ Result<Scalar> DistributionEngine::variance(const Distribution& law,
       const Distribution component(state.components[index]);
       const auto componentMean = rawMoment(component, 1U, policy);
       if (!componentMean) {
-        return Result<Scalar>::failure(componentMean.status().code(),
-                                       std::string(componentMean.status().message()));
+        return Result<Scalar>::failure(
+            componentMean.status().code(),
+            std::string(componentMean.status().message()));
       }
       if (!haveOrigin) {
         origin = componentMean.value();
@@ -5095,7 +5096,8 @@ Result<Scalar> DistributionEngine::variance(const Distribution& law,
       if (!componentMean || !componentVariance) {
         const Status& status = !componentMean ? componentMean.status()
                                               : componentVariance.status();
-        return Result<Scalar>::failure(status.code(), std::string(status.message()));
+        return Result<Scalar>::failure(status.code(),
+                                       std::string(status.message()));
       }
       const long double delta =
           (static_cast<long double>(componentMean.value()) - origin) - center;
