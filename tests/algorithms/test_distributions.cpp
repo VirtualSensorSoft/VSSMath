@@ -996,6 +996,34 @@ void c059NormalRawMomentAcceptance() {
   }
 }
 
+void c059RawMomentRegimesAcceptance() {
+  const auto shiftedNormal = normal(2.0, 3.0);
+  VSS_CHECK(shiftedNormal.hasValue());
+  if (shiftedNormal) {
+    const auto secondMoment = rawMoment(shiftedNormal.value(), 2U, policy());
+    VSS_CHECK(secondMoment.hasValue());
+    if (secondMoment) {
+      VSS_CHECK(std::abs(secondMoment.value() - 13.0) < 1.0e-12);
+    }
+  }
+
+  const auto boundaryStudent = studentT(2.0, 0.0, 1.0);
+  VSS_CHECK(boundaryStudent.hasValue());
+  if (boundaryStudent) {
+    const auto secondMoment = rawMoment(boundaryStudent.value(), 2U, policy());
+    VSS_CHECK(!secondMoment.hasValue());
+    VSS_CHECK(secondMoment.status().code() == ErrorCode::InvalidDomain);
+  }
+
+  const auto wideLognormal = lognormal(0.0, 40.0);
+  VSS_CHECK(wideLognormal.hasValue());
+  if (wideLognormal) {
+    const auto secondMoment = rawMoment(wideLognormal.value(), 2U, policy());
+    VSS_CHECK(!secondMoment.hasValue());
+    VSS_CHECK(secondMoment.status().code() == ErrorCode::NonFiniteResult);
+  }
+}
+
 void convolutionRegimes() {
   const std::array<Distribution, 0> noTerms{};
   const auto empty = finiteConvolution(noTerms, policy());
@@ -1610,6 +1638,7 @@ int main() {
     c059DiscreteFactoryAcceptance();
     c059DiscreteFactoryEndpointsAndPoissonGrid();
     c059NormalRawMomentAcceptance();
+    c059RawMomentRegimesAcceptance();
     convolutionRegimes();
     familyQuantileMomentAndReplayGrid();
   } catch (const std::exception& error) {
@@ -1660,3 +1689,4 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.poisson.factory
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.poisson.factory.endpoint
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.raw-moment.normal
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.raw-moment-regimes
