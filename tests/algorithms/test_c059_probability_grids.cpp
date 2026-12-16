@@ -1784,6 +1784,150 @@ void compositeSamplingGrids() {
   }
 }
 
+void lognormalAndWeibullGrids() {
+  constexpr Limits limits{16U, 1024U, 100U};
+  const auto invalid = ErrorCode::InvalidDomain;
+  VSS_CHECK(lognormal(0.0, 0.0).status().code() == invalid);
+  VSS_CHECK(weibull(0.0, 1.0).status().code() == invalid);
+  VSS_CHECK(weibull(1.0, 0.0).status().code() == invalid);
+  for (const Scalar mu : {-2.0, 0.0, 2.0}) {
+    for (const Scalar sigma : {0.25, 1.0, 2.0}) {
+      const auto law = lognormal(mu, sigma);
+      VSS_CHECK(law.hasValue());
+      if (!law)
+        continue;
+      for (const Scalar z : {-8.0, 0.0, 8.0}) {
+        const Scalar x = std::exp(mu + sigma * z);
+        const auto value = evaluate(law.value(), x, policy());
+        VSS_CHECK(value.hasValue());
+        if (!value)
+          continue;
+        const Scalar logDensity = -0.5 * z * z - std::log(sigma * x) -
+                                  0.5 * std::log(2.0 * std::numbers::pi);
+        VSS_CHECK(logMatches(value.value().log_density_or_mass, logDensity));
+        VSS_CHECK(probabilityMatches(value.value().density_or_mass,
+                                     std::exp(logDensity)));
+        VSS_CHECK(probabilityMatches(value.value().cdf, standardNormalCdf(z)));
+        VSS_CHECK(probabilityMatches(value.value().survival,
+                                     standardNormalSurvival(z)));
+      }
+      const auto zero = evaluate(law.value(), 0.0, policy());
+      VSS_CHECK(zero.hasValue());
+      if (zero)
+        VSS_CHECK(zero.value().cdf == 0.0 && zero.value().survival == 1.0);
+      for (const Scalar p : probabilities) {
+        const auto q = quantile(law.value(), p, policy());
+        VSS_CHECK(q.hasValue());
+        if (!q)
+          continue;
+        if (p == 0.0) {
+          VSS_CHECK(q.value() == 0.0);
+          continue;
+        }
+        if (p == 1.0) {
+          VSS_CHECK(q.value() == std::numeric_limits<Scalar>::infinity());
+          continue;
+        }
+        const Scalar z = (std::log(q.value()) - mu) / sigma;
+        VSS_CHECK(probabilityMatches(standardNormalCdf(z), p));
+      }
+      const auto m = mean(law.value(), policy(), limits);
+      const auto v = variance(law.value(), policy(), limits);
+      VSS_CHECK(m.hasValue() && v.hasValue());
+      const Scalar expectedMean = std::exp(mu + 0.5 * sigma * sigma);
+      const Scalar expectedVariance =
+          std::expm1(sigma * sigma) * std::exp(2.0 * mu + sigma * sigma);
+      if (m && v) {
+        VSS_CHECK(probabilityMatches(m.value(), expectedMean));
+        VSS_CHECK(probabilityMatches(v.value(), expectedVariance));
+      }
+      // Independently transform standard-normal reference quantiles.
+      auto boundaries = normalSixteenthQuantiles;
+      for (auto& boundary : boundaries)
+        boundary = std::exp(mu + sigma * boundary);
+      const auto seed =
+          std::uint64_t{0x4C4F474E4F524D00ULL} +
+          static_cast<std::uint64_t>((mu + 2.0) * 3.0 + sigma * 4.0);
+      sampleGridCell(law.value(), seed, 0.0, 1.0, boundaries);
+    }
+  }
+  for (const Scalar shape : {0.25, 1.0, 2.0, 8.0}) {
+    for (const Scalar scale : scales) {
+      const auto law = weibull(shape, scale);
+      VSS_CHECK(law.hasValue());
+      if (!law)
+        continue;
+      for (const Scalar z : {0.000001, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0}) {
+        const auto value = evaluate(law.value(), scale * z, policy());
+        VSS_CHECK(value.hasValue());
+        if (!value)
+          continue;
+        const Scalar hazard = std::pow(z, shape);
+        const Scalar logDensity =
+            std::log(shape / scale) + (shape - 1.0) * std::log(z) - hazard;
+        // The fixed log tolerance applies to log probabilities in [-1e4,0].
+        // Beyond that interval allow the rounding error of the large hazard.
+        const Scalar logTolerance = std::max(
+            2.0e-9, 32.0 * std::numeric_limits<Scalar>::epsilon() * hazard);
+        VSS_CHECK(std::abs(value.value().log_density_or_mass - logDensity) <=
+                  logTolerance);
+        VSS_CHECK(probabilityMatches(value.value().cdf, -std::expm1(-hazard)));
+        VSS_CHECK(
+            probabilityMatches(value.value().survival, std::exp(-hazard)));
+      }
+      const auto zero = evaluate(law.value(), 0.0, policy());
+      VSS_CHECK(zero.hasValue());
+      if (zero) {
+        VSS_CHECK(zero.value().cdf == 0.0 && zero.value().survival == 1.0);
+        const Scalar density = shape < 1.0
+                                   ? std::numeric_limits<Scalar>::infinity()
+                                   : (shape == 1.0 ? 1.0 / scale : 0.0);
+        VSS_CHECK(zero.value().density_or_mass == density);
+      }
+      for (const Scalar p : probabilities) {
+        const auto q = quantile(law.value(), p, policy());
+        VSS_CHECK(q.hasValue());
+        if (!q)
+          continue;
+        if (p == 1.0) {
+          VSS_CHECK(q.value() == std::numeric_limits<Scalar>::infinity());
+          continue;
+        }
+        const Scalar expected = scale * std::pow(-std::log1p(-p), 1.0 / shape);
+        // The inverse is bracketed in coordinate space. Near zero its
+        // coordinate error must be conditioned on the local density.
+        const Scalar density =
+            expected == 0.0
+                ? 1.0
+                : shape / scale * std::pow(expected / scale, shape - 1.0) *
+                      std::exp(-std::pow(expected / scale, shape));
+        const Scalar bound =
+            1.0e-12 * scale + 2.0 * (2.0e-13 + 2.0e-11 * p) / density;
+        VSS_CHECK(std::abs(q.value() - expected) <= bound);
+        VSS_CHECK(probabilityMatches(
+            -std::expm1(-std::pow(q.value() / scale, shape)), p));
+      }
+      const auto m = mean(law.value(), policy(), limits);
+      const auto v = variance(law.value(), policy(), limits);
+      VSS_CHECK(m.hasValue() && v.hasValue());
+      const Scalar first = scale * std::tgamma(1.0 + 1.0 / shape);
+      const Scalar second = scale * scale * std::tgamma(1.0 + 2.0 / shape);
+      if (m && v) {
+        VSS_CHECK(probabilityMatches(m.value(), first));
+        VSS_CHECK(probabilityMatches(v.value(), second - first * first));
+      }
+      std::array<Scalar, 15> boundaries{};
+      for (Index i = 0U; i < boundaries.size(); ++i) {
+        const Scalar p = static_cast<Scalar>(i + 1U) / 16.0;
+        boundaries.at(i) = scale * std::pow(-std::log1p(-p), 1.0 / shape);
+      }
+      const auto seed = std::uint64_t{0x57454942554C4C00ULL} +
+                        static_cast<std::uint64_t>(shape * 16.0 + scale * 4.0);
+      sampleGridCell(law.value(), seed, 0.0, 1.0, boundaries);
+    }
+  }
+}
+
 void normalAndStudentSamplingGrids() {
   for (const NormalSampleSeed& entry : normalSampleSeeds) {
     const auto law = normal(entry.location, entry.scale);
@@ -1864,6 +2008,7 @@ int main() {
     finiteConvolutionQuantileGrid();
     empiricalVarianceGrid();
     compositeSamplingGrids();
+    lognormalAndWeibullGrids();
   } catch (const std::exception& error) {
     std::cerr << "Unexpected exception in C059 probability grids: "
               << error.what() << '\n';
