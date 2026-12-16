@@ -4789,6 +4789,16 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
     }
     const Scalar midpoint = std::midpoint(lower, upper);
     if (midpoint == lower || midpoint == upper) {
+      // The maintained bracket encloses the target in the smaller log tail.
+      // No interior binary64 coordinate remains. Return the upper enclosure
+      // only when the requested coordinate tolerance also permits its width.
+      const Scalar coordinateTolerance =
+          policy.iteration.abs +
+          policy.iteration.rel * std::max(std::abs(lower), std::abs(upper));
+      if (upper - lower <= coordinateTolerance && left.value() &&
+          !right.value()) {
+        return Result<Scalar>::success(upper);
+      }
       return Result<Scalar>::failure(
           ErrorCode::NoConvergence,
           "quantile bracket reached adjacent scalars");
