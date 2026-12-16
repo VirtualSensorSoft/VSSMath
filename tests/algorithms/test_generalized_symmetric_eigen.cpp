@@ -133,6 +133,52 @@ void independentPowerOfTwoScalingPreservesPencilRatioAndMetricNorm() {
   }
 }
 
+void acceptedPencils() {
+  const Matrix identity = matrix({{1.0, 0.0}, {0.0, 1.0}});
+  const Matrix diagonal = matrix({{2.0, 0.0}, {0.0, 6.0}});
+  const auto ordinary = solve(diagonal, identity);
+  VSS_CHECK(ordinary.hasValue());
+  checkNear(ordinary.value().values.at(0), 2.0);
+  checkNear(ordinary.value().values.at(1), 6.0);
+
+  const Matrix a = matrix({{2.0, 2.0}, {2.0, 5.0}});
+  const Matrix b = matrix({{1.0, 1.0}, {1.0, 2.0}});
+  const auto result = solve(a, b);
+  VSS_CHECK(result.hasValue());
+  const auto& eigen = result.value();
+  checkNear(eigen.values.at(0), 2.0);
+  checkNear(eigen.values.at(1), 3.0);
+  for (Index col = 0; col < 2; ++col) {
+    for (Index row = 0; row < 2; ++row) {
+      Scalar av = 0.0;
+      Scalar bv = 0.0;
+      for (Index k = 0; k < 2; ++k) {
+        av += a.at(row, k) * eigen.vectors.at(k, col);
+        bv += b.at(row, k) * eigen.vectors.at(k, col);
+      }
+      checkNear(av, eigen.values.at(col) * bv);
+    }
+    for (Index other = 0; other < 2; ++other) {
+      Scalar metric = 0.0;
+      for (Index row = 0; row < 2; ++row) {
+        for (Index k = 0; k < 2; ++k) {
+          metric += eigen.vectors.at(row, col) * b.at(row, k) *
+                    eigen.vectors.at(k, other);
+        }
+      }
+      checkNear(metric, col == other ? 1.0 : 0.0);
+    }
+  }
+
+  const Scalar large_a = std::scalbn(1.0, 900);
+  const Scalar large_b = std::scalbn(1.0, 899);
+  const auto scalar = solve(matrix({{large_a}}), matrix({{large_b}}));
+  VSS_CHECK(scalar.hasValue());
+  checkNear(scalar.value().values.at(0), 2.0);
+  const Scalar v = scalar.value().vectors.at(0, 0);
+  checkNear((large_b * v) * v, 1.0);
+}
+
 void indefiniteAAndRepeatedEigenvalueClusterAreSupported() {
   const Matrix b = matrix({{2.0, 0.0}, {0.0, 1.0}});
   const Matrix a = matrix({{-4.0, 0.0}, {0.0, -2.0}});
@@ -259,6 +305,7 @@ void emptyPencilAndZeroCapDiagonalPencilWork() {
 } // namespace
 
 int main() { // NOLINT(bugprone-exception-escape)
+  acceptedPencils();
   diagonalPencilHasAscendingQuotientsAndBOrthonormalVectors();
   nondiagonalMetricProducesAnalyticSpectrum();
   independentPowerOfTwoScalingPreservesPencilRatioAndMetricNorm();

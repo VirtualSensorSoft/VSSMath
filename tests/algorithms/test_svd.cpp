@@ -80,6 +80,33 @@ void exactCutoff() {
   checkFactors(diagonal, factors, 0);
 }
 
+void acceptedDiagonalFixtures() {
+  Matrix wide(3, 5);
+  wide.at(0, 0) = 4;
+  wide.at(1, 1) = 1;
+  wide.at(2, 2) = 0.5;
+  auto settings = policy();
+  settings.rank_abs = 1;
+  settings.rank_rel = 0;
+  const auto result = linear::factorSVD(wide.view(), settings, budget);
+  VSS_CHECK(result.hasValue());
+  VSS_CHECK(result.value().rank == 1);
+  VSS_CHECK(result.value().singular.at(0) == 4);
+  VSS_CHECK(result.value().singular.at(1) == 1);
+  VSS_CHECK(result.value().singular.at(2) == 0.5);
+  checkFactors(wide, result.value(), 0);
+
+  Matrix diagonal(2, 2);
+  diagonal.at(0, 0) = 1;
+  diagonal.at(1, 1) = 2;
+  const auto ordered = linear::factorSVD(diagonal.view(), policy(), budget);
+  VSS_CHECK(ordered.hasValue());
+  VSS_CHECK(ordered.value().rank == 2);
+  VSS_CHECK(ordered.value().singular.at(0) == 2);
+  VSS_CHECK(ordered.value().singular.at(1) == 1);
+  checkFactors(diagonal, ordered.value(), 0);
+}
+
 void denseSpectrum() {
   // The two columns have norms sqrt(18) and dot product 14, so their
   // squared singular values are 32 and 4.
@@ -174,6 +201,7 @@ void emptyAndScaled() {
 } // namespace
 
 int main() try {
+  acceptedDiagonalFixtures();
   exactCutoff();
   denseSpectrum();
   multiStepReconstruction();
