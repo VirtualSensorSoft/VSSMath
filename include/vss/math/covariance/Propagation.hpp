@@ -28,7 +28,7 @@ using Rng = probability::Rng;
 /// @details Views and the tensor are borrowed only for the duration of a
 ///          propagation call. The Hessian shape is [output,input,input].
 struct QuadraticMap final {
-  /// @brief Input expansion point; has the same extent as Jacobian columns.
+  /// @brief Nominal output value f(x0); has one entry per Jacobian row.
   ConstVectorView at_center;
   /// @brief First derivative with shape [output,input].
   ConstMatrixView jacobian;

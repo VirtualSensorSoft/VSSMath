@@ -130,6 +130,15 @@ void quadraticSharedSkewedInput() {
   VSS_CHECK(result.value().covariance.at(0U, 1U) == 4.0);
   VSS_CHECK(result.value().covariance.at(1U, 0U) == 4.0);
   VSS_CHECK(result.value().covariance.at(1U, 1U) == 2.0);
+  // A center has output dimension 2, not input dimension 1.
+  const Vector inputSizedCenter{1U, 0.0};
+  const auto wrongCenter = covariance::propagateQuadraticTaylor(
+      {.at_center = inputSizedCenter.view(),
+       .jacobian = jacobian.view(),
+       .hessian = hessian},
+      input, Limits{1024U, 1024U * sizeof(Scalar), 0U});
+  VSS_CHECK(!wrongCenter.hasValue());
+  VSS_CHECK(wrongCenter.status().code() == ErrorCode::DimensionMismatch);
 }
 
 void missingMomentAndMissingMeanFailSafely() {
