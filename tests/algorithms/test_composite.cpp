@@ -3,9 +3,12 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <type_traits>
+#include <utility>
+#include <vector>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
@@ -82,6 +85,121 @@ void empiricalCdfAndMixtureLogDensity() {
       }
     }
   }
+}
+
+void compositeBoundaryContracts() {
+  const auto base = normal(0.0, 1.0);
+  VSS_CHECK(base.hasValue());
+  if (!base) {
+    return;
+  }
+  // Retain each nested law so the depth cap is exercised independently of
+  // source lifetime. The full-support interval has probability one.
+  const IntervalSupport full{-std::numeric_limits<Scalar>::infinity(),
+                             std::numeric_limits<Scalar>::infinity(), true,
+                             true};
+  auto nested = base;
+  for (Index depth = 1U; depth < 32U; ++depth) {
+    auto next = truncatedDistribution(nested.value(), full, policy());
+    VSS_CHECK(next.hasValue());
+    if (!next) {
+      return;
+    }
+    nested = std::move(next);
+  }
+  const auto overDepth = truncatedDistribution(nested.value(), full, policy());
+  VSS_CHECK(!overDepth.hasValue());
+  VSS_CHECK(overDepth.status().code() == ErrorCode::ResourceLimit);
+
+  const auto finite = truncatedDistribution(
+      base.value(), IntervalSupport{0.0, 1.0, true, true}, policy());
+  VSS_CHECK(finite.hasValue());
+  if (finite) {
+    // Z = Phi(1)-Phi(0); integrate x and x² against the same normalizer.
+    const Scalar z = 0.5 * std::erf(1.0 / std::sqrt(2.0));
+    const Scalar phi0 = 1.0 / std::sqrt(2.0 * std::numbers::pi);
+    const Scalar phi1 = phi0 * std::exp(-0.5);
+    const auto at = evaluate(finite.value(), 0.5, policy());
+    const auto first = rawMoment(finite.value(), 1U, policy());
+    const auto second = rawMoment(finite.value(), 2U, policy());
+    VSS_CHECK(at.hasValue() && first.hasValue() && second.hasValue());
+    if (at && first && second) {
+      VSS_CHECK(std::abs(at.value().density_or_mass -
+                         phi0 * std::exp(-0.125) / z) < 2.0e-10);
+      VSS_CHECK(std::abs(first.value() - (phi0 - phi1) / z) < 2.0e-10);
+      VSS_CHECK(std::abs(second.value() - (1.0 - phi1 / z)) < 2.0e-10);
+    }
+  }
+
+  const std::array<Distribution, 0> noTerms{};
+  const auto empty = finiteConvolution(noTerms, policy());
+  VSS_CHECK(empty.hasValue());
+  if (empty) {
+    const auto atZero = evaluate(empty.value(), 0.0, policy());
+    const auto outside = evaluate(empty.value(), 1.0, policy());
+    const auto atoms = empty.value().finiteAtoms();
+    VSS_CHECK(atZero.hasValue() && outside.hasValue());
+    VSS_CHECK(atoms.locations.size() == 1U && atoms.masses.size() == 1U);
+    if (atZero && outside && atoms.locations.size() == 1U &&
+        atoms.masses.size() == 1U) {
+      VSS_CHECK(atoms.locations[0] == 0.0 && atoms.masses[0] == 1.0);
+      VSS_CHECK(atZero.value().density_or_mass == 1.0);
+      VSS_CHECK(outside.value().density_or_mass == 0.0);
+      VSS_CHECK(outside.value().cdf == 1.0);
+    }
+  }
+  // Convolution has an explicit 32-term admission cap before evaluation.
+  const auto tooManyTerms = [&]() {
+    std::vector<Distribution> terms(33U, base.value());
+    return finiteConvolution(terms, policy());
+  }();
+  VSS_CHECK(!tooManyTerms.hasValue());
+  VSS_CHECK(tooManyTerms.status().code() == ErrorCode::ResourceLimit);
+
+  // Distinct children must remain owned after the source array is destroyed.
+  const auto owned = []() {
+    const auto left = normal(-1.0, 1.0);
+    const auto right = normal(2.0, 1.0);
+    if (!left) {
+      return left;
+    }
+    if (!right) {
+      return right;
+    }
+    const std::array<WeightedLaw, 2> terms{
+        {{left.value(), 0.25}, {right.value(), 0.75}}};
+    return mixture(terms, policy());
+  }();
+  VSS_CHECK(owned.hasValue());
+  if (owned) {
+    const auto at = evaluate(owned.value(), 0.0, policy());
+    VSS_CHECK(at.hasValue());
+    if (at) {
+      const Scalar expected = (0.25 * std::exp(-0.5) + 0.75 * std::exp(-2.0)) /
+                              std::sqrt(2.0 * std::numbers::pi);
+      VSS_CHECK(std::abs(at.value().density_or_mass - expected) < 1.0e-12);
+    }
+  }
+
+  // A mixture retains one pointer and one scalar per component.
+  const std::array<WeightedLaw, 2> byteTerms{
+      {{base.value(), 1.0}, {base.value(), 1.0}}};
+  constexpr std::size_t exactBytes =
+      2U * (sizeof(std::shared_ptr<const void>) + sizeof(Scalar));
+  const auto exact = mixture(byteTerms, policy(), {2U, exactBytes, 100U});
+  const auto shortBytes =
+      mixture(byteTerms, policy(), {2U, exactBytes - 1U, 100U});
+  VSS_CHECK(exact.hasValue());
+  VSS_CHECK(!shortBytes.hasValue());
+  VSS_CHECK(shortBytes.status().code() == ErrorCode::ResourceLimit);
+
+  const std::array<WeightedLaw, 2> terms{
+      {{base.value(), 1.0}, {base.value(), 1.0}}};
+  const auto tooFew = mixture(terms, policy(), {1U, 4096U, 100U});
+  const auto tooSmall = mixture(terms, policy(), {2U, 1U, 100U});
+  VSS_CHECK(!tooFew.hasValue() && !tooSmall.hasValue());
+  VSS_CHECK(tooFew.status().code() == ErrorCode::ResourceLimit);
+  VSS_CHECK(tooSmall.status().code() == ErrorCode::ResourceLimit);
 }
 
 void truncationAndIntervalLikelihoods() {
@@ -228,6 +346,7 @@ int main() {
   publicSignatures();
   empiricalCdfAndMixtureLogDensity();
   truncationAndIntervalLikelihoods();
+  compositeBoundaryContracts();
 }
 
 // VSS-MATH-TRACEABILITY: C062 CASE-C062.empirical-cdf
