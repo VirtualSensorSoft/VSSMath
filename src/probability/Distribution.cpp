@@ -5016,15 +5016,18 @@ Result<Scalar> DistributionEngine::variance(const Distribution& law,
                   (d1 * (d2 - 2.0L) * (d2 - 2.0L) * (d2 - 4.0L)));
   }
   case Family::empirical: {
-    auto first = rawMoment(law, 1U, policy);
-    if (!first) {
-      return Result<Scalar>::failure(first.status().code(),
-                                     std::string(first.status().message()));
+    // Work in coordinates relative to an atom so the center need not be
+    // representable as a Scalar at the original location.
+    const long double origin = state.atoms.front();
+    long double center = 0.0L;
+    for (Index index = 0U; index < state.atoms.size(); ++index) {
+      center += static_cast<long double>(state.masses[index]) *
+                (static_cast<long double>(state.atoms[index]) - origin);
     }
     long double value = 0.0L;
     for (Index index = 0U; index < state.atoms.size(); ++index) {
       const long double difference =
-          static_cast<long double>(state.atoms[index]) - first.value();
+          (static_cast<long double>(state.atoms[index]) - origin) - center;
       value += static_cast<long double>(state.masses[index]) * difference *
                difference;
     }
