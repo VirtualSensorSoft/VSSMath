@@ -8,10 +8,12 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
+#include <iomanip>
 #include <iostream>
 #include <iterator>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
@@ -1155,6 +1157,318 @@ void sampleGridCell(const Distribution& law, std::uint64_t seed,
   }
 }
 
+Scalar standardNormalCdf(Scalar x) {
+  return 0.5 * std::erfc(-x / std::numbers::sqrt2);
+}
+
+Scalar standardNormalSurvival(Scalar x) {
+  return 0.5 * std::erfc(x / std::numbers::sqrt2);
+}
+
+template <typename Cdf>
+Scalar invertIndependentCdf(Cdf&& cdf, Scalar probability, Scalar lower,
+                            Scalar upper) {
+  for (Index iteration = 0U; iteration < 160U; ++iteration) {
+    const Scalar middle = std::midpoint(lower, upper);
+    if (cdf(middle) < probability) {
+      lower = middle;
+    } else {
+      upper = middle;
+    }
+  }
+  return std::midpoint(lower, upper);
+}
+
+template <typename Cdf, typename Survival, typename Density>
+void checkContinuousQuantileGrid(const Distribution& law, Cdf&& referenceCdf,
+                                 Survival&& referenceSurvival,
+                                 Density&& referenceDensity, Scalar lower,
+                                 Scalar upper) {
+  for (const Scalar probability : probabilities) {
+    const auto actual = quantile(law, probability, policy());
+    VSS_CHECK(actual.hasValue());
+    if (!actual) {
+      continue;
+    }
+    if (probability == 0.0 || probability == 1.0) {
+      VSS_CHECK(std::isinf(actual.value()));
+      VSS_CHECK((probability == 0.0 && std::signbit(actual.value())) ||
+                (probability == 1.0 && !std::signbit(actual.value())));
+      continue;
+    }
+    const Scalar reference =
+        invertIndependentCdf(referenceCdf, probability, lower, upper);
+    const Scalar targetTail = std::min(probability, 1.0 - probability);
+    const Scalar referenceTail = probability <= 0.5
+                                     ? referenceCdf(actual.value())
+                                     : referenceSurvival(actual.value());
+    const auto evaluated = evaluate(law, actual.value(), policy());
+    VSS_CHECK(evaluated.hasValue());
+    if (evaluated) {
+      const Scalar actualTail = probability <= 0.5 ? evaluated.value().cdf
+                                                   : evaluated.value().survival;
+      VSS_CHECK(probabilityMatches(actualTail, referenceTail));
+      VSS_CHECK(probabilityMatches(actualTail, targetTail));
+    }
+    const Scalar density = referenceDensity(reference);
+    const Scalar probabilityError = 2.0e-13 + 2.0e-11 * targetTail;
+    const Scalar coordinateBound =
+        std::max(1.0e-10, 2.0 * probabilityError / density) +
+        1.0e-11 * std::abs(reference);
+    VSS_CHECK(std::abs(actual.value() - reference) <= coordinateBound);
+  }
+}
+
+void mixtureQuantileAndMomentGrids() {
+  const auto left = normal(-8.0, 1.0);
+  const auto right = normal(8.0, 1.0);
+  const auto zeroWeight = normal(100.0, 0.5);
+  VSS_CHECK(left.hasValue() && right.hasValue() && zeroWeight.hasValue());
+  if (left && right && zeroWeight) {
+    const std::array<WeightedLaw, 3> terms{
+        {{left.value(), 0.3}, {right.value(), 0.7}, {zeroWeight.value(), 0.0}}};
+    const auto law = mixture(terms, policy());
+    VSS_CHECK(law.hasValue());
+    if (law) {
+      const auto cdf = [](Scalar x) {
+        return 0.3 * standardNormalCdf(x + 8.0) +
+               0.7 * standardNormalCdf(x - 8.0);
+      };
+      const auto survival = [](Scalar x) {
+        return 0.3 * standardNormalSurvival(x + 8.0) +
+               0.7 * standardNormalSurvival(x - 8.0);
+      };
+      const auto density = [](Scalar x) {
+        return 0.3 * std::exp(normalLogDensity(x + 8.0, 1.0)) +
+               0.7 * std::exp(normalLogDensity(x - 8.0, 1.0));
+      };
+      checkContinuousQuantileGrid(law.value(), cdf, survival, density, -20.0,
+                                  20.0);
+    }
+  }
+
+  const auto firstCoin = bernoulli(0.25);
+  const auto secondCoin = bernoulli(0.75);
+  VSS_CHECK(firstCoin.hasValue() && secondCoin.hasValue());
+  if (firstCoin && secondCoin) {
+    const std::array<WeightedLaw, 2> terms{
+        {{firstCoin.value(), 0.25}, {secondCoin.value(), 0.75}}};
+    const auto law = mixture(terms, policy());
+    VSS_CHECK(law.hasValue());
+    if (law) {
+      constexpr Scalar massAtZero = 0.375;
+      for (const Scalar probability :
+           {0.0, 0.01, massAtZero, std::nextafter(massAtZero, 1.0), 0.5, 0.99,
+            1.0}) {
+        const auto actual = quantile(law.value(), probability, policy());
+        const Scalar expected = probability <= massAtZero ? 0.0 : 1.0;
+        VSS_CHECK(actual.hasValue());
+        if (actual) {
+          if (actual.value() != expected) {
+            std::cerr << "mixture quantile p=" << std::setprecision(17)
+                      << probability << " actual=" << actual.value()
+                      << " expected=" << expected << '\n';
+          }
+          VSS_CHECK(actual.value() == expected);
+          const auto at = evaluate(law.value(), expected, policy());
+          VSS_CHECK(at.hasValue());
+          if (at) {
+            VSS_CHECK(at.value().cdf >= probability);
+          }
+          if (expected > 0.0) {
+            const auto before = evaluate(law.value(), expected - 1.0, policy());
+            VSS_CHECK(before.hasValue());
+            if (before) {
+              VSS_CHECK(before.value().cdf < probability);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const auto normalA = normal(-1.0, 2.0);
+  const auto normalB = normal(3.0, 0.5);
+  const auto ignored = normal(0.0, 100.0);
+  VSS_CHECK(normalA.hasValue() && normalB.hasValue() && ignored.hasValue());
+  if (normalA && normalB && ignored) {
+    const std::array<WeightedLaw, 3> terms{{{normalA.value(), 0.25},
+                                            {normalB.value(), 0.75},
+                                            {ignored.value(), 0.0}}};
+    const auto law = mixture(terms, policy());
+    VSS_CHECK(law.hasValue());
+    if (law) {
+      const auto actualMean = mean(law.value(), policy(), {16U, 1024U, 100U});
+      const auto actualVariance =
+          variance(law.value(), policy(), {16U, 1024U, 100U});
+      VSS_CHECK(actualMean.hasValue() && actualVariance.hasValue());
+      if (actualMean && actualVariance) {
+        constexpr Scalar expectedMean = 2.0;
+        constexpr Scalar expectedVariance = 4.1875;
+        VSS_CHECK(std::abs(actualMean.value() - expectedMean) <= 1.0e-12);
+        VSS_CHECK(std::abs(actualVariance.value() - expectedVariance) <=
+                  1.0e-12);
+      }
+    }
+  }
+
+  const auto boundaryT = studentT(2.0, 1.0, 1.0);
+  const auto gaussian = normal(2.0, 1.0);
+  VSS_CHECK(boundaryT.hasValue() && gaussian.hasValue());
+  if (boundaryT && gaussian) {
+    const std::array<WeightedLaw, 2> terms{
+        {{boundaryT.value(), 0.5}, {gaussian.value(), 0.5}}};
+    const auto law = mixture(terms, policy());
+    VSS_CHECK(law.hasValue());
+    if (law) {
+      const auto actualMean = mean(law.value(), policy(), {16U, 1024U, 100U});
+      VSS_CHECK(actualMean.hasValue());
+      if (actualMean) {
+        VSS_CHECK(std::abs(actualMean.value() - 1.5) <= 1.0e-12);
+      }
+      const auto actualVariance =
+          variance(law.value(), policy(), {16U, 1024U, 100U});
+      VSS_CHECK(!actualVariance.hasValue());
+      VSS_CHECK(actualVariance.status().code() == ErrorCode::InvalidDomain);
+    }
+  }
+}
+
+void finiteConvolutionQuantileGrid() {
+  const auto firstCoin = bernoulli(0.25);
+  const auto secondCoin = bernoulli(0.75);
+  VSS_CHECK(firstCoin.hasValue() && secondCoin.hasValue());
+  if (firstCoin && secondCoin) {
+    const std::array<Distribution, 2> terms{firstCoin.value(),
+                                            secondCoin.value()};
+    const auto law = finiteConvolution(terms, policy());
+    VSS_CHECK(law.hasValue());
+    if (law) {
+      constexpr std::array<Scalar, 3> atomMasses{0.1875, 0.625, 0.1875};
+      constexpr std::array<Scalar, 3> cdfAtAtoms{0.1875, 0.8125, 1.0};
+      for (const Scalar probability :
+           {0.0, 0.01, 0.1875, std::nextafter(0.1875, 1.0), 0.5, 0.8125,
+            std::nextafter(0.8125, 1.0), 0.99, 1.0}) {
+        const auto actual = quantile(law.value(), probability, policy());
+        VSS_CHECK(actual.hasValue());
+        if (!actual) {
+          continue;
+        }
+        Index expected = 0U;
+        while (expected + 1U < cdfAtAtoms.size() &&
+               cdfAtAtoms.at(expected) < probability) {
+          ++expected;
+        }
+        VSS_CHECK(actual.value() == static_cast<Scalar>(expected));
+        const auto at =
+            evaluate(law.value(), static_cast<Scalar>(expected), policy());
+        VSS_CHECK(at.hasValue());
+        if (at) {
+          VSS_CHECK(at.value().density_or_mass == atomMasses.at(expected));
+          VSS_CHECK(at.value().cdf == cdfAtAtoms.at(expected));
+        }
+        if (expected > 0U) {
+          const auto before = evaluate(
+              law.value(), static_cast<Scalar>(expected - 1U), policy());
+          VSS_CHECK(before.hasValue());
+          if (before) {
+            VSS_CHECK(before.value().cdf < probability);
+          }
+        }
+      }
+    }
+  }
+
+  const auto gaussian = normal(0.0, 1.0);
+  const auto coin = bernoulli(0.4);
+  VSS_CHECK(gaussian.hasValue() && coin.hasValue());
+  if (gaussian && coin) {
+    const std::array<Distribution, 2> terms{gaussian.value(), coin.value()};
+    const auto law = finiteConvolution(terms, policy());
+    VSS_CHECK(law.hasValue());
+    if (law) {
+      const auto cdf = [](Scalar x) {
+        return 0.6 * standardNormalCdf(x) + 0.4 * standardNormalCdf(x - 1.0);
+      };
+      const auto survival = [](Scalar x) {
+        return 0.6 * standardNormalSurvival(x) +
+               0.4 * standardNormalSurvival(x - 1.0);
+      };
+      const auto density = [](Scalar x) {
+        return 0.6 * std::exp(normalLogDensity(x, 1.0)) +
+               0.4 * std::exp(normalLogDensity(x - 1.0, 1.0));
+      };
+      checkContinuousQuantileGrid(law.value(), cdf, survival, density, -12.0,
+                                  12.0);
+    }
+  }
+}
+
+void empiricalVarianceGrid() {
+  const std::array<Scalar, 4> observations{-2.0, -2.0, 1.0, 5.0};
+  const std::array<Scalar, 4> masses{1.0, 2.0, 3.0, 4.0};
+  const auto observationView =
+      ConstVectorView::create(observations, observations.size());
+  const auto massView = ConstVectorView::create(masses, masses.size());
+  VSS_CHECK(observationView.hasValue() && massView.hasValue());
+  if (!observationView || !massView) {
+    return;
+  }
+  const auto law =
+      empirical(observationView.value(), massView.value(), {16U, 1024U, 100U});
+  VSS_CHECK(law.hasValue());
+  if (!law) {
+    return;
+  }
+
+  long double totalMass = 0.0L;
+  long double weightedTotal = 0.0L;
+  for (Index index = 0U; index < observations.size(); ++index) {
+    totalMass += masses.at(index);
+    weightedTotal +=
+        static_cast<long double>(masses.at(index)) * observations.at(index);
+  }
+  const long double center = weightedTotal / totalMass;
+  long double centeredSquares = 0.0L;
+  for (Index index = 0U; index < observations.size(); ++index) {
+    const long double difference =
+        static_cast<long double>(observations.at(index)) - center;
+    centeredSquares +=
+        static_cast<long double>(masses.at(index)) * difference * difference;
+  }
+  const Scalar expectedVariance =
+      static_cast<Scalar>(centeredSquares / totalMass);
+  VSS_CHECK(std::abs(expectedVariance - 8.61) <= 1.0e-14);
+  const auto actual = variance(law.value(), policy(), {16U, 1024U, 100U});
+  VSS_CHECK(actual.hasValue());
+  if (actual) {
+    VSS_CHECK(std::abs(actual.value() - expectedVariance) <= 1.0e-12);
+  }
+
+  std::array<Scalar, 4> transformed{};
+  for (Index index = 0U; index < observations.size(); ++index) {
+    transformed.at(index) = 3.0 * observations.at(index) - 7.0;
+  }
+  const auto transformedView =
+      ConstVectorView::create(transformed, transformed.size());
+  const auto transformedLaw =
+      empirical(transformedView.value(), massView.value(), {16U, 1024U, 100U});
+  VSS_CHECK(transformedLaw.hasValue());
+  if (transformedLaw) {
+    const auto transformedVariance =
+        variance(transformedLaw.value(), policy(), {16U, 1024U, 100U});
+    VSS_CHECK(transformedVariance.hasValue());
+    if (transformedVariance) {
+      VSS_CHECK(std::abs(transformedVariance.value() -
+                         9.0 * expectedVariance) <= 1.0e-11);
+    }
+  }
+  const auto tooSmall =
+      variance(law.value(), policy(), {16U, sizeof(Scalar) - 1U, 100U});
+  VSS_CHECK(!tooSmall.hasValue());
+  VSS_CHECK(tooSmall.status().code() == ErrorCode::ResourceLimit);
+}
+
 void normalAndStudentSamplingGrids() {
   for (const NormalSampleSeed& entry : normalSampleSeeds) {
     const auto law = normal(entry.location, entry.scale);
@@ -1229,6 +1543,9 @@ int main() {
     laplaceAndLogisticMomentRangeStatuses();
     normalAndStudentSamplingGrids();
     laplaceAndLogisticSamplingGrids();
+    mixtureQuantileAndMomentGrids();
+    finiteConvolutionQuantileGrid();
+    empiricalVarianceGrid();
   } catch (const std::exception& error) {
     std::cerr << "Unexpected exception in C059 probability grids: "
               << error.what() << '\n';
@@ -1263,3 +1580,8 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.logistic.sample
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.logistic.mean
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.logistic.variance
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.variance
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.variance
