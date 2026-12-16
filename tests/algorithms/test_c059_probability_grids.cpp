@@ -856,6 +856,173 @@ void checkRealLawEndpoints(const Distribution& law) {
   }
 }
 
+// Independent 75-digit incomplete-gamma log references and inverse references
+// for shapes 1/4, 1, 2, 16, 64. Points are multiples of the mean.
+constexpr std::array<std::array<Scalar, 3>, 25> gammaLogReferences{{
+    {{1.2800294024017174, -0.77437755044304257, -0.61802233369752424}},
+    {{0.14655863156179949, -0.44604149828681627, -1.022088026470138}},
+    {{-0.4983017538581595, -0.29614720784889764, -1.3613205967645214}},
+    {{-1.2681621392781184, -0.16666113874090943, -1.8739661438359683}},
+    {{-3.8078829101180363, -0.017437159319538098, -4.0578576675755187}},
+    {{-0.125, -2.1412905847632011, -0.125}},
+    {{-0.5, -0.93275212956718856, -0.5}},
+    {{-1, -0.45867514538708187, -1}},
+    {{-2, -0.14541345786885906, -2}},
+    {{-8, -0.00033551890807682015, -8}},
+    {{-1.6362943611198906, -3.6306474840025786, -0.026856448685790246}},
+    {{-1, -1.3308932682040546, -0.30685281944005471}},
+    {{-1.3068528194400546, -0.52088580766434434, -0.90138771133189033}},
+    {{-2.6137056388801092, -0.096046464683561567, -2.3905620875658995}},
+    {{-13.227411277760218, -1.9130998002016608e-06, -13.166786655943785}},
+    {{-19.502063675441711, -21.457301106447183, -4.799682758417206e-10}},
+    {{-4.7076482586433528, -4.7998464301796311, -0.0082650727952938655}},
+    {{-2.3104405502441732, -0.62875534153164514, -0.76197244169203837}},
+    {{-7.9132328418449935, -0.00066014540063516827, -7.3233804977568049}},
+    {{-83.118817425046629, -9.0279220457479087e-37, -82.995326216581674}},
+    {{-78.00449927345187, -79.9529005944391, -1.8918925180086226e-35}},
+    {{-14.667954522898754, -14.696322940705825, -4.1444617191963891e-07}},
+    {{-2.9996821476221998, -0.66043996598022492, -0.72696043441777269}},
+    {{-23.331409772345644, -1.4305824544005314e-10, -22.667769257899081}},
+    {{-319.99486502179252, 0, -319.86387416027031}},
+}};
+constexpr std::array<std::array<Scalar, 7>, 5> gammaQuantileReferences{{
+    {{2.3979744032628815e-15, 6.7496979295584601e-09, 0.0026421771040933979,
+      0.043673802352873402, 0.26062600197823266, 2.4338854221970312,
+      5.6240667075188648}},
+    {{0.00024417043217391432, 0.010050335853501437, 0.2876820724517809,
+      std::numbers::ln2, (2.0 * std::numbers::ln2), 4.60517018598809,
+      8.317766166719343}},
+    {{0.02226151496152436, 0.14855474025326595, 0.96127876311477711,
+      1.6783469900166612, 2.6926345288896951, 6.6383520679938108,
+      10.784556029926584}},
+    {{5.6011040887351085, 8.1811077738329008, 13.152053319179618,
+      15.667929544317243, 18.486491063341564, 26.742885918117675,
+      33.758888336672726}},
+    {{39.750038067333598, 46.87040639438797, 58.437969571713388,
+      63.66697707166383, 69.199127576001899, 84.066601533332459,
+      95.670055489357978}},
+}};
+constexpr std::array<std::array<Scalar, 15>, 5> gammaSamplingBoundaries{{
+    {{1.0299306498725738e-05, 0.00016480927382693132, 0.00083479418900803473,
+      0.0026421771040933979, 0.0064703813603894465, 0.013492296746161083,
+      0.025230350824095957, 0.043673802352873402, 0.071499485764413909,
+      0.11249076514532307, 0.17237202214093084, 0.26062600197823266,
+      0.39505182405993056, 0.61610918552991922, 1.0560707828941307}},
+    {{0.064538521137571164, 0.13353139262452263, 0.20763936477824457,
+      0.2876820724517809, 0.37469344944141059, 0.47000362924573558,
+      0.57536414490356158, std::numbers::ln2, 0.82667857318446791,
+      0.98082925301172652, 1.1631508098056809, (2.0 * std::numbers::ln2),
+      1.6739764335716716, 2.0794415416798357, 2.7725887222397811}},
+    {{0.40352656659662117, 0.60938106772307843, 0.78967138268482662,
+      0.96127876311477711, 1.1315365576597125, 1.3051489040735951,
+      1.4860654752261775, 1.6783469900166612, 1.8868416087461084,
+      2.1180309497538765, 2.3814576978968796, 2.6926345288896951,
+      3.0800972599190759, 3.6070235364701815, 4.4722849810795742}},
+    {{10.362694467853112, 11.551861157185987, 12.419454709343102,
+      13.152053319179618, 13.815331963859231, 14.442472799831238,
+      15.054568388888477, 15.667929544317243, 16.297760548175727,
+      16.960955422189286, 17.679501688538792, 18.486491063341564,
+      19.439919331658412, 20.663896945532812, 22.536944382160403}},
+    {{52.202612628465516, 54.927679916076585, 56.851152661886594,
+      58.437969571713388, 59.847847677346579, 61.159330285347004,
+      62.420550442284899, 63.66697707166383, 64.929894659345734,
+      66.242282376428363, 67.645303031325994, 69.199127576001899,
+      71.007201159246634, 73.287912747689745, 76.699073975746131}},
+}};
+
+void gammaAndChiSquareGrids() {
+  constexpr std::array<Scalar, 5> shapes{0.25, 1.0, 2.0, 16.0, 64.0};
+  constexpr std::array<Scalar, 5> multiples{0.125, 0.5, 1.0, 2.0, 8.0};
+  constexpr Limits limits{64U, 4096U, 10000U};
+  for (Index shapeIndex = 0U; shapeIndex < shapes.size(); ++shapeIndex) {
+    const Scalar shape = shapes.at(shapeIndex);
+    for (Index scaleIndex = 0U; scaleIndex < 4U; ++scaleIndex) {
+      // The final scale is the chi-square law with the same gamma shape.
+      const Scalar scale = scaleIndex == 3U ? 2.0 : scales.at(scaleIndex);
+      const auto law =
+          scaleIndex == 3U ? chiSquare(2.0 * shape) : gamma(shape, scale);
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        continue;
+      }
+      const auto below = evaluate(law.value(), -1.0, policy());
+      const auto zero = evaluate(law.value(), 0.0, policy());
+      const auto upper = evaluate(
+          law.value(), std::numeric_limits<Scalar>::infinity(), policy());
+      VSS_CHECK(below.hasValue() && zero.hasValue() && upper.hasValue());
+      if (below && zero && upper) {
+        VSS_CHECK(!below.value().on_support && below.value().cdf == 0.0);
+        VSS_CHECK(zero.value().on_support && zero.value().cdf == 0.0);
+        if (shape < 1.0) {
+          VSS_CHECK(std::isinf(zero.value().density_or_mass));
+        } else {
+          const Scalar density = shape == 1.0 ? 1.0 / scale : 0.0;
+          VSS_CHECK(probabilityMatches(zero.value().density_or_mass, density));
+        }
+        VSS_CHECK(upper.value().cdf == 1.0 && upper.value().survival == 0.0);
+      }
+      for (Index point = 0U; point < multiples.size(); ++point) {
+        const Scalar x = shape * scale * multiples.at(point);
+        const auto value = evaluate(law.value(), x, policy());
+        VSS_CHECK(value.hasValue());
+        if (!value) {
+          continue;
+        }
+        const auto& ref =
+            gammaLogReferences.at(shapeIndex * multiples.size() + point);
+        const Scalar logDensity = ref.at(0U) - std::log(scale);
+        VSS_CHECK(value.value().on_support);
+        VSS_CHECK(logMatches(value.value().log_density_or_mass, logDensity));
+        VSS_CHECK(logMatches(value.value().log_tails.log_cdf, ref.at(1U)));
+        VSS_CHECK(logMatches(value.value().log_tails.log_survival, ref.at(2U)));
+        VSS_CHECK(probabilityMatches(value.value().density_or_mass,
+                                     std::exp(logDensity)));
+        VSS_CHECK(probabilityMatches(value.value().cdf, std::exp(ref.at(1U))));
+        VSS_CHECK(
+            probabilityMatches(value.value().survival, std::exp(ref.at(2U))));
+      }
+      for (Index i = 0U; i < probabilities.size(); ++i) {
+        const Scalar p = probabilities.at(i);
+        const auto q = quantile(law.value(), p, policy());
+        VSS_CHECK(q.hasValue());
+        if (!q) {
+          continue;
+        }
+        if (p == 0.0 || p == 1.0) {
+          VSS_CHECK(p == 0.0 ? q.value() == 0.0 : std::isinf(q.value()));
+          continue;
+        }
+        const Scalar ref = gammaQuantileReferences.at(shapeIndex).at(i - 1U);
+        VSS_CHECK(std::abs(q.value() / scale - ref) <=
+                  2.0e-8 * std::max(1.0, ref));
+        const auto atQ = evaluate(law.value(), q.value(), policy());
+        VSS_CHECK(atQ.hasValue());
+        if (atQ) {
+          VSS_CHECK(probabilityMatches(p < 0.5 ? atQ.value().cdf
+                                               : atQ.value().survival,
+                                       p < 0.5 ? p : 1.0 - p));
+        }
+      }
+      const auto m = mean(law.value(), policy(), limits);
+      const auto v = variance(law.value(), policy(), limits);
+      VSS_CHECK(m.hasValue() && v.hasValue());
+      if (m && v) {
+        VSS_CHECK(probabilityMatches(m.value(), shape * scale));
+        VSS_CHECK(probabilityMatches(v.value(), shape * scale * scale));
+      }
+    }
+  }
+  for (const Scalar invalid : {0.0, -1.0}) {
+    const auto a = gamma(invalid, 1.0);
+    const auto b = gamma(1.0, invalid);
+    const auto c = chiSquare(invalid);
+    VSS_CHECK(!a && !b && !c);
+    VSS_CHECK(a.status().code() == ErrorCode::InvalidDomain);
+    VSS_CHECK(b.status().code() == ErrorCode::InvalidDomain);
+    VSS_CHECK(c.status().code() == ErrorCode::InvalidDomain);
+  }
+}
+
 void laplaceGridConstructionAndEvaluation() {
   constexpr std::array<Scalar, 5> standardizedPoints{-1000.0, -8.0, 0.0, 8.0,
                                                      1000.0};
@@ -1085,7 +1252,7 @@ void sampleGridCell(const Distribution& law, std::uint64_t seed,
   constexpr Index binCount = 16U;
   constexpr Scalar familywiseAlpha = 0.001;
   constexpr auto qualifiedCellCount = static_cast<Scalar>(
-      normalSampleSeeds.size() + studentSampleSeeds.size() +
+      20U + normalSampleSeeds.size() + studentSampleSeeds.size() +
       laplaceSampleSeeds.size() + logisticSampleSeeds.size());
   constexpr Scalar referenceProbabilityError = 1.0e-8;
   const Scalar dkwDelta =
@@ -1155,6 +1322,25 @@ void sampleGridCell(const Distribution& law, std::uint64_t seed,
   VSS_CHECK(replay.next() == nextWord);
   if (replayFixture != nullptr) {
     VSS_CHECK(nextWord == replayFixture->nextWordAfterScreen);
+  }
+}
+
+void gammaAndChiSquareSamplingGrids() {
+  constexpr std::array<Scalar, 5> shapes{0.25, 1.0, 2.0, 16.0, 64.0};
+  for (Index shapeIndex = 0U; shapeIndex < shapes.size(); ++shapeIndex) {
+    for (Index scaleIndex = 0U; scaleIndex < 4U; ++scaleIndex) {
+      const Scalar scale = scaleIndex == 3U ? 2.0 : scales.at(scaleIndex);
+      const auto law = scaleIndex == 3U ? chiSquare(2.0 * shapes.at(shapeIndex))
+                                        : gamma(shapes.at(shapeIndex), scale);
+      VSS_CHECK(law.hasValue());
+      if (law) {
+        const auto seed =
+            std::uint64_t{0x4D4F4D454E540000ULL} +
+            static_cast<std::uint64_t>(shapeIndex * 4U + scaleIndex);
+        sampleGridCell(law.value(), seed, 0.0, scale,
+                       gammaSamplingBoundaries.at(shapeIndex));
+      }
+    }
   }
 }
 
@@ -1624,11 +1810,13 @@ int main() {
     normalGridQuantilesAndMoments();
     studentTGridConstructionAndEvaluation();
     studentTGridQuantilesAndMoments();
+    gammaAndChiSquareGrids();
     laplaceGridConstructionAndEvaluation();
     logisticGridConstructionAndEvaluation();
     laplaceGridQuantilesAndMoments();
     logisticGridQuantilesAndMoments();
     laplaceAndLogisticMomentRangeStatuses();
+    gammaAndChiSquareSamplingGrids();
     normalAndStudentSamplingGrids();
     laplaceAndLogisticSamplingGrids();
     mixtureQuantileAndMomentGrids();
@@ -1669,6 +1857,18 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.logistic.sample
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.logistic.mean
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.logistic.variance
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.gamma.construct
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.gamma.evaluate
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.gamma.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.gamma.sample
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.gamma.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.gamma.variance
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.chi-square.construct
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.chi-square.evaluate
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.chi-square.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.chi-square.sample
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.chi-square.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.chi-square.variance
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.quantile
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.mean
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.variance
