@@ -205,8 +205,21 @@ void uncertaintySummaries() {
       value, 0.0, lower.view(), upper.view(), limits());
   VSS_CHECK(bounded.hasValue());
   VSS_CHECK(required(bounded.value().lower).at(0U) == -1.0);
+  VSS_CHECK(required(bounded.value().lower).at(1U) == -8.0);
+  VSS_CHECK(required(bounded.value().upper).at(0U) == 9.0);
   VSS_CHECK(required(bounded.value().upper).at(1U) == 1.0);
+  // CASE-C122.asymmetric
   VSS_CHECK(bounded.value().expanded.at(0U) == 0.0);
+
+  const auto varianceEight =
+      propagation(Vector{std::array<Scalar, 1>{2.0}}, matrix({{8.0}}));
+  const auto expandedEight = covariance::summarizeUncertainty(
+      varianceEight, 2.0, std::nullopt, std::nullopt, limits());
+  VSS_CHECK(expandedEight.hasValue());
+  VSS_CHECK(expandedEight.value().standard.at(0U) == std::sqrt(8.0));
+  VSS_CHECK(expandedEight.value().expanded.at(0U) == 2.0 * std::sqrt(8.0));
+  VSS_CHECK(expandedEight.value().coverage_factor == 2.0);
+  // CASE-C122.standard.expanded
 
   auto rejected = [&](const PropagationResult& candidate, Scalar factor,
                       std::optional<ConstVectorView> low,
