@@ -1891,14 +1891,16 @@ void lognormalAndWeibullGrids() {
     for (const Scalar sigma : {0.25, 1.0, 2.0}) {
       const auto law = lognormal(mu, sigma);
       VSS_CHECK(law.hasValue());
-      if (!law)
+      if (!law) {
         continue;
+      }
       for (const Scalar z : {-8.0, 0.0, 8.0}) {
         const Scalar x = std::exp(mu + sigma * z);
         const auto value = evaluate(law.value(), x, policy());
         VSS_CHECK(value.hasValue());
-        if (!value)
+        if (!value) {
           continue;
+        }
         const Scalar logDensity = -0.5 * z * z - std::log(sigma * x) -
                                   0.5 * std::log(2.0 * std::numbers::pi);
         VSS_CHECK(logMatches(value.value().log_density_or_mass, logDensity));
@@ -1910,13 +1912,15 @@ void lognormalAndWeibullGrids() {
       }
       const auto zero = evaluate(law.value(), 0.0, policy());
       VSS_CHECK(zero.hasValue());
-      if (zero)
+      if (zero) {
         VSS_CHECK(zero.value().cdf == 0.0 && zero.value().survival == 1.0);
+      }
       for (const Scalar p : probabilities) {
         const auto q = quantile(law.value(), p, policy());
         VSS_CHECK(q.hasValue());
-        if (!q)
+        if (!q) {
           continue;
+        }
         if (p == 0.0) {
           VSS_CHECK(q.value() == 0.0);
           continue;
@@ -1940,8 +1944,9 @@ void lognormalAndWeibullGrids() {
       }
       // Independently transform standard-normal reference quantiles.
       auto boundaries = normalSixteenthQuantiles;
-      for (auto& boundary : boundaries)
+      for (auto& boundary : boundaries) {
         boundary = std::exp(mu + sigma * boundary);
+      }
       const auto seed =
           std::uint64_t{0x4C4F474E4F524D00ULL} +
           static_cast<std::uint64_t>((mu + 2.0) * 3.0 + sigma * 4.0);
@@ -1952,13 +1957,15 @@ void lognormalAndWeibullGrids() {
     for (const Scalar scale : scales) {
       const auto law = weibull(shape, scale);
       VSS_CHECK(law.hasValue());
-      if (!law)
+      if (!law) {
         continue;
+      }
       for (const Scalar z : {0.000001, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0}) {
         const auto value = evaluate(law.value(), scale * z, policy());
         VSS_CHECK(value.hasValue());
-        if (!value)
+        if (!value) {
           continue;
+        }
         const Scalar hazard = std::pow(z, shape);
         const Scalar logDensity =
             std::log(shape / scale) + (shape - 1.0) * std::log(z) - hazard;
@@ -1976,16 +1983,20 @@ void lognormalAndWeibullGrids() {
       VSS_CHECK(zero.hasValue());
       if (zero) {
         VSS_CHECK(zero.value().cdf == 0.0 && zero.value().survival == 1.0);
-        const Scalar density = shape < 1.0
-                                   ? std::numeric_limits<Scalar>::infinity()
-                                   : (shape == 1.0 ? 1.0 / scale : 0.0);
+        Scalar density = 0.0;
+        if (shape < 1.0) {
+          density = std::numeric_limits<Scalar>::infinity();
+        } else if (shape == 1.0) {
+          density = 1.0 / scale;
+        }
         VSS_CHECK(zero.value().density_or_mass == density);
       }
       for (const Scalar p : probabilities) {
         const auto q = quantile(law.value(), p, policy());
         VSS_CHECK(q.hasValue());
-        if (!q)
+        if (!q) {
           continue;
+        }
         if (p == 1.0) {
           VSS_CHECK(q.value() == std::numeric_limits<Scalar>::infinity());
           continue;
