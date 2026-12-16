@@ -20,6 +20,7 @@
 #include <vss/math/Limits.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/Result.hpp>
+#include <vss/math/VectorView.hpp>
 #include <vss/math/probability/Distribution.hpp>
 #include <vss/math/probability/DistributionMoments.hpp>
 
@@ -1166,7 +1167,7 @@ Scalar standardNormalSurvival(Scalar x) {
 }
 
 template <typename Cdf>
-Scalar invertIndependentCdf(Cdf&& cdf, Scalar probability, Scalar lower,
+Scalar invertIndependentCdf(const Cdf& cdf, Scalar probability, Scalar lower,
                             Scalar upper) {
   for (Index iteration = 0U; iteration < 160U; ++iteration) {
     const Scalar middle = std::midpoint(lower, upper);
@@ -1180,9 +1181,10 @@ Scalar invertIndependentCdf(Cdf&& cdf, Scalar probability, Scalar lower,
 }
 
 template <typename Cdf, typename Survival, typename Density>
-void checkContinuousQuantileGrid(const Distribution& law, Cdf&& referenceCdf,
-                                 Survival&& referenceSurvival,
-                                 Density&& referenceDensity, Scalar lower,
+void checkContinuousQuantileGrid(const Distribution& law,
+                                 const Cdf& referenceCdf,
+                                 const Survival& referenceSurvival,
+                                 const Density& referenceDensity, Scalar lower,
                                  Scalar upper) {
   for (const Scalar probability : probabilities) {
     const auto actual = quantile(law, probability, policy());
@@ -1431,7 +1433,7 @@ void empiricalVarianceGrid() {
   const long double center = weightedTotal / totalMass;
   long double centeredSquares = 0.0L;
   for (Index index = 0U; index < observations.size(); ++index) {
-    const long double difference =
+    const auto difference =
         static_cast<long double>(observations.at(index)) - center;
     centeredSquares +=
         static_cast<long double>(masses.at(index)) * difference * difference;
