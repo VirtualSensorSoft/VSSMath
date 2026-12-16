@@ -1,0 +1,150 @@
+#include "Test.hpp"
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <optional>
+#include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
+#include <vss/math/ProbabilityPolicy.hpp>
+#include <vss/math/probability/Distribution.hpp>
+#include <vss/math/probability/DistributionMoments.hpp>
+
+using namespace vss::math;
+using namespace vss::math::probability;
+
+namespace {
+constexpr std::array<Scalar, 9> probabilities{
+    0.0, 1.0 / 4096.0, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0 - 1.0 / 4096.0, 1.0};
+ProbabilityPolicy policy() {
+  return {{1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt}, 10000U, 2.0e-9};
+}
+} // namespace
+
+namespace {
+void binomialGrid() {
+  constexpr Limits limits{16U, 1024U, 100U};
+  const auto invalid = ErrorCode::InvalidDomain;
+  VSS_CHECK(bernoulli(-0.25).status().code() == invalid);
+  VSS_CHECK(binomial(2U, 1.25).status().code() == invalid);
+  for (const std::uint64_t n : {0ULL, 1ULL, 2ULL, 16ULL, 64ULL}) {
+    for (const Scalar p : {0.0, 0.25, 0.5, 1.0}) {
+      const auto law = binomial(n, p);
+      VSS_CHECK(law.hasValue());
+      if (!law)
+        continue;
+      const auto m = mean(law.value(), policy(), limits);
+      const auto v = variance(law.value(), policy(), limits);
+      VSS_CHECK(m.hasValue() && v.hasValue());
+      if (m && v) {
+        VSS_CHECK(std::abs(m.value() - static_cast<Scalar>(n) * p) <= 1.0e-12);
+        VSS_CHECK(std::abs(v.value() -
+                           static_cast<Scalar>(n) * p * (1.0 - p)) <= 1.0e-12);
+      }
+      std::array<long double, 65> masses{};
+      masses[0] = std::pow(1.0L - p, static_cast<int>(n));
+      if (p == 1.0)
+        masses.at(static_cast<std::size_t>(n)) = 1.0L;
+      else {
+        for (std::uint64_t k = 0; k < n; ++k)
+          masses.at(static_cast<std::size_t>(k + 1)) =
+              masses.at(static_cast<std::size_t>(k)) * (n - k) / (k + 1) * p /
+              (1.0L - p);
+      }
+      long double cumulative = 0.0L;
+      for (std::uint64_t k = 0; k <= n; ++k) {
+        const auto mass = masses.at(static_cast<std::size_t>(k));
+        cumulative += mass;
+        for (const Scalar x :
+             {static_cast<Scalar>(k), static_cast<Scalar>(k) + 0.5}) {
+          const auto e = evaluate(law.value(), x, policy());
+          VSS_CHECK(e.hasValue());
+          if (e) {
+            VSS_CHECK(std::abs(e.value().cdf -
+                               static_cast<Scalar>(cumulative)) <= 2.0e-12);
+            VSS_CHECK(std::abs(e.value().density_or_mass -
+                               (x == static_cast<Scalar>(k)
+                                    ? static_cast<Scalar>(mass)
+                                    : 0.0)) <= 2.0e-12);
+          }
+        }
+      }
+      for (const Scalar target : probabilities) {
+        const auto q = quantile(law.value(), target, policy());
+        VSS_CHECK(q.hasValue());
+        if (!q)
+          continue;
+        long double total = 0.0L;
+        std::uint64_t expected = 0;
+        if (target == 1.0)
+          expected = p == 0.0 ? 0U : n;
+        else if (target > 0.0) {
+          for (std::uint64_t k = 0; k <= n; ++k) {
+            total += masses.at(static_cast<std::size_t>(k));
+            if (total >= static_cast<long double>(target)) {
+              expected = k;
+              break;
+            }
+          }
+        } else
+          expected = p == 1.0 ? n : 0U;
+        VSS_CHECK(q.value() == static_cast<Scalar>(expected));
+      }
+      Rng rng(12345U), replay(12345U);
+      for (Index i = 0; i < 128U; ++i) {
+        const auto a = sample(law.value(), rng, policy());
+        const auto b = sample(law.value(), replay, policy());
+        VSS_CHECK(a.hasValue() && b.hasValue());
+        if (a && b)
+          VSS_CHECK(a.value() == b.value() && a.value() >= 0.0 &&
+                    a.value() <= static_cast<Scalar>(n));
+      }
+      VSS_CHECK(rng.next() == replay.next());
+    }
+  }
+  for (const Scalar p : {0.0, 0.25, 0.5, 1.0}) {
+    const auto law = bernoulli(p);
+    VSS_CHECK(law.hasValue());
+    if (law) {
+      const auto m = mean(law.value(), policy(), limits);
+      const auto v = variance(law.value(), policy(), limits);
+      VSS_CHECK(m.hasValue() && v.hasValue());
+      if (m && v) {
+        VSS_CHECK(std::abs(m.value() - p) <= 1.0e-12);
+        VSS_CHECK(std::abs(v.value() - p * (1.0 - p)) <= 1.0e-12);
+      }
+      for (const Scalar x : {-0.5, 0.0, 0.5, 1.0, 1.5}) {
+        const auto e = evaluate(law.value(), x, policy());
+        VSS_CHECK(e.hasValue());
+        if (e) {
+          const Scalar c = x < 0.0 ? 0.0 : (x < 1.0 ? 1.0 - p : 1.0);
+          const Scalar expectedMass = x == 0.0 ? 1.0 - p : (x == 1.0 ? p : 0.0);
+          VSS_CHECK(std::abs(e.value().cdf - c) <= 1.0e-12);
+          VSS_CHECK(std::abs(e.value().density_or_mass - expectedMass) <=
+                    1.0e-12);
+        }
+      }
+    }
+  }
+}
+} // namespace
+
+int main() {
+  binomialGrid();
+  return EXIT_SUCCESS;
+}
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.bernoulli.construct
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.bernoulli.evaluate
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.bernoulli.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.bernoulli.sample
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.bernoulli.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.bernoulli.variance
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.binomial.construct
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.binomial.evaluate
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.binomial.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.binomial.sample
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.binomial.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.binomial.variance
