@@ -1438,7 +1438,7 @@ void empiricalVarianceGrid() {
     centeredSquares +=
         static_cast<long double>(masses.at(index)) * difference * difference;
   }
-  const Scalar expectedVariance =
+  const auto expectedVariance =
       static_cast<Scalar>(centeredSquares / totalMass);
   VSS_CHECK(std::abs(expectedVariance - 8.61) <= 1.0e-14);
   const auto actual = variance(law.value(), policy(), {16U, 1024U, 100U});
