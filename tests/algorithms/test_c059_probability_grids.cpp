@@ -15,6 +15,7 @@
 #include <optional>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/probability/Distribution.hpp>
@@ -46,6 +47,17 @@ struct StudentSampleSeed final {
   std::uint64_t seed;
 };
 
+struct LaplaceSampleSeed final {
+  Scalar location;
+  Scalar scale;
+  std::uint64_t seed;
+};
+
+struct LogisticSampleSeed final {
+  Scalar scale;
+  std::uint64_t seed;
+};
+
 struct ReplayFixture final {
   std::array<std::uint64_t, 4> prefixBits;
   std::uint64_t nextWordAfterScreen;
@@ -59,6 +71,14 @@ constexpr ReplayFixture studentReplayFixture{
     {0xBFF34A99EF90FE00ULL, 0xBFE9A01561696000ULL, 0x3FD946E6A4FD2800ULL,
      0x3FF3F498C6C65A00ULL},
     0x47A140F7420EA285ULL};
+constexpr ReplayFixture laplaceReplayFixture{
+    {0x3FCF5BE0A6F35000ULL, 0x4003D82CB96DD400ULL, 0xBFECB58654AAC000ULL,
+     0x3F8D97580FC48000ULL},
+    0xA5976357CAB4AD47ULL};
+constexpr ReplayFixture logisticReplayFixture{
+    {0xC0009EC7168B1000ULL, 0xBFE4764993A1B000ULL, 0xBFE1DE281C51E800ULL,
+     0x3FFC9BD3EC037400ULL},
+    0xCF19699066B53434ULL};
 
 // First eight bytes of SHA-256, interpreted big-endian, over the P07-v1
 // canonical seed input (family slug, little-endian binary64 parameters,
@@ -121,6 +141,26 @@ constexpr std::array<StudentSampleSeed, 45> studentSampleSeeds{{
     {30.0, 3.0, 0.25, 0xB5E7ECDAF537C2A4ULL},
     {30.0, 3.0, 1.0, 0xDF76C70635B66979ULL},
     {30.0, 3.0, 4.0, 0x99AD8505E9FF691EULL},
+}};
+
+// Seeds use the P07-v1 family slug, canonical little-endian parameter bytes,
+// and the "sample" operation name.
+constexpr std::array<LaplaceSampleSeed, 9> laplaceSampleSeeds{{
+    {-2.0, 0.25, 0x9573795589C48233ULL},
+    {-2.0, 1.0, 0x667657C5865CE0BBULL},
+    {-2.0, 4.0, 0x0F9BF4BA4525CB7CULL},
+    {0.0, 0.25, 0x41BB07B60115B97CULL},
+    {0.0, 1.0, 0xBA7577B6E90ACE13ULL},
+    {0.0, 4.0, 0x46BB4FFA651CE3CEULL},
+    {3.0, 0.25, 0x606A88082435DB3DULL},
+    {3.0, 1.0, 0xC2872312938950DAULL},
+    {3.0, 4.0, 0xB3FEF88E0620CD02ULL},
+}};
+
+constexpr std::array<LogisticSampleSeed, 3> logisticSampleSeeds{{
+    {0.25, 0x4780F1F72DD3F555ULL},
+    {1.0, 0xCB7924A6A51BEC6BULL},
+    {4.0, 0xB83CA2C420C58A1CULL},
 }};
 
 constexpr std::array<Scalar, 15> normalSixteenthQuantiles{
@@ -188,6 +228,73 @@ Scalar studentLogDensity(Scalar nu, Scalar z, Scalar scale = 1.0) {
   return std::lgamma(0.5 * (nu + 1.0)) - std::lgamma(0.5 * nu) -
          0.5 * std::log(nu * std::numbers::pi) -
          0.5 * (nu + 1.0) * std::log1p((z * z) / nu) - std::log(scale);
+}
+
+Scalar laplaceLogDensity(Scalar z, Scalar scale) {
+  return -std::abs(z) - std::log(2.0 * scale);
+}
+
+Scalar laplaceLogCdf(Scalar z) {
+  if (z <= 0.0) {
+    return -std::numbers::ln2 + z;
+  }
+  return std::log1p(-0.5 * std::exp(-z));
+}
+
+Scalar laplaceLogSurvival(Scalar z) {
+  if (z >= 0.0) {
+    return -std::numbers::ln2 - z;
+  }
+  return std::log1p(-0.5 * std::exp(z));
+}
+
+Scalar logisticSoftplus(Scalar value) {
+  if (value > 0.0) {
+    return value + std::log1p(std::exp(-value));
+  }
+  return std::log1p(std::exp(value));
+}
+
+Scalar logisticLogCdf(Scalar z) { return -logisticSoftplus(-z); }
+
+Scalar logisticLogSurvival(Scalar z) { return -logisticSoftplus(z); }
+
+Scalar logisticLogDensity(Scalar z, Scalar scale) {
+  return logisticLogCdf(z) + logisticLogSurvival(z) - std::log(scale);
+}
+
+Scalar laplaceQuantileStandardized(Scalar probability) {
+  if (probability < 0.5) {
+    return std::log(2.0 * probability);
+  }
+  if (probability > 0.5) {
+    return -std::log(2.0 * (1.0 - probability));
+  }
+  return 0.0;
+}
+
+Scalar logisticQuantileStandardized(Scalar probability) {
+  return std::log(probability) - std::log1p(-probability);
+}
+
+std::array<Scalar, 15> laplaceSixteenthQuantiles() {
+  std::array<Scalar, 15> result{};
+  for (Index index = 0U; index < result.size(); ++index) {
+    const Scalar probability = static_cast<Scalar>(index + 1U) /
+                               static_cast<Scalar>(result.size() + 1U);
+    result.at(index) = laplaceQuantileStandardized(probability);
+  }
+  return result;
+}
+
+std::array<Scalar, 15> logisticSixteenthQuantiles() {
+  std::array<Scalar, 15> result{};
+  for (Index index = 0U; index < result.size(); ++index) {
+    const Scalar probability = static_cast<Scalar>(index + 1U) /
+                               static_cast<Scalar>(result.size() + 1U);
+    result.at(index) = logisticQuantileStandardized(probability);
+  }
+  return result;
 }
 
 // Independent high-precision references for Q(z) and log(Q(z)), generated
@@ -716,6 +823,257 @@ void studentTGridQuantilesAndMoments() {
   }
 }
 
+void checkRealLawEndpoints(const Distribution& law) {
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  const auto lower = evaluate(law, -infinity, policy());
+  const auto upper = evaluate(law, infinity, policy());
+  VSS_CHECK(lower.hasValue());
+  VSS_CHECK(upper.hasValue());
+  if (lower) {
+    VSS_CHECK(!lower.value().on_support);
+    VSS_CHECK(lower.value().density_or_mass == 0.0);
+    VSS_CHECK(std::isinf(lower.value().log_density_or_mass));
+    VSS_CHECK(lower.value().log_density_or_mass < 0.0);
+    VSS_CHECK(lower.value().cdf == 0.0);
+    VSS_CHECK(lower.value().survival == 1.0);
+    VSS_CHECK(std::isinf(lower.value().log_tails.log_cdf));
+    VSS_CHECK(lower.value().log_tails.log_cdf < 0.0);
+    VSS_CHECK(lower.value().log_tails.log_survival == 0.0);
+  }
+  if (upper) {
+    VSS_CHECK(!upper.value().on_support);
+    VSS_CHECK(upper.value().density_or_mass == 0.0);
+    VSS_CHECK(std::isinf(upper.value().log_density_or_mass));
+    VSS_CHECK(upper.value().log_density_or_mass < 0.0);
+    VSS_CHECK(upper.value().cdf == 1.0);
+    VSS_CHECK(upper.value().survival == 0.0);
+    VSS_CHECK(upper.value().log_tails.log_cdf == 0.0);
+    VSS_CHECK(std::isinf(upper.value().log_tails.log_survival));
+    VSS_CHECK(upper.value().log_tails.log_survival < 0.0);
+  }
+}
+
+void laplaceGridConstructionAndEvaluation() {
+  constexpr std::array<Scalar, 5> standardizedPoints{-1000.0, -8.0, 0.0, 8.0,
+                                                     1000.0};
+  for (const Scalar location : locations) {
+    for (const Scalar scale : scales) {
+      const auto law = laplace(location, scale);
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        continue;
+      }
+      checkRealLawEndpoints(law.value());
+      for (const Scalar z : standardizedPoints) {
+        const Scalar x = location + scale * z;
+        const Scalar logDensity = laplaceLogDensity(z, scale);
+        const Scalar logCdf = laplaceLogCdf(z);
+        const Scalar logSurvival = laplaceLogSurvival(z);
+        const auto value = evaluate(law.value(), x, policy());
+        VSS_CHECK(value.hasValue());
+        if (!value) {
+          continue;
+        }
+        VSS_CHECK(value.value().on_support);
+        VSS_CHECK(probabilityMatches(value.value().density_or_mass,
+                                     std::exp(logDensity)));
+        VSS_CHECK(logMatches(value.value().log_density_or_mass, logDensity));
+        VSS_CHECK(probabilityMatches(value.value().cdf, std::exp(logCdf)));
+        VSS_CHECK(
+            probabilityMatches(value.value().survival, std::exp(logSurvival)));
+        VSS_CHECK(logMatches(value.value().log_tails.log_cdf, logCdf));
+        VSS_CHECK(
+            logMatches(value.value().log_tails.log_survival, logSurvival));
+      }
+    }
+  }
+
+  for (const Scalar invalidScale : {0.0, -1.0}) {
+    const auto invalid = laplace(0.0, invalidScale);
+    VSS_CHECK(!invalid.hasValue());
+    VSS_CHECK(invalid.status().code() == ErrorCode::InvalidDomain);
+  }
+}
+
+void logisticGridConstructionAndEvaluation() {
+  constexpr std::array<Scalar, 5> standardizedPoints{-1000.0, -8.0, 0.0, 8.0,
+                                                     1000.0};
+  for (const Scalar scale : scales) {
+    const auto law = logistic(0.0, scale);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    checkRealLawEndpoints(law.value());
+    for (const Scalar z : standardizedPoints) {
+      const Scalar x = scale * z;
+      const Scalar logDensity = logisticLogDensity(z, scale);
+      const Scalar logCdf = logisticLogCdf(z);
+      const Scalar logSurvival = logisticLogSurvival(z);
+      const auto value = evaluate(law.value(), x, policy());
+      VSS_CHECK(value.hasValue());
+      if (!value) {
+        continue;
+      }
+      VSS_CHECK(value.value().on_support);
+      VSS_CHECK(probabilityMatches(value.value().density_or_mass,
+                                   std::exp(logDensity)));
+      VSS_CHECK(logMatches(value.value().log_density_or_mass, logDensity));
+      VSS_CHECK(probabilityMatches(value.value().cdf, std::exp(logCdf)));
+      VSS_CHECK(
+          probabilityMatches(value.value().survival, std::exp(logSurvival)));
+      VSS_CHECK(logMatches(value.value().log_tails.log_cdf, logCdf));
+      VSS_CHECK(logMatches(value.value().log_tails.log_survival, logSurvival));
+      const auto mirrored = evaluate(law.value(), -x, policy());
+      VSS_CHECK(mirrored.hasValue());
+      if (mirrored) {
+        VSS_CHECK(
+            probabilityMatches(value.value().cdf, mirrored.value().survival));
+        VSS_CHECK(
+            probabilityMatches(value.value().survival, mirrored.value().cdf));
+        VSS_CHECK(logMatches(value.value().log_tails.log_cdf,
+                             mirrored.value().log_tails.log_survival));
+        VSS_CHECK(logMatches(value.value().log_tails.log_survival,
+                             mirrored.value().log_tails.log_cdf));
+      }
+    }
+  }
+
+  for (const Scalar invalidScale : {0.0, -1.0}) {
+    const auto invalid = logistic(0.0, invalidScale);
+    VSS_CHECK(!invalid.hasValue());
+    VSS_CHECK(invalid.status().code() == ErrorCode::InvalidDomain);
+  }
+}
+
+void laplaceGridQuantilesAndMoments() {
+  constexpr Scalar standardizedBracket = 2.0e-8;
+  constexpr Limits limits{64U, 4096U, 10000U};
+  for (const Scalar location : locations) {
+    for (const Scalar scale : scales) {
+      const auto law = laplace(location, scale);
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        continue;
+      }
+      for (const Scalar probability : probabilities) {
+        const auto value = quantile(law.value(), probability, policy());
+        VSS_CHECK(value.hasValue());
+        if (!value) {
+          continue;
+        }
+        if (probability == 0.0 || probability == 1.0) {
+          VSS_CHECK(std::isinf(value.value()));
+          VSS_CHECK((probability == 0.0 && value.value() < 0.0) ||
+                    (probability == 1.0 && value.value() > 0.0));
+          continue;
+        }
+        const Scalar expectedZ = laplaceQuantileStandardized(probability);
+        const Scalar standardized = (value.value() - location) / scale;
+        VSS_CHECK(standardized >= expectedZ - standardizedBracket);
+        VSS_CHECK(standardized <= expectedZ + standardizedBracket);
+        const auto atQuantile = evaluate(law.value(), value.value(), policy());
+        VSS_CHECK(atQuantile.hasValue());
+        if (atQuantile && probability != 0.5) {
+          const Scalar actualSmallerLogTail =
+              probability < 0.5 ? atQuantile.value().log_tails.log_cdf
+                                : atQuantile.value().log_tails.log_survival;
+          const Scalar expectedSmallerLogTail = probability < 0.5
+                                                    ? std::log(probability)
+                                                    : std::log1p(-probability);
+          VSS_CHECK(logMatches(actualSmallerLogTail, expectedSmallerLogTail));
+        }
+      }
+
+      const auto lawMean = mean(law.value(), policy(), limits);
+      const auto lawVariance = variance(law.value(), policy(), limits);
+      VSS_CHECK(lawMean.hasValue());
+      VSS_CHECK(lawVariance.hasValue());
+      if (lawMean) {
+        VSS_CHECK(std::abs(lawMean.value() - location) <= 2.0e-12);
+      }
+      if (lawVariance) {
+        const Scalar expectedVariance = 2.0 * scale * scale;
+        VSS_CHECK(std::abs(lawVariance.value() - expectedVariance) <=
+                  2.0e-12 * std::max(1.0, expectedVariance));
+      }
+    }
+  }
+}
+
+void logisticGridQuantilesAndMoments() {
+  constexpr Scalar standardizedBracket = 2.0e-8;
+  constexpr Limits limits{64U, 4096U, 10000U};
+  for (const Scalar scale : scales) {
+    const auto law = logistic(0.0, scale);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    for (const Scalar probability : probabilities) {
+      const auto value = quantile(law.value(), probability, policy());
+      VSS_CHECK(value.hasValue());
+      if (!value) {
+        continue;
+      }
+      if (probability == 0.0 || probability == 1.0) {
+        VSS_CHECK(std::isinf(value.value()));
+        VSS_CHECK((probability == 0.0 && value.value() < 0.0) ||
+                  (probability == 1.0 && value.value() > 0.0));
+        continue;
+      }
+      const Scalar expectedZ = logisticQuantileStandardized(probability);
+      const Scalar standardized = value.value() / scale;
+      VSS_CHECK(standardized >= expectedZ - standardizedBracket);
+      VSS_CHECK(standardized <= expectedZ + standardizedBracket);
+      const auto atQuantile = evaluate(law.value(), value.value(), policy());
+      VSS_CHECK(atQuantile.hasValue());
+      if (atQuantile && probability != 0.5) {
+        const Scalar actualSmallerLogTail =
+            probability < 0.5 ? atQuantile.value().log_tails.log_cdf
+                              : atQuantile.value().log_tails.log_survival;
+        const Scalar expectedSmallerLogTail = probability < 0.5
+                                                  ? std::log(probability)
+                                                  : std::log1p(-probability);
+        VSS_CHECK(logMatches(actualSmallerLogTail, expectedSmallerLogTail));
+      }
+    }
+
+    const auto lawMean = mean(law.value(), policy(), limits);
+    const auto lawVariance = variance(law.value(), policy(), limits);
+    VSS_CHECK(lawMean.hasValue());
+    VSS_CHECK(lawVariance.hasValue());
+    if (lawMean) {
+      VSS_CHECK(std::abs(lawMean.value()) <= 2.0e-12);
+    }
+    if (lawVariance) {
+      const Scalar expectedVariance =
+          std::numbers::pi * std::numbers::pi * scale * scale / 3.0;
+      VSS_CHECK(std::abs(lawVariance.value() - expectedVariance) <=
+                2.0e-12 * std::max(1.0, expectedVariance));
+    }
+  }
+}
+
+void laplaceAndLogisticMomentRangeStatuses() {
+  constexpr Limits limits{16U, 1024U, 1000U};
+  const Scalar max = std::numeric_limits<Scalar>::max();
+  const auto largeLaplace = laplace(0.0, 0.9 * std::sqrt(max));
+  const auto largeLogistic = logistic(0.0, std::sqrt(max / 2.0));
+  VSS_CHECK(largeLaplace.hasValue());
+  VSS_CHECK(largeLogistic.hasValue());
+  if (largeLaplace) {
+    const auto value = variance(largeLaplace.value(), policy(), limits);
+    VSS_CHECK(!value.hasValue());
+    VSS_CHECK(value.status().code() == ErrorCode::NonFiniteResult);
+  }
+  if (largeLogistic) {
+    const auto value = variance(largeLogistic.value(), policy(), limits);
+    VSS_CHECK(!value.hasValue());
+    VSS_CHECK(value.status().code() == ErrorCode::NonFiniteResult);
+  }
+}
+
 void sampleGridCell(const Distribution& law, std::uint64_t seed,
                     Scalar location, Scalar scale,
                     const std::array<Scalar, 15>& standardizedBoundaries,
@@ -723,8 +1081,9 @@ void sampleGridCell(const Distribution& law, std::uint64_t seed,
   constexpr Index screenDraws = 4096U;
   constexpr Index binCount = 16U;
   constexpr Scalar familywiseAlpha = 0.001;
-  constexpr auto qualifiedCellCount =
-      static_cast<Scalar>(normalSampleSeeds.size() + studentSampleSeeds.size());
+  constexpr auto qualifiedCellCount = static_cast<Scalar>(
+      normalSampleSeeds.size() + studentSampleSeeds.size() +
+      laplaceSampleSeeds.size() + logisticSampleSeeds.size());
   constexpr Scalar referenceProbabilityError = 1.0e-8;
   const Scalar dkwDelta =
       std::sqrt(std::log(2.0 * qualifiedCellCount / familywiseAlpha) /
@@ -772,9 +1131,9 @@ void sampleGridCell(const Distribution& law, std::uint64_t seed,
   }
 
   // DKW bounds the whole empirical CDF for each cell simultaneously; the
-  // union bound allocates familywise alpha across all 54 cells. Including the
-  // 1e-8 reference allowance, a gap above 0.061324 at a checked cutoff has
-  // at least 99% power.
+  // union bound allocates familywise alpha across all 66 qualified cells.
+  // Including the 1e-8 reference allowance, alternatives separated from the
+  // acceptance boundary by sqrt(log(100)/(2*N)) have at least 99% power.
   Index cumulativeCount = 0U;
   for (Index boundary = 0U; boundary < standardizedBoundaries.size();
        ++boundary) {
@@ -829,6 +1188,32 @@ void normalAndStudentSamplingGrids() {
   }
 }
 
+void laplaceAndLogisticSamplingGrids() {
+  const auto laplaceBoundaries = laplaceSixteenthQuantiles();
+  for (const LaplaceSampleSeed& entry : laplaceSampleSeeds) {
+    const auto law = laplace(entry.location, entry.scale);
+    VSS_CHECK(law.hasValue());
+    if (law) {
+      sampleGridCell(law.value(), entry.seed, entry.location, entry.scale,
+                     laplaceBoundaries,
+                     entry.seed == laplaceSampleSeeds.at(4U).seed
+                         ? &laplaceReplayFixture
+                         : nullptr);
+    }
+  }
+  const auto logisticBoundaries = logisticSixteenthQuantiles();
+  for (const LogisticSampleSeed& entry : logisticSampleSeeds) {
+    const auto law = logistic(0.0, entry.scale);
+    VSS_CHECK(law.hasValue());
+    if (law) {
+      sampleGridCell(
+          law.value(), entry.seed, 0.0, entry.scale, logisticBoundaries,
+          entry.seed == logisticSampleSeeds.at(1U).seed ? &logisticReplayFixture
+                                                        : nullptr);
+    }
+  }
+}
+
 } // namespace
 
 int main() {
@@ -837,7 +1222,13 @@ int main() {
     normalGridQuantilesAndMoments();
     studentTGridConstructionAndEvaluation();
     studentTGridQuantilesAndMoments();
+    laplaceGridConstructionAndEvaluation();
+    logisticGridConstructionAndEvaluation();
+    laplaceGridQuantilesAndMoments();
+    logisticGridQuantilesAndMoments();
+    laplaceAndLogisticMomentRangeStatuses();
     normalAndStudentSamplingGrids();
+    laplaceAndLogisticSamplingGrids();
   } catch (const std::exception& error) {
     std::cerr << "Unexpected exception in C059 probability grids: "
               << error.what() << '\n';
@@ -860,3 +1251,15 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.student-t.quantile
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.student-t.mean
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.student-t.variance
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.laplace.construct
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.laplace.evaluate
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.laplace.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.laplace.sample
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.laplace.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.laplace.variance
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.logistic.construct
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.logistic.evaluate
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.logistic.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.logistic.sample
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.logistic.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.logistic.variance
