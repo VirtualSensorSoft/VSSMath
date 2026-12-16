@@ -1500,6 +1500,25 @@ void mixtureQuantileAndMomentGrids() {
     }
   }
 
+  // The mixture mean is not representable at this offset; the between-law
+  // variance must use centered coordinates before rounding the mean.
+  const auto narrowLeft = normal(1.0e16, 1.0);
+  const auto narrowRight = normal(1.0e16 + 2.0, 1.0);
+  VSS_CHECK(narrowLeft.hasValue() && narrowRight.hasValue());
+  if (narrowLeft && narrowRight) {
+    const std::array<WeightedLaw, 2> terms{
+        {{narrowLeft.value(), 1.0}, {narrowRight.value(), 1.0}}};
+    const auto law = mixture(terms, policy());
+    VSS_CHECK(law.hasValue());
+    if (law) {
+      const auto spread = variance(law.value(), policy(), {16U, 1024U, 100U});
+      VSS_CHECK(spread.hasValue());
+      if (spread) {
+        VSS_CHECK(std::abs(spread.value() - 2.0) <= 1.0e-14);
+      }
+    }
+  }
+
   const auto boundaryT = studentT(2.0, 1.0, 1.0);
   const auto gaussian = normal(2.0, 1.0);
   VSS_CHECK(boundaryT.hasValue() && gaussian.hasValue());
@@ -1651,6 +1670,28 @@ void empiricalVarianceGrid() {
                          9.0 * expectedVariance) <= 1.0e-11);
     }
   }
+  // The exact mean lies halfway between representable doubles. Centering on
+  // the rounded public mean would incorrectly return variance 2 instead of 1.
+  const std::array<Scalar, 2> adjacent{1.0e16, 1.0e16 + 2.0};
+  const std::array<Scalar, 2> equalMasses{1.0, 1.0};
+  const auto adjacentView = ConstVectorView::create(adjacent, adjacent.size());
+  const auto equalView =
+      ConstVectorView::create(equalMasses, equalMasses.size());
+  VSS_CHECK(adjacentView.hasValue() && equalView.hasValue());
+  if (adjacentView && equalView) {
+    const auto narrow =
+        empirical(adjacentView.value(), equalView.value(), {16U, 1024U, 100U});
+    VSS_CHECK(narrow.hasValue());
+    if (narrow) {
+      const auto spread =
+          variance(narrow.value(), policy(), {16U, 1024U, 100U});
+      VSS_CHECK(spread.hasValue());
+      if (spread) {
+        VSS_CHECK(std::abs(spread.value() - 1.0) <= 1.0e-14);
+      }
+    }
+  }
+
   const auto tooSmall =
       variance(law.value(), policy(), {16U, sizeof(Scalar) - 1U, 100U});
   VSS_CHECK(!tooSmall.hasValue());
