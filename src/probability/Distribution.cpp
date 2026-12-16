@@ -5062,28 +5062,43 @@ Result<Scalar> DistributionEngine::variance(const Distribution& law,
     return finish(total);
   }
   case Family::mixture: {
-    auto overallMean = rawMoment(law, 1U, policy);
-    if (!overallMean) {
-      return Result<Scalar>::failure(
-          overallMean.status().code(),
-          std::string(overallMean.status().message()));
+    // Center component means relative to the first positive-weight component.
+    // The absolute mixture mean may round away a small between-law spread.
+    long double origin = 0.0L;
+    long double center = 0.0L;
+    bool haveOrigin = false;
+    for (Index index = 0U; index < state.components.size(); ++index) {
+      if (state.weights[index] == 0.0) {
+        continue;
+      }
+      const Distribution component(state.components[index]);
+      const auto componentMean = rawMoment(component, 1U, policy);
+      if (!componentMean) {
+        return Result<Scalar>::failure(componentMean.status().code(),
+                                       std::string(componentMean.status().message()));
+      }
+      if (!haveOrigin) {
+        origin = componentMean.value();
+        haveOrigin = true;
+      }
+      center += static_cast<long double>(state.weights[index]) *
+                (static_cast<long double>(componentMean.value()) - origin);
     }
     long double total = 0.0L;
     for (Index index = 0U; index < state.components.size(); ++index) {
       if (state.weights[index] == 0.0) {
         continue;
       }
-      Distribution const component(state.components[index]);
-      auto componentMean = rawMoment(component, 1U, policy);
-      auto componentVariance = variance(component, policy, limits);
+      const Distribution component(state.components[index]);
+      const auto componentMean = rawMoment(component, 1U, policy);
+      const auto componentVariance = variance(component, policy, limits);
       if (!componentMean || !componentVariance) {
         const Status& status = !componentMean ? componentMean.status()
                                               : componentVariance.status();
-        return Result<Scalar>::failure(status.code(),
-                                       std::string(status.message()));
+        return Result<Scalar>::failure(status.code(), std::string(status.message()));
       }
       const long double delta =
-          static_cast<long double>(componentMean.value()) - overallMean.value();
+          (static_cast<long double>(componentMean.value()) - origin) - center;
       total += static_cast<long double>(state.weights[index]) *
                (componentVariance.value() + delta * delta);
     }

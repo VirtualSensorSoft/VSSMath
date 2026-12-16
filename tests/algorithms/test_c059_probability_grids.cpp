@@ -1500,6 +1500,25 @@ void mixtureQuantileAndMomentGrids() {
     }
   }
 
+  // The mixture mean is not representable at this offset; the between-law
+  // variance must use centered coordinates before rounding the mean.
+  const auto narrowLeft = normal(1.0e16, 1.0);
+  const auto narrowRight = normal(1.0e16 + 2.0, 1.0);
+  VSS_CHECK(narrowLeft.hasValue() && narrowRight.hasValue());
+  if (narrowLeft && narrowRight) {
+    const std::array<WeightedLaw, 2> terms{{{narrowLeft.value(), 1.0},
+                                            {narrowRight.value(), 1.0}}};
+    const auto law = mixture(terms, policy());
+    VSS_CHECK(law.hasValue());
+    if (law) {
+      const auto spread = variance(law.value(), policy(), {16U, 1024U, 100U});
+      VSS_CHECK(spread.hasValue());
+      if (spread) {
+        VSS_CHECK(std::abs(spread.value() - 2.0) <= 1.0e-14);
+      }
+    }
+  }
+
   const auto boundaryT = studentT(2.0, 1.0, 1.0);
   const auto gaussian = normal(2.0, 1.0);
   VSS_CHECK(boundaryT.hasValue() && gaussian.hasValue());
