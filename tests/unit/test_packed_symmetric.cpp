@@ -92,7 +92,7 @@ int main() try {
                 .code() == ErrorCode::DimensionMismatch);
   VSS_CHECK(unpackSymmetric(PackedSymmetric{2, 2, Vector(2)}, ample)
                 .status()
-                .code() == ErrorCode::DimensionMismatch);
+                .code() == ErrorCode::InvalidExtent);
   VSS_CHECK(unpackSymmetric(PackedSymmetric{1, 2, Vector(1)}, ample)
                 .status()
                 .code() == ErrorCode::InvalidExtent);
@@ -124,6 +124,13 @@ int main() try {
       VSS_CHECK(canonical.value().lexicographic_values.size() == packedCount);
     }
   }
+
+  const auto rank4_d4 = makeTensor(std::array<Extent, 4>{4, 4, 4, 4},
+                                   std::vector<Scalar>(256U, 1.0));
+  const auto packed_d4 =
+      packSymmetric(rank4_d4, Tolerance{.absolute = 0, .relative = 0}, ample);
+  VSS_CHECK(packed_d4.hasValue());
+  VSS_CHECK(packed_d4.value().lexicographic_values.size() == 35U);
 
   std::vector<Extent> rank4_shape(4, 10U);
   std::vector<Scalar> all_ones(10'000U, 1.0);

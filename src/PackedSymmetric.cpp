@@ -159,7 +159,7 @@ Result<Extent> validatePacked(const PackedSymmetric& input) {
   }
   if (input.lexicographic_values.size() != count.value()) {
     return failure<Extent>(
-        ErrorCode::DimensionMismatch,
+        ErrorCode::InvalidExtent,
         "packed symmetric storage length does not match metadata");
   }
   for (Extent i = 0U; i < count.value(); ++i) {
