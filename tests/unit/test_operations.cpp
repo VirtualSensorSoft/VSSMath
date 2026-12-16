@@ -76,6 +76,17 @@ void checkFailure(const vss::math::Result<T>& result,
 int main() {
   vss::math::Vector a(std::vector<double>{1.0, -2.0, 3.0});
   vss::math::Vector b(std::vector<double>{4.0, 5.0, -6.0});
+  const vss::math::Vector nominal_a(std::vector<double>{1.0, 2.0, 3.0});
+  const vss::math::Vector nominal_b(std::vector<double>{4.0, 5.0, 6.0});
+  const vss::math::Vector short_vector(std::vector<double>{1.0, 2.0});
+  VSS_CHECK(vss::math::dot(nominal_a.view(), nominal_b.view()).value() == 32.0);
+  const auto dot_mismatch =
+      vss::math::dot(nominal_a.view(), short_vector.view());
+  VSS_CHECK(!dot_mismatch.hasValue());
+  VSS_CHECK(dot_mismatch.status().code() ==
+            vss::math::ErrorCode::DimensionMismatch);
+  const vss::math::Vector norm_input(std::vector<double>{3.0, 4.0, 12.0});
+  VSS_CHECK(vss::math::norm2(norm_input.view()).value() == 13.0);
   const auto original_a = a;
   const auto original_b = b;
 

@@ -338,6 +338,66 @@ void testFrobeniusOperations() {
   VSS_CHECK(mixed.hasValue() && close(mixed.value(), 1.0, 1.0e-12));
 }
 
+void testReductionContractEdges() {
+  const Scalar max = std::numeric_limits<Scalar>::max();
+  const Scalar tiny = std::numeric_limits<Scalar>::denorm_min();
+  const Scalar nan = std::numeric_limits<Scalar>::quiet_NaN();
+  const Scalar inf = std::numeric_limits<Scalar>::infinity();
+  Matrix matrix{1U, 1U};
+  Matrix other{1U, 1U};
+  other.at(0U, 0U) = 1.0;
+  const std::array<Extent, 1> one{1U};
+  const Tensor valid = tensor(one, std::array<Scalar, 1>{1.0});
+  for (const Scalar invalid : {nan, inf, -inf}) {
+    matrix.at(0U, 0U) = invalid;
+    checkCode(frobeniusInner(matrix.view(), other.view()),
+              ErrorCode::NonFiniteInput);
+    checkCode(frobeniusInner(other.view(), matrix.view()),
+              ErrorCode::NonFiniteInput);
+    const Tensor bad = tensor(one, std::array<Scalar, 1>{invalid});
+    checkCode(frobeniusInner(bad, valid), ErrorCode::NonFiniteInput);
+    checkCode(frobeniusInner(valid, bad), ErrorCode::NonFiniteInput);
+    checkCode(frobenius(bad), ErrorCode::NonFiniteInput);
+  }
+  Matrix pair{1U, 2U};
+  pair.at(0U, 0U) = 3.0;
+  pair.at(0U, 1U) = 4.0;
+  const std::array<Extent, 1> two{2U};
+  VSS_CHECK(frobenius(pair.view()).value() == 5.0);
+  VSS_CHECK(frobenius(tensor(two, std::array<Scalar, 2>{3.0, 4.0})).value() ==
+            5.0);
+  pair.at(0U, 0U) = max / 2.0;
+  pair.at(0U, 1U) = max / 2.0;
+  const auto large = frobenius(pair.view());
+  const auto largeTensor =
+      frobenius(tensor(two, std::array<Scalar, 2>{max / 2.0, max / 2.0}));
+  VSS_CHECK(large.hasValue() && std::isfinite(large.value()));
+  VSS_CHECK(largeTensor.hasValue() && largeTensor.value() == large.value());
+  VSS_CHECK(std::abs(large.value() / max - std::sqrt(0.5)) < 1.0e-15);
+  Matrix singleton{1U, 1U};
+  singleton.at(0U, 0U) = tiny;
+  VSS_CHECK(frobenius(singleton.view()).value() == tiny);
+  VSS_CHECK(frobenius(tensor(one, std::array<Scalar, 1>{tiny})).value() ==
+            tiny);
+
+  // The exact dyadic sum is 13 * 2^-12. Its integer numerator is
+  // independently representable; no floating-point product oracle is needed.
+  const Tensor x =
+      tensor(std::array<Extent, 1>{4U},
+             std::array<Scalar, 4>{0x1p30, 0x1p-10, -0x1p30, 0x1p-12});
+  const Tensor y = tensor(std::array<Extent, 1>{4U},
+                          std::array<Scalar, 4>{0x1p10, 3.0, 0x1p10, 1.0});
+  const auto result = frobeniusInner(x, y);
+  VSS_CHECK(result.hasValue());
+  const long double reference = 13.0L * 0x1p-12L;
+  const long double magnitude = 0x1p41L + 13.0L * 0x1p-12L;
+  const long double u = std::numeric_limits<Scalar>::epsilon() / 2.0L;
+  const long double bound =
+      (8.0L * 4.0L + 16.0L) * u * magnitude + (2.0L * 4.0L + 4.0L) * tiny;
+  VSS_CHECK(std::abs(static_cast<long double>(result.value()) - reference) <=
+            bound);
+}
+
 void testTensorElementwise() {
   const Limits limits{.elements = 32U, .bytes = 4096U, .evaluations = 32U};
   const Tensor input =
@@ -439,5 +499,6 @@ void testTensorElementwise() {
 int main() {
   testHadamardAndDivide();
   testFrobeniusOperations();
+  testReductionContractEdges();
   testTensorElementwise();
 }
