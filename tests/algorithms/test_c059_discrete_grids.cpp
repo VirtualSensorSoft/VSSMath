@@ -93,16 +93,42 @@ void binomialGrid() {
           expected = p == 1.0 ? n : 0U;
         VSS_CHECK(q.value() == static_cast<Scalar>(expected));
       }
-      Rng rng(12345U), replay(12345U);
-      for (Index i = 0; i < 128U; ++i) {
+      constexpr Index draws = 4096U;
+      // Union bound for the declared family-grid experiments.
+      const Scalar delta = std::sqrt(std::log(2.0 * 65536.0 / 0.001) /
+                                     (2.0 * static_cast<Scalar>(draws))) +
+                           1.0e-8;
+      const auto seed = std::uint64_t{0x42494E4F4D000000ULL} + n * 4U +
+                        static_cast<std::uint64_t>(p * 4.0);
+      Rng rng(seed), replay(seed), expectedState(seed);
+      std::array<Index, 65> counts{};
+      for (Index i = 0U; i < draws; ++i) {
         const auto a = sample(law.value(), rng, policy());
         const auto b = sample(law.value(), replay, policy());
         VSS_CHECK(a.hasValue() && b.hasValue());
-        if (a && b)
-          VSS_CHECK(a.value() == b.value() && a.value() >= 0.0 &&
-                    a.value() <= static_cast<Scalar>(n));
+        if (!a || !b)
+          continue;
+        VSS_CHECK(a.value() == b.value());
+        const Scalar x = a.value();
+        VSS_CHECK(x >= 0.0 && x <= static_cast<Scalar>(n) &&
+                  x == std::floor(x));
+        if (x >= 0.0 && x <= static_cast<Scalar>(n) && x == std::floor(x)) {
+          ++counts.at(static_cast<std::size_t>(x));
+        }
       }
-      VSS_CHECK(rng.next() == replay.next());
+      long double observed = 0.0L;
+      long double reference = 0.0L;
+      for (std::uint64_t k = 0; k <= n; ++k) {
+        observed +=
+            static_cast<long double>(counts.at(static_cast<std::size_t>(k))) /
+            draws;
+        reference += masses.at(static_cast<std::size_t>(k));
+        VSS_CHECK(std::abs(observed - reference) <= delta);
+      }
+      for (Index i = 0; i < draws; ++i)
+        static_cast<void>(expectedState.next());
+      const auto nextWord = expectedState.next();
+      VSS_CHECK(rng.next() == nextWord && replay.next() == nextWord);
     }
   }
   for (const Scalar p : {0.0, 0.25, 0.5, 1.0}) {
@@ -116,6 +142,41 @@ void binomialGrid() {
         VSS_CHECK(std::abs(m.value() - p) <= 1.0e-12);
         VSS_CHECK(std::abs(v.value() - p * (1.0 - p)) <= 1.0e-12);
       }
+      for (const Scalar target : probabilities) {
+        const auto q = quantile(law.value(), target, policy());
+        VSS_CHECK(q.hasValue());
+        if (q) {
+          const Scalar expected =
+              target == 0.0 ? (p == 1.0 ? 1.0 : 0.0)
+                            : (target == 1.0 ? (p == 0.0 ? 0.0 : 1.0)
+                                             : (target <= 1.0 - p ? 0.0 : 1.0));
+          VSS_CHECK(q.value() == expected);
+        }
+      }
+      constexpr Index draws = 4096U;
+      const Scalar delta = std::sqrt(std::log(2.0 * 65536.0 / 0.001) /
+                                     (2.0 * static_cast<Scalar>(draws))) +
+                           1.0e-8;
+      const auto seed = std::uint64_t{0x4245524E4F554C00ULL} +
+                        static_cast<std::uint64_t>(p * 4.0);
+      Rng rng(seed), replay(seed), expectedState(seed);
+      Index zeros = 0U;
+      for (Index i = 0; i < draws; ++i) {
+        const auto a = sample(law.value(), rng, policy());
+        const auto b = sample(law.value(), replay, policy());
+        VSS_CHECK(a.hasValue() && b.hasValue());
+        if (a && b) {
+          VSS_CHECK(a.value() == b.value() &&
+                    (a.value() == 0.0 || a.value() == 1.0));
+          if (a.value() == 0.0)
+            ++zeros;
+        }
+        static_cast<void>(expectedState.next());
+      }
+      VSS_CHECK(std::abs(static_cast<Scalar>(zeros) / draws - (1.0 - p)) <=
+                delta);
+      const auto nextWord = expectedState.next();
+      VSS_CHECK(rng.next() == nextWord && replay.next() == nextWord);
       for (const Scalar x : {-0.5, 0.0, 0.5, 1.0, 1.5}) {
         const auto e = evaluate(law.value(), x, policy());
         VSS_CHECK(e.hasValue());
