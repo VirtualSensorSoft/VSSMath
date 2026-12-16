@@ -393,7 +393,47 @@ void dualOperations() {
                  Limits{.elements = 100U, .bytes = 10000U, .evaluations = 1U});
   VSS_CHECK(quotient.hasValue());
   if (quotient) {
+    close(quotient.value().primal, 2.0 / 3.0);
     close(quotient.value().tangent.at(0U), 1.0 / 3.0);
+    close(quotient.value().tangent.at(1U), -2.0 / 9.0);
+  }
+  const Limits limits{.elements = 100U, .bytes = 10000U, .evaluations = 1U};
+  const auto directional = dualBinary(
+      DualBinaryOp::divide,
+      Dual{.primal = 2.0, .tangent = Vector(std::array<Scalar, 1>{3.0})},
+      Dual{.primal = 4.0, .tangent = Vector(std::array<Scalar, 1>{5.0})},
+      limits);
+  VSS_CHECK(directional.hasValue());
+  if (directional) {
+    close(directional.value().primal, 0.5);
+    close(directional.value().tangent.at(0U), 0.125);
+  }
+  const Dual emptyX{.primal = 2.0, .tangent = Vector(0U)};
+  const Dual emptyY{.primal = 4.0, .tangent = Vector(0U)};
+  const auto emptyUnary = dualUnary(DualUnaryOp::negate, emptyX, limits);
+  const auto emptyBinary =
+      dualBinary(DualBinaryOp::divide, emptyX, emptyY, limits);
+  VSS_CHECK(emptyUnary.hasValue());
+  VSS_CHECK(emptyBinary.hasValue());
+  if (emptyUnary) {
+    close(emptyUnary.value().primal, -2.0);
+    VSS_CHECK(emptyUnary.value().tangent.size() == 0U);
+  }
+  if (emptyBinary) {
+    close(emptyBinary.value().primal, 0.5);
+    VSS_CHECK(emptyBinary.value().tangent.size() == 0U);
+  }
+  const auto unknownUnary =
+      dualUnary(static_cast<DualUnaryOp>(255), emptyX, limits);
+  const auto unknownBinary =
+      dualBinary(static_cast<DualBinaryOp>(255), emptyX, emptyY, limits);
+  VSS_CHECK(!unknownUnary.hasValue());
+  VSS_CHECK(!unknownBinary.hasValue());
+  if (!unknownUnary) {
+    VSS_CHECK(unknownUnary.status().code() == ErrorCode::InvalidDomain);
+  }
+  if (!unknownBinary) {
+    VSS_CHECK(unknownBinary.status().code() == ErrorCode::InvalidDomain);
   }
   const auto power =
       dualBinary(DualBinaryOp::power, x, y,
