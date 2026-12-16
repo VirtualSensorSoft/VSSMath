@@ -945,6 +945,23 @@ void c059DiscreteFactoryEndpointsAndPoissonGrid() {
                 tolerance);
       VSS_CHECK(actual.value().on_support);
     }
+    if (rate == 2.0 || rate == 15.0 || rate == 1000.0) {
+      // Independent k=1 log-PMF anchor: log(lambda) - lambda. At rate 1000
+      // the ordinary mass underflows, while the logarithmic result remains
+      // finite and must still satisfy the specified absolute log tolerance.
+      const auto atOne = evaluate(law.value(), 1.0, policy());
+      VSS_CHECK(atOne.hasValue());
+      if (atOne) {
+        const Scalar expectedLogMass = std::log(rate) - rate;
+        VSS_CHECK(std::abs(atOne.value().log_density_or_mass -
+                           expectedLogMass) <= 2.0e-9);
+        VSS_CHECK(atOne.value().on_support);
+        const Scalar expectedMass = std::exp(expectedLogMass);
+        VSS_CHECK(std::abs(atOne.value().density_or_mass - expectedMass) <=
+                  2.0e-13 + 2.0e-11 * expectedMass);
+      }
+    }
+
     if (rate == 1.0) {
       const auto atZero = evaluate(law.value(), 0.0, policy());
       const auto atOne = evaluate(law.value(), 1.0, policy());
@@ -1688,5 +1705,6 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.negative-binomial.factory.endpoint
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.poisson.factory
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.poisson.factory.endpoint
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.poisson.evaluate
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.raw-moment.normal
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.raw-moment-regimes
