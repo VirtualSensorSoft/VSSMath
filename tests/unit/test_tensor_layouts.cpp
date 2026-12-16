@@ -108,6 +108,41 @@ int main() {
   VSS_CHECK(permuted.hasValue());
   checkValues(permuted.value(), std::array<Scalar, 6>{1, 4, 2, 5, 3, 6});
 
+  const auto contract_square = makeTensor(std::array<Extent, 2>{2, 2},
+                                          std::array<Scalar, 4>{1, 2, 3, 4});
+  const auto contract_square_transpose =
+      permuteAxes(contract_square, std::array<Index, 2>{1, 0}, ample);
+  VSS_CHECK(contract_square_transpose.hasValue());
+  checkValues(contract_square_transpose.value(),
+              std::array<Scalar, 4>{1, 3, 2, 4});
+  const auto contract_square_flat =
+      reshape(contract_square, std::array<Extent, 1>{4}, ample);
+  VSS_CHECK(contract_square_flat.hasValue());
+  VSS_CHECK(contract_square_flat.value().shape().rank() == 1);
+  VSS_CHECK(contract_square_flat.value().shape().extents()[0] == 4);
+  checkValues(contract_square_flat.value(), std::array<Scalar, 4>{1, 2, 3, 4});
+  VSS_CHECK(reshape(contract_square, std::array<Extent, 1>{5}, ample)
+                .status()
+                .code() == ErrorCode::DimensionMismatch);
+  VSS_CHECK(
+      reshape(contract_square, std::array<Extent, 1>{4}, Limits{1, 4096, 64})
+          .status()
+          .code() == ErrorCode::ResourceLimit);
+  VSS_CHECK(slice(contract_square, std::array<Extent, 2>{0, 1},
+                  std::array<Extent, 2>{2, 1}, steps, Limits{1, 4096, 64})
+                .status()
+                .code() == ErrorCode::ResourceLimit);
+  const auto permuted_shape = permuted.value().shape().extents();
+  VSS_CHECK(permuted_shape.size() == 3 && permuted_shape[0] == 3 &&
+            permuted_shape[1] == 1 && permuted_shape[2] == 2);
+  const auto empty_two =
+      makeTensor(std::array<Extent, 2>{2, 0}, std::span<const Scalar>{});
+  const auto empty_flat = reshape(empty_two, std::array<Extent, 1>{0}, ample);
+  VSS_CHECK(empty_flat.hasValue());
+  VSS_CHECK(empty_flat.value().shape().rank() == 1);
+  VSS_CHECK(empty_flat.value().shape().extents()[0] == 0);
+  VSS_CHECK(empty_flat.value().size() == 0);
+
   const auto scalar =
       makeTensor(std::span<const Extent>{}, std::array<Scalar, 1>{7});
   const auto scalar_copy = permuteAxes(scalar, std::span<const Index>{}, ample);
