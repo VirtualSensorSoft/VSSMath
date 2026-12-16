@@ -1469,6 +1469,92 @@ void empiricalVarianceGrid() {
   VSS_CHECK(tooSmall.status().code() == ErrorCode::ResourceLimit);
 }
 
+template <std::size_t N>
+void discreteCompositeSampleScreen(const Distribution& law,
+                                   const std::array<Scalar, N>& atoms,
+                                   const std::array<Scalar, N>& masses,
+                                   std::uint64_t seed,
+                                   std::uint64_t nextWordAfterScreen) {
+  constexpr Index draws = 4096U;
+  // P07: conservative union bound over the full P08 maximum of 65536 bins.
+  const Scalar delta =
+      std::sqrt(std::log(2.0 * 65536.0 / 0.001) / (2.0 * draws));
+  Rng rng(seed);
+  Rng replay(seed);
+  Rng expectedState(seed);
+  std::array<Index, N> counts{};
+  for (Index index = 0U; index < draws; ++index) {
+    const auto value = sample(law, rng, policy());
+    const auto repeated = sample(law, replay, policy());
+    VSS_CHECK(value.hasValue() && repeated.hasValue());
+    if (!value || !repeated) {
+      return;
+    }
+    VSS_CHECK(std::bit_cast<std::uint64_t>(value.value()) ==
+              std::bit_cast<std::uint64_t>(repeated.value()));
+    const auto found = std::find(atoms.begin(), atoms.end(), value.value());
+    VSS_CHECK(found != atoms.end());
+    if (found != atoms.end()) {
+      ++counts.at(static_cast<std::size_t>(found - atoms.begin()));
+    }
+    static_cast<void>(expectedState.next());
+  }
+  Scalar cumulativeObserved = 0.0;
+  Scalar cumulativeExpected = 0.0;
+  for (Index index = 0U; index < N; ++index) {
+    cumulativeObserved += static_cast<Scalar>(counts.at(index)) / draws;
+    cumulativeExpected += masses.at(index);
+    VSS_CHECK(std::abs(cumulativeObserved - cumulativeExpected) <=
+              delta + 1.0e-8);
+  }
+  const auto next = expectedState.next();
+  VSS_CHECK(next == nextWordAfterScreen);
+  VSS_CHECK(rng.next() == next && replay.next() == next);
+}
+
+void compositeSamplingGrids() {
+  const auto first = bernoulli(0.25);
+  const auto second = bernoulli(0.75);
+  VSS_CHECK(first.hasValue() && second.hasValue());
+  if (first && second) {
+    const std::array<WeightedLaw, 2> terms{
+        {{first.value(), 0.25}, {second.value(), 0.75}}};
+    const auto mixed = mixture(terms, policy());
+    VSS_CHECK(mixed.hasValue());
+    if (mixed) {
+      discreteCompositeSampleScreen(mixed.value(), std::array<Scalar, 2>{0, 1},
+                                    std::array<Scalar, 2>{0.375, 0.625},
+                                    0xEEFE7FCDC0F1BED2ULL,
+                                    0xD415A8872CBB8436ULL);
+    }
+    const std::array<Distribution, 2> laws{first.value(), second.value()};
+    const auto sum = finiteConvolution(laws, policy());
+    VSS_CHECK(sum.hasValue());
+    if (sum) {
+      discreteCompositeSampleScreen(
+          sum.value(), std::array<Scalar, 3>{0, 1, 2},
+          std::array<Scalar, 3>{0.1875, 0.625, 0.1875}, 0x49BB50229753FACDULL,
+          0x752182365245B95DULL);
+    }
+  }
+  const std::array<Scalar, 4> atoms{-2, -2, 1, 5};
+  const std::array<Scalar, 4> weights{1, 2, 3, 4};
+  const auto values = ConstVectorView::create(atoms, atoms.size());
+  const auto masses = ConstVectorView::create(weights, weights.size());
+  VSS_CHECK(values.hasValue() && masses.hasValue());
+  if (values && masses) {
+    const auto law =
+        empirical(values.value(), masses.value(), {16U, 1024U, 100U});
+    VSS_CHECK(law.hasValue());
+    if (law) {
+      discreteCompositeSampleScreen(
+          law.value(), std::array<Scalar, 3>{-2, 1, 5},
+          std::array<Scalar, 3>{0.3, 0.3, 0.4}, 0xD4178EBB2B55957BULL,
+          0x38FFBC57098AADAEULL);
+    }
+  }
+}
+
 void normalAndStudentSamplingGrids() {
   for (const NormalSampleSeed& entry : normalSampleSeeds) {
     const auto law = normal(entry.location, entry.scale);
@@ -1546,6 +1632,7 @@ int main() {
     mixtureQuantileAndMomentGrids();
     finiteConvolutionQuantileGrid();
     empiricalVarianceGrid();
+    compositeSamplingGrids();
   } catch (const std::exception& error) {
     std::cerr << "Unexpected exception in C059 probability grids: "
               << error.what() << '\n';
@@ -1585,3 +1672,6 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.variance
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.quantile
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.variance
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.sample
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.sample
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.sample
