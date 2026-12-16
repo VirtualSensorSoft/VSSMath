@@ -4388,6 +4388,36 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
     return Result<Scalar>::failure(ErrorCode::NoConvergence,
                                    "atom masses do not normalize to one");
   }
+  // A finite discrete mixture must use its coalesced atom masses for the
+  // first-crossing comparison. Re-evaluating its log-sum CDF can round a
+  // jump to the opposite side of an exactly representable probability.
+  if (state.family == Family::mixture &&
+      state.measure == Measure::integer_mass) {
+    const Limits limits{1024U, std::size_t{16U} * 1024U * 1024U,
+                        policy.iteration.max_evaluations};
+    const auto support = finiteAtoms(law, limits);
+    if (support) {
+      if (probability == 0.0 || probability == 1.0) {
+        return Result<Scalar>::success(probability == 0.0
+                                           ? support.value().front().first
+                                           : support.value().back().first);
+      }
+      long double cumulative = 0.0L;
+      for (const auto& [atom, mass] : support.value()) {
+        cumulative += static_cast<long double>(mass);
+        if (cumulative >= static_cast<long double>(probability)) {
+          return Result<Scalar>::success(atom);
+        }
+      }
+      return Result<Scalar>::failure(ErrorCode::NoConvergence,
+                                     "atom masses do not normalize to one");
+    }
+    if (support.status().code() != ErrorCode::InvalidDomain) {
+      return Result<Scalar>::failure(support.status().code(),
+                                     std::string(support.status().message()));
+    }
+  }
+
   if (probability == 0.0) {
     switch (state.family) {
     case Family::bernoulli:
