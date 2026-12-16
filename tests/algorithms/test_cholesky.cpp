@@ -152,6 +152,31 @@ void solveAndLogDeterminant() {
   VSS_CHECK(whitened.value().conditionReport().has_value());
 }
 
+void acceptedSpdFixtures() {
+  const Matrix input = matrix({{4.0, 2.0}, {2.0, 4.0}});
+  const auto factor = vss::math::linear::factorizeCholesky(input.view());
+  VSS_CHECK(factor.hasValue());
+  const auto& lower = factor.value().lowerFactor();
+  for (Index row = 0; row < 2; ++row) {
+    for (Index col = 0; col < 2; ++col) {
+      Scalar reconstructed = 0.0;
+      for (Index k = 0; k < 2; ++k) {
+        reconstructed += lower.at(row, k) * lower.at(col, k);
+      }
+      checkNear(reconstructed, input.at(row, col));
+    }
+  }
+  checkNear(factor.value().logDeterminant(), std::log(12.0));
+  const auto single = factor.value().solve(vector({6.0, 6.0}).view());
+  VSS_CHECK(single.hasValue());
+  checkVectorNear(single.value().solution(), vector({1.0, 1.0}));
+  const auto multiple =
+      factor.value().solve(matrix({{6.0, 8.0}, {6.0, 4.0}}).view());
+  VSS_CHECK(multiple.hasValue());
+  checkMatrixNear(multiple.value().solution(),
+                  matrix({{1.0, 2.0}, {1.0, 0.0}}));
+}
+
 void semidefiniteRejection() {
   const auto result = vss::math::linear::factorizeCholesky(
       matrix({{1.0, 1.0}, {1.0, 1.0}}).view());
@@ -309,6 +334,7 @@ void invalidSolvePolicy() {
 } // namespace
 
 int main() { // NOLINT(bugprone-exception-escape)
+  acceptedSpdFixtures();
   spdReconstruction();
   solveAndLogDeterminant();
   semidefiniteRejection();

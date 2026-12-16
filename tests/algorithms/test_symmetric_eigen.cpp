@@ -167,6 +167,25 @@ void distinctEigenpairs() {
             decomposition.convergenceThreshold());
 }
 
+void acceptedEigenpairResiduals() {
+  const Matrix input = matrix({{4.0, 2.0}, {2.0, 4.0}});
+  const auto result = vss::math::linear::decomposeSymmetricEigen(input.view());
+  VSS_CHECK(result.hasValue());
+  const auto& decomposition = result.value();
+  checkEigenvalues(decomposition, {2.0, 6.0});
+  const auto values = decomposition.eigenvalues();
+  const auto vectors = decomposition.eigenvectors();
+  for (Index col = 0; col < 2; ++col) {
+    for (Index row = 0; row < 2; ++row) {
+      Scalar product = 0.0;
+      for (Index k = 0; k < 2; ++k) {
+        product += input.at(row, k) * vectors.at(k, col);
+      }
+      checkNear(product, values.at(col) * vectors.at(row, col));
+    }
+  }
+}
+
 void repeatedEigenvalueSubspace() {
   const auto result = vss::math::linear::decomposeSymmetricEigen(
       matrix({{2.0, 0.0}, {0.0, 2.0}}).view());
@@ -320,6 +339,7 @@ void stridedInputAndLifecycle() {
 } // namespace
 
 int main() { // NOLINT(bugprone-exception-escape)
+  acceptedEigenpairResiduals();
   distinctEigenpairs();
   repeatedEigenvalueSubspace();
   psdRankLoss();
