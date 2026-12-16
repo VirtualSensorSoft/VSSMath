@@ -1624,6 +1624,184 @@ void familyQuantileMomentAndReplayGrid() {
   }
 }
 
+void c059QuantileRegimes() {
+  const auto law = binomial(2U, 0.5);
+  VSS_CHECK(law.hasValue());
+  if (!law) {
+    return;
+  }
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  const std::array<Scalar, 8> probabilities{0.0,
+                                            std::nextafter(0.25, 0.0),
+                                            0.25,
+                                            std::nextafter(0.25, 1.0),
+                                            std::nextafter(0.75, 0.0),
+                                            0.75,
+                                            std::nextafter(0.75, 1.0),
+                                            1.0};
+  const std::array<Scalar, 8> expected{0, 0, 0, 1, 1, 1, 2, 2};
+  for (Index index = 0; index < probabilities.size(); ++index) {
+    const auto value = quantile(law.value(), probabilities.at(index), policy());
+    VSS_CHECK(value.hasValue());
+    if (value) {
+      if (value.value() != expected.at(index)) {
+        std::cerr << "binomial quantile index=" << index
+                  << " actual=" << value.value() << '\n';
+      }
+      VSS_CHECK(value.value() == expected.at(index));
+    }
+  }
+  for (const Scalar endpoint : {0.0, 1.0}) {
+    const auto atZero = quantile(binomial(2U, 0.0).value(), endpoint, policy());
+    const auto atTwo = quantile(binomial(2U, 1.0).value(), endpoint, policy());
+    VSS_CHECK(atZero.hasValue() && atTwo.hasValue());
+    if (atZero && atTwo) {
+      VSS_CHECK(atZero.value() == 0.0 && atTwo.value() == 2.0);
+    }
+  }
+  const auto gaussian = normal(0.0, 1.0);
+  VSS_CHECK(gaussian.hasValue());
+  if (!gaussian) {
+    return;
+  }
+  for (const Scalar probability : {0.0, 1.0e-12, 1.0 - 1.0e-12, 1.0}) {
+    const auto value = quantile(gaussian.value(), probability, policy());
+    VSS_CHECK(value.hasValue());
+    if (!value) {
+      continue;
+    }
+    if (probability == 0.0 || probability == 1.0) {
+      VSS_CHECK(value.value() == (probability == 0.0 ? -infinity : infinity));
+    } else {
+      const auto tail =
+          0.5 * std::erfc(std::abs(value.value()) / std::numbers::sqrt2);
+      const auto target = std::min(probability, 1.0 - probability);
+      VSS_CHECK(std::abs(std::log(tail) - std::log(target)) < 2.0e-9);
+      const auto lower = std::abs(value.value()) - 1.0e-8;
+      const auto upper = std::abs(value.value()) + 1.0e-8;
+      VSS_CHECK(0.5 * std::erfc(lower / std::numbers::sqrt2) >= target);
+      VSS_CHECK(0.5 * std::erfc(upper / std::numbers::sqrt2) <= target);
+    }
+  }
+  auto limited = policy();
+  limited.iteration.max_evaluations = 1U;
+  const auto exhausted = quantile(gaussian.value(), 0.01, limited);
+  VSS_CHECK(!exhausted.hasValue());
+  VSS_CHECK(exhausted.status().code() == ErrorCode::NoConvergence);
+}
+
+void c059SupportEndpointRegimes() {
+  const auto infinity = std::numeric_limits<Scalar>::infinity();
+  struct EndpointCase final {
+    Distribution law;
+    Scalar lower;
+    Scalar upper;
+    Scalar lowerDensity;
+    Scalar upperDensity;
+    bool discrete;
+  };
+  const std::array<EndpointCase, 19> cases{{
+      {normal(0.0, 1.0).value(), -infinity, infinity, 0.0, 0.0, false},
+      {studentT(3.0, 0.0, 1.0).value(), -infinity, infinity, 0.0, 0.0, false},
+      {laplace(0.0, 1.0).value(), -infinity, infinity, 0.0, 0.0, false},
+      {logistic(0.0, 1.0).value(), -infinity, infinity, 0.0, 0.0, false},
+      {skewNormal(0.0, 1.0, 1.0).value(), -infinity, infinity, 0.0, 0.0, false},
+      {fisherF(2.0, 4.0).value(), 0.0, infinity, 1.0, 0.0, false},
+      {gamma(2.0, 1.0).value(), 0.0, infinity, 0.0, 0.0, false},
+      {chiSquare(2.0).value(), 0.0, infinity, 0.5, 0.0, false},
+      {beta(0.5, 0.5).value(), 0.0, 1.0, infinity, infinity, false},
+      {beta(1.0, 1.0).value(), 0.0, 1.0, 1.0, 1.0, false},
+      {weibull(2.0, 1.0).value(), 0.0, infinity, 0.0, 0.0, false},
+      {lognormal(0.0, 1.0).value(), 0.0, infinity, 0.0, 0.0, false},
+      {uniform(-1.0, 2.0).value(), -1.0, 2.0, 1.0 / 3.0, 1.0 / 3.0, false},
+      {triangular(-1.0, 0.0, 2.0).value(), -1.0, 2.0, 0.0, 0.0, false},
+      {truncatedNormal(0.0, 1.0, -1.0, 1.0).value(), -1.0, 1.0,
+       std::exp(-0.5) / (std::sqrt(2.0 * std::numbers::pi) *
+                         std::erf(1.0 / std::numbers::sqrt2)),
+       std::exp(-0.5) / (std::sqrt(2.0 * std::numbers::pi) *
+                         std::erf(1.0 / std::numbers::sqrt2)),
+       false},
+      {bernoulli(0.25).value(), 0.0, 1.0, 0.75, 0.25, true},
+      {binomial(2U, 0.5).value(), 0.0, 2.0, 0.25, 0.25, true},
+      {poisson(1.0).value(), 0.0, infinity, std::exp(-1.0), 0.0, true},
+      {negativeBinomial(1.0, 0.5).value(), 0.0, infinity, 0.5, 0.0, true},
+  }};
+  for (const auto& entry : cases) {
+    for (const bool lower : {true, false}) {
+      const auto endpoint = lower ? entry.lower : entry.upper;
+      const auto expectedDensity =
+          lower ? entry.lowerDensity : entry.upperDensity;
+      const auto at = evaluate(entry.law, endpoint, policy());
+      VSS_CHECK(at.hasValue());
+      if (!at) {
+        continue;
+      }
+      if (std::isinf(expectedDensity)) {
+        VSS_CHECK(at.value().density_or_mass == infinity);
+        VSS_CHECK(at.value().log_density_or_mass == infinity);
+      } else {
+        if (!(std::abs(at.value().density_or_mass - expectedDensity) <
+              1.0e-12)) {
+          std::cerr << "density family=" << static_cast<int>(entry.law.family())
+                    << " lower=" << lower
+                    << " actual=" << at.value().density_or_mass
+                    << " expected=" << expectedDensity << '\n';
+        }
+        VSS_CHECK(std::abs(at.value().density_or_mass - expectedDensity) <
+                  1.0e-12);
+      }
+      if (!std::isfinite(endpoint)) {
+        VSS_CHECK(at.value().cdf == (lower ? 0.0 : 1.0));
+        VSS_CHECK(at.value().survival == (lower ? 1.0 : 0.0));
+        continue;
+      }
+      if (!(lower && entry.discrete)) {
+        VSS_CHECK(at.value().on_support);
+      }
+      if (!entry.discrete) {
+        VSS_CHECK(at.value().cdf == (lower ? 0.0 : 1.0));
+        VSS_CHECK(at.value().survival == (lower ? 1.0 : 0.0));
+      }
+      const auto outside =
+          std::nextafter(endpoint, lower ? -infinity : infinity);
+      const auto inside =
+          std::nextafter(endpoint, lower ? infinity : -infinity);
+      const auto out = evaluate(entry.law, outside, policy());
+      const auto in = evaluate(entry.law, inside, policy());
+      if (!out || !in) {
+        std::cerr << "endpoint family=" << static_cast<int>(entry.law.family())
+                  << " lower=" << lower
+                  << " out=" << static_cast<int>(out.status().code())
+                  << " in=" << static_cast<int>(in.status().code()) << '\n';
+      }
+      VSS_CHECK(out.hasValue() && in.hasValue());
+      if (out && in) {
+        if (out.value().density_or_mass != 0.0) {
+          std::cerr << "outside family=" << static_cast<int>(entry.law.family())
+                    << " lower=" << lower
+                    << " density=" << out.value().density_or_mass << '\n';
+        }
+        VSS_CHECK(out.value().density_or_mass == 0.0);
+        VSS_CHECK(out.value().cdf == (lower ? 0.0 : 1.0));
+        if (entry.discrete) {
+          VSS_CHECK(in.value().density_or_mass == 0.0);
+          VSS_CHECK(!in.value().on_support);
+        } else {
+          VSS_CHECK(in.value().on_support);
+        }
+      }
+    }
+  }
+  const auto gaussian = normal(0.0, 1.0).value();
+  const auto tail = evaluate(gaussian, 40.0, policy());
+  VSS_CHECK(tail.hasValue());
+  if (tail) {
+    VSS_CHECK(tail.value().survival == 0.0);
+    VSS_CHECK(std::abs(tail.value().log_tails.log_survival +
+                       804.6084420137539) < 2.0e-9);
+  }
+}
+
 } // namespace
 
 int main() {
@@ -1639,6 +1817,8 @@ int main() {
     c059DiscreteFactoryEndpointsAndPoissonGrid();
     c059NormalRawMomentAcceptance();
     c059RawMomentRegimesAcceptance();
+    c059QuantileRegimes();
+    c059SupportEndpointRegimes();
     convolutionRegimes();
     familyQuantileMomentAndReplayGrid();
   } catch (const std::exception& error) {
@@ -1690,3 +1870,7 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.poisson.factory.endpoint
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.raw-moment.normal
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.raw-moment-regimes
+
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.quantile-regimes
+
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.evaluate-endpoints

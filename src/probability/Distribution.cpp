@@ -1788,7 +1788,18 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
       return Result<TailValues>::failure(lg.status().code(),
                                          std::string(lg.status().message()));
     }
-    logDensity = (shape - 1.0) * std::log(y) - y - lg.value() - std::log(p[1]);
+    const Scalar logY = std::log(x) - std::log(p[1]);
+    logDensity = (shape - 1.0) * logY - y - lg.value() - std::log(p[1]);
+    if (y == 0.0) {
+      const auto lgNext = logGamma(shape + 1.0, policy);
+      if (!lgNext) {
+        return Result<TailValues>::failure(
+            lgNext.status().code(), std::string(lgNext.status().message()));
+      }
+      tails = lowerTail(shape * logY - lgNext.value());
+      onSupport = true;
+      break;
+    }
     auto pair = incompleteGamma(shape, y, policy);
     if (!pair) {
       return Result<TailValues>::failure(pair.status().code(),
@@ -1942,6 +1953,21 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
     break;
   }
   case Family::truncated_normal: {
+    if (x < p[2] || x > p[3]) {
+      return Result<TailValues>::success(
+          x < p[2] ? TailValues{0.0,
+                                negativeInfinity,
+                                0.0,
+                                1.0,
+                                {negativeInfinity, 0.0},
+                                false}
+                   : TailValues{0.0,
+                                negativeInfinity,
+                                1.0,
+                                0.0,
+                                {0.0, negativeInfinity},
+                                false});
+    }
     const Scalar meanValue = p[0];
     const Scalar sd = p[1];
     const Scalar lowerZ = (p[2] - meanValue) / sd;
@@ -2076,7 +2102,7 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
           {0.0, negativeInfinity, 0.0, 1.0, {negativeInfinity, 0.0}, false});
     }
     const auto n = static_cast<Scalar>(trials);
-    if (x >= n || probability == 0.0 || probability == 1.0) {
+    if (x > n || probability == 0.0 || probability == 1.0) {
       const Scalar atom = probability == 1.0 ? n : 0.0;
       const Scalar mass = (x == atom) ? 1.0 : 0.0;
       const Scalar cdf = x < atom ? 0.0 : 1.0;
@@ -2312,8 +2338,17 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
       return Result<TailValues>::failure(lg.status().code(),
                                          std::string(lg.status().message()));
     }
-    logDensity =
-        (shape - 1.0) * std::log(y) - y - lg.value() - std::numbers::ln2;
+    const Scalar logY = std::log(x) - std::numbers::ln2;
+    logDensity = (shape - 1.0) * logY - y - lg.value() - std::numbers::ln2;
+    if (y == 0.0) {
+      const auto lgNext = logGamma(shape + 1.0, policy);
+      if (!lgNext) {
+        return Result<TailValues>::failure(
+            lgNext.status().code(), std::string(lgNext.status().message()));
+      }
+      tails = lowerTail(shape * logY - lgNext.value());
+      break;
+    }
     auto pair = incompleteGamma(shape, y, policy);
     if (!pair) {
       return Result<TailValues>::failure(pair.status().code(),
@@ -4393,6 +4428,8 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
     case Family::bernoulli:
       return Result<Scalar>::success(p[0] == 1.0 ? 1.0 : 0.0);
     case Family::binomial:
+      return Result<Scalar>::success(
+          p[1] == 1.0 ? static_cast<Scalar>(state.integerParameter) : 0.0);
     case Family::negative_binomial:
       return Result<Scalar>::success(0.0);
     case Family::poisson:
@@ -4442,7 +4479,7 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
       return Result<Scalar>::success(1.0);
     case Family::binomial:
       return Result<Scalar>::success(
-          static_cast<Scalar>(state.integerParameter));
+          p[1] == 0.0 ? 0.0 : static_cast<Scalar>(state.integerParameter));
     case Family::uniform:
     case Family::triangular:
       return Result<Scalar>::success(state.family == Family::uniform ? p[1]
@@ -4470,6 +4507,24 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
   if (integerLaw) {
     if (state.family == Family::bernoulli) {
       return Result<Scalar>::success(probability <= 1.0 - p[0] ? 0.0 : 1.0);
+    }
+    // For small symmetric binomials the cumulative masses are exact dyadic
+    // fractions. Compare them directly so a probability immediately above a
+    // step cannot be rounded onto the preceding atom by the beta evaluator.
+    if (state.family == Family::binomial && p[1] == 0.5 &&
+        state.integerParameter <= 52U) {
+      const auto trials = state.integerParameter;
+      std::uint64_t coefficient = 1U;
+      std::uint64_t cumulative = 1U;
+      for (std::uint64_t k = 0U; k < trials; ++k) {
+        if (std::ldexp(static_cast<Scalar>(cumulative),
+                       -static_cast<int>(trials)) >= probability) {
+          return Result<Scalar>::success(static_cast<Scalar>(k));
+        }
+        coefficient = coefficient * (trials - k) / (k + 1U);
+        cumulative += coefficient;
+      }
+      return Result<Scalar>::success(static_cast<Scalar>(trials));
     }
     std::uint64_t lower = 0U;
     std::uint64_t upper = 1U;
