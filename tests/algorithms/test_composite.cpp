@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -116,7 +117,7 @@ void compositeBoundaryContracts() {
   VSS_CHECK(finite.hasValue());
   if (finite) {
     // Z = Phi(1)-Phi(0); integrate x and x² against the same normalizer.
-    const Scalar z = 0.5 * std::erf(1.0 / std::sqrt(2.0));
+    const Scalar z = 0.5 * std::erf(1.0 / std::numbers::sqrt2);
     const Scalar phi0 = 1.0 / std::sqrt(2.0 * std::numbers::pi);
     const Scalar phi1 = phi0 * std::exp(-0.5);
     const auto at = evaluate(finite.value(), 0.5, policy());
@@ -158,8 +159,8 @@ void compositeBoundaryContracts() {
 
   // Distinct children must remain owned after the source array is destroyed.
   const auto owned = []() {
-    const auto left = normal(-1.0, 1.0);
-    const auto right = normal(2.0, 1.0);
+    auto left = normal(-1.0, 1.0);
+    auto right = normal(2.0, 1.0);
     if (!left) {
       return left;
     }
@@ -330,7 +331,8 @@ void truncationAndIntervalLikelihoods() {
       VSS_CHECK(std::abs(upperOnly.value() - std::log(0.25)) < 1.0e-14);
       VSS_CHECK(std::isinf(empty.value()) && empty.value() < 0.0);
       VSS_CHECK(std::abs(bin.value() -
-                         std::log(std::erf(0.5 / std::sqrt(2.0)))) < 2.0e-10);
+                         std::log(std::erf(0.5 / std::numbers::sqrt2))) <
+                2.0e-10);
       VSS_CHECK(std::abs(discreteAtomBin.value() - std::log(0.25)) < 1.0e-14);
       VSS_CHECK(std::abs(discreteUpperBin.value() - std::log(0.25)) < 1.0e-14);
     }
