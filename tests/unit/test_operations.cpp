@@ -17,6 +17,26 @@
 
 namespace {
 
+using MatrixMultiplySignature = vss::math::Result<vss::math::Matrix> (*)(
+    vss::math::ConstMatrixView, vss::math::ConstMatrixView,
+    vss::math::OperationOptions);
+using MatrixVectorMultiplySignature = vss::math::Result<vss::math::Vector> (*)(
+    vss::math::ConstMatrixView, vss::math::ConstVectorView,
+    vss::math::OperationOptions);
+using MatrixTransposeSignature = vss::math::Result<vss::math::Matrix> (*)(
+    vss::math::ConstMatrixView, vss::math::OperationOptions);
+
+static_assert(std::is_same_v<decltype(static_cast<MatrixMultiplySignature>(
+                                 &vss::math::multiply)),
+                             MatrixMultiplySignature>);
+static_assert(
+    std::is_same_v<decltype(static_cast<MatrixVectorMultiplySignature>(
+                       &vss::math::multiply)),
+                   MatrixVectorMultiplySignature>);
+static_assert(std::is_same_v<decltype(static_cast<MatrixTransposeSignature>(
+                                 &vss::math::transpose)),
+                             MatrixTransposeSignature>);
+
 using VectorAddSignature = vss::math::Result<vss::math::Vector> (*)(
     vss::math::ConstVectorView, vss::math::ConstVectorView,
     vss::math::OperationOptions);
