@@ -106,10 +106,13 @@ void qualifyGamma() {
       qualify(gamma(shapes.at(i), scale), i, scale, experiment++);
     }
   }
-  for (const Index i : {0U, 1U, 2U, 3U, 4U}) {
+  for (const Index i : {0U, 1U, 2U, 3U}) {
     qualify(chiSquare(2.0 * shapes.at(i)), i, 2.0, experiment++);
   }
-  VSS_CHECK(experiment <= maxExperiments);
+  // IDs 145–234 are allocated to the parallel beta through skew-normal grids.
+  constexpr Index finalChiSquareExperiment = 235U;
+  qualify(chiSquare(2.0 * shapes.at(4U)), 4U, 2.0, finalChiSquareExperiment);
+  VSS_CHECK(experiment == 145U && finalChiSquareExperiment < maxExperiments);
 }
 } // namespace
 int main() {
