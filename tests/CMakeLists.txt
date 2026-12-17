@@ -232,6 +232,9 @@ vss_math_add_algorithm_test(test_chi_square algorithms/test_chi_square.cpp
 vss_math_add_algorithm_test(test_special_functions
                              algorithms/test_special_functions.cpp
                              math.probability.special_functions)
+vss_math_add_algorithm_test(test_c059_bounded_p08
+                             algorithms/test_c059_bounded_p08.cpp
+                             math.probability.c059_bounded_p08)
 vss_math_add_algorithm_test(test_distributions
                              algorithms/test_distributions.cpp
                              math.probability.distributions)
@@ -244,9 +247,6 @@ vss_math_add_algorithm_test(test_composite
 vss_math_add_algorithm_test(test_nonideal_observations
                              algorithms/test_nonideal_observations.cpp
                              math.probability.nonideal_observations)
-vss_math_add_algorithm_test(test_c059_bounded_p08
-                             algorithms/test_c059_bounded_p08.cpp
-                             math.probability.c059_bounded_p08)
 vss_math_add_algorithm_test(test_moment_bounds
                              algorithms/test_moment_bounds.cpp
                              math.probability.moment_bounds)
