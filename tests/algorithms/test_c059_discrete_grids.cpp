@@ -34,8 +34,9 @@ void binomialGrid() {
     for (const Scalar p : {0.0, 0.25, 0.5, 1.0}) {
       const auto law = binomial(n, p);
       VSS_CHECK(law.hasValue());
-      if (!law)
+      if (!law) {
         continue;
+      }
       const auto m = mean(law.value(), policy(), limits);
       const auto v = variance(law.value(), policy(), limits);
       VSS_CHECK(m.hasValue() && v.hasValue());
@@ -46,13 +47,14 @@ void binomialGrid() {
       }
       std::array<long double, 65> masses{};
       masses[0] = std::pow(1.0L - p, static_cast<int>(n));
-      if (p == 1.0)
+      if (p == 1.0) {
         masses.at(static_cast<std::size_t>(n)) = 1.0L;
-      else {
-        for (std::uint64_t k = 0; k < n; ++k)
+      } else {
+        for (std::uint64_t k = 0; k < n; ++k) {
           masses.at(static_cast<std::size_t>(k + 1)) =
               masses.at(static_cast<std::size_t>(k)) * (n - k) / (k + 1) * p /
               (1.0L - p);
+        }
       }
       long double cumulative = 0.0L;
       for (std::uint64_t k = 0; k <= n; ++k) {
@@ -75,13 +77,14 @@ void binomialGrid() {
       for (const Scalar target : probabilities) {
         const auto q = quantile(law.value(), target, policy());
         VSS_CHECK(q.hasValue());
-        if (!q)
+        if (!q) {
           continue;
+        }
         long double total = 0.0L;
         std::uint64_t expected = 0;
-        if (target == 1.0)
+        if (target == 1.0) {
           expected = p == 0.0 ? 0U : n;
-        else if (target > 0.0) {
+        } else if (target > 0.0) {
           for (std::uint64_t k = 0; k <= n; ++k) {
             total += masses.at(static_cast<std::size_t>(k));
             if (total >= static_cast<long double>(target)) {
@@ -89,8 +92,9 @@ void binomialGrid() {
               break;
             }
           }
-        } else
+        } else {
           expected = p == 1.0 ? n : 0U;
+        }
         VSS_CHECK(q.value() == static_cast<Scalar>(expected));
       }
       constexpr Index draws = 4096U;
@@ -100,14 +104,17 @@ void binomialGrid() {
                            1.0e-8;
       const auto seed = std::uint64_t{0x42494E4F4D000000ULL} + n * 4U +
                         static_cast<std::uint64_t>(p * 4.0);
-      Rng rng(seed), replay(seed), expectedState(seed);
+      Rng rng(seed);
+      Rng replay(seed);
+      Rng expectedState(seed);
       std::array<Index, 65> counts{};
       for (Index i = 0U; i < draws; ++i) {
         const auto a = sample(law.value(), rng, policy());
         const auto b = sample(law.value(), replay, policy());
         VSS_CHECK(a.hasValue() && b.hasValue());
-        if (!a || !b)
+        if (!a || !b) {
           continue;
+        }
         VSS_CHECK(a.value() == b.value());
         const Scalar x = a.value();
         VSS_CHECK(x >= 0.0 && x <= static_cast<Scalar>(n) &&
@@ -125,8 +132,9 @@ void binomialGrid() {
         reference += masses.at(static_cast<std::size_t>(k));
         VSS_CHECK(std::abs(observed - reference) <= delta);
       }
-      for (Index i = 0; i < draws; ++i)
+      for (Index i = 0; i < draws; ++i) {
         static_cast<void>(expectedState.next());
+      }
       const auto nextWord = expectedState.next();
       VSS_CHECK(rng.next() == nextWord && replay.next() == nextWord);
     }
@@ -146,10 +154,14 @@ void binomialGrid() {
         const auto q = quantile(law.value(), target, policy());
         VSS_CHECK(q.hasValue());
         if (q) {
-          const Scalar expected =
-              target == 0.0 ? (p == 1.0 ? 1.0 : 0.0)
-                            : (target == 1.0 ? (p == 0.0 ? 0.0 : 1.0)
-                                             : (target <= 1.0 - p ? 0.0 : 1.0));
+          Scalar expected = 0.0;
+          if (target == 0.0) {
+            expected = p == 1.0 ? 1.0 : 0.0;
+          } else if (target == 1.0) {
+            expected = p == 0.0 ? 0.0 : 1.0;
+          } else {
+            expected = target <= 1.0 - p ? 0.0 : 1.0;
+          }
           VSS_CHECK(q.value() == expected);
         }
       }
@@ -159,7 +171,9 @@ void binomialGrid() {
                            1.0e-8;
       const auto seed = std::uint64_t{0x4245524E4F554C00ULL} +
                         static_cast<std::uint64_t>(p * 4.0);
-      Rng rng(seed), replay(seed), expectedState(seed);
+      Rng rng(seed);
+      Rng replay(seed);
+      Rng expectedState(seed);
       Index zeros = 0U;
       for (Index i = 0; i < draws; ++i) {
         const auto a = sample(law.value(), rng, policy());
@@ -168,8 +182,9 @@ void binomialGrid() {
         if (a && b) {
           VSS_CHECK(a.value() == b.value() &&
                     (a.value() == 0.0 || a.value() == 1.0));
-          if (a.value() == 0.0)
+          if (a.value() == 0.0) {
             ++zeros;
+          }
         }
         static_cast<void>(expectedState.next());
       }
@@ -181,8 +196,18 @@ void binomialGrid() {
         const auto e = evaluate(law.value(), x, policy());
         VSS_CHECK(e.hasValue());
         if (e) {
-          const Scalar c = x < 0.0 ? 0.0 : (x < 1.0 ? 1.0 - p : 1.0);
-          const Scalar expectedMass = x == 0.0 ? 1.0 - p : (x == 1.0 ? p : 0.0);
+          Scalar c = 1.0;
+          if (x < 0.0) {
+            c = 0.0;
+          } else if (x < 1.0) {
+            c = 1.0 - p;
+          }
+          Scalar expectedMass = 0.0;
+          if (x == 0.0) {
+            expectedMass = 1.0 - p;
+          } else if (x == 1.0) {
+            expectedMass = p;
+          }
           VSS_CHECK(std::abs(e.value().cdf - c) <= 1.0e-12);
           VSS_CHECK(std::abs(e.value().density_or_mass - expectedMass) <=
                     1.0e-12);
@@ -194,7 +219,11 @@ void binomialGrid() {
 } // namespace
 
 int main() {
-  binomialGrid();
+  try {
+    binomialGrid();
+  } catch (...) {
+    return EXIT_FAILURE;
+  }
   return EXIT_SUCCESS;
 }
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.bernoulli.construct
