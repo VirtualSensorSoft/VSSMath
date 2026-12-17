@@ -408,3 +408,7 @@ set_property(TEST
   math.algorithm_qualification_policy
   math.algorithm_comparison
   APPEND PROPERTY LABELS ci-once-per-full)
+
+vss_math_add_algorithm_test(test_c059_count_grids
+                             algorithms/test_c059_count_grids.cpp
+                             math.probability.c059_count_grids)
