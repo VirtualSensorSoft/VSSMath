@@ -229,9 +229,6 @@ vss_math_add_algorithm_test(test_cumulants algorithms/test_cumulants.cpp
                              math.cumulants)
 vss_math_add_algorithm_test(test_chi_square algorithms/test_chi_square.cpp
                              math.probability PRIVATE_DETAIL)
-vss_math_add_algorithm_test(test_c059_location_scale_p08
-                             algorithms/test_c059_location_scale_p08.cpp
-                             math.probability.c059_location_scale_p08)
 vss_math_add_algorithm_test(test_special_functions
                              algorithms/test_special_functions.cpp
                              math.probability.special_functions)
@@ -408,3 +405,7 @@ set_property(TEST
   math.algorithm_qualification_policy
   math.algorithm_comparison
   APPEND PROPERTY LABELS ci-once-per-full)
+
+vss_math_add_algorithm_test(test_c059_location_scale_p08
+                             algorithms/test_c059_location_scale_p08.cpp
+                             math.probability.c059_location_scale_p08)
