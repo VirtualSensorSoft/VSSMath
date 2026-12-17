@@ -238,6 +238,9 @@ vss_math_add_algorithm_test(test_distributions
 vss_math_add_algorithm_test(test_c059_probability_grids
                              algorithms/test_c059_probability_grids.cpp
                              math.probability.c059_grids)
+vss_math_add_algorithm_test(test_c059_truncated_normal
+                             algorithms/test_c059_truncated_normal.cpp
+                             math.probability.c059_truncated_normal)
 vss_math_add_algorithm_test(test_composite
                              algorithms/test_composite.cpp
                              math.probability.composite)
@@ -405,7 +408,3 @@ set_property(TEST
   math.algorithm_qualification_policy
   math.algorithm_comparison
   APPEND PROPERTY LABELS ci-once-per-full)
-
-vss_math_add_algorithm_test(test_c059_truncated_normal
-                             algorithms/test_c059_truncated_normal.cpp
-                             math.probability.c059_truncated_normal)
