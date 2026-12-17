@@ -117,9 +117,60 @@ void singularStudentSupport() {
     }
   }
 }
+void normalMomentContracts() {
+  constexpr Limits limits{128U, 8192U, 1000U};
+  const std::array<Scalar, 1> scalarCenter{2.0};
+  const auto scalarLocation = ConstVectorView::create(scalarCenter, 1U);
+  Matrix scalarCov(1U, 1U, 4.0);
+  const auto scalarLaw = multivariateNormal(
+      scalarLocation.value(), scalarCov.view(), solvePolicy(), limits);
+  VSS_CHECK(scalarLaw.hasValue());
+  if (scalarLaw) {
+    const auto m = mean(scalarLaw.value(), policy(), limits);
+    const auto c = probability::covariance(scalarLaw.value(), policy(), limits);
+    VSS_CHECK(m.hasValue() && c.hasValue());
+    if (m && c) {
+      VSS_CHECK(m.value().size() == 1U && c.value().rows() == 1U &&
+                c.value().columns() == 1U);
+      VSS_CHECK(m.value().at(0U) == 2.0 && c.value().at(0U, 0U) == 4.0);
+    }
+  }
+  const std::array<Scalar, 2> center{1.0, -2.0};
+  const auto location = ConstVectorView::create(center, 2U);
+  for (const bool singular : {false, true}) {
+    Matrix covarianceMatrix(2U, 2U, 1.0);
+    if (!singular) {
+      covarianceMatrix.at(0U, 0U) = 4.0;
+      covarianceMatrix.at(1U, 1U) = 9.0;
+    }
+    const auto law = multivariateNormal(
+        location.value(), covarianceMatrix.view(), solvePolicy(), limits);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    VSS_CHECK(law.value().supportRank() == (singular ? 1U : 2U));
+    const auto m = mean(law.value(), policy(), limits);
+    const auto c = probability::covariance(law.value(), policy(), limits);
+    VSS_CHECK(m.hasValue() && c.hasValue());
+    if (m && c) {
+      VSS_CHECK(m.value().size() == 2U && c.value().rows() == 2U &&
+                c.value().columns() == 2U);
+      for (Index i = 0U; i < 2U; ++i) {
+        VSS_CHECK(m.value().at(i) == center.at(i));
+        for (Index j = 0U; j < 2U; ++j) {
+          VSS_CHECK(std::abs(c.value().at(i, j) - covarianceMatrix.at(i, j)) <
+                    1.0e-12);
+        }
+      }
+    }
+  }
+}
+
 } // namespace
 
 int main() {
+  normalMomentContracts();
   rotatedStudentSupport();
   singularStudentSupport();
 }
