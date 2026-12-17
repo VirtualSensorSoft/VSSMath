@@ -1,6 +1,5 @@
 #include "Test.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -60,8 +59,11 @@ void qualify(const Result<Distribution>& law, Scalar lower, Scalar width,
     }
     const Scalar x = value.value();
     VSS_CHECK(x == repeated.value() && x >= lower && x <= lower + width);
-    auto* const at = std::ranges::lower_bound(boundaries, x);
-    ++counts.at(static_cast<std::size_t>(at - boundaries.begin()));
+    std::size_t bin = 0U;
+    while (bin < boundaries.size() && boundaries.at(bin) < x) {
+      ++bin;
+    }
+    ++counts.at(bin);
     static_cast<void>(expectedState.next());
   }
   for (const Index count : counts) {
