@@ -180,6 +180,9 @@ vss_math_add_algorithm_test(test_order_statistics
 vss_math_add_algorithm_test(test_population_statistics
                              algorithms/test_population_statistics.cpp
                              math.population_statistics)
+vss_math_add_algorithm_test(test_c059_beta_p08
+                             algorithms/test_c059_beta_p08.cpp
+                             math.probability.c059_beta_p08)
 vss_math_add_algorithm_test(test_robust_statistics
                              algorithms/test_robust_statistics.cpp
                              math.robust_statistics)
