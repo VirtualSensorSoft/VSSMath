@@ -4935,6 +4935,22 @@ Result<Scalar> DistributionEngine::variance(const Distribution& law,
     return Result<Scalar>::failure(ErrorCode::InvalidDomain,
                                    "distribution is moved from");
   }
+  if (!std::isfinite(policy.iteration.abs) ||
+      !std::isfinite(policy.iteration.rel) ||
+      !std::isfinite(policy.abs_log_error) || policy.iteration.abs <= 0.0 ||
+      policy.iteration.rel <= 0.0 || policy.abs_log_error <= 0.0) {
+    return Result<Scalar>::failure(ErrorCode::InvalidTolerance,
+                                   "probability tolerances must be positive");
+  }
+  if (policy.iteration.max_evaluations == 0U) {
+    return Result<Scalar>::failure(ErrorCode::ResourceLimit,
+                                   "variance evaluation budget exhausted");
+  }
+  if (policy.iteration.max_iterations == 0U) {
+    return Result<Scalar>::failure(
+        ErrorCode::InvalidDomain,
+        "probability iteration limit must be positive");
+  }
   if (limits.elements < 1U || limits.bytes < sizeof(Scalar) ||
       limits.evaluations == 0U) {
     return Result<Scalar>::failure(ErrorCode::ResourceLimit,
@@ -5001,6 +5017,57 @@ Result<Scalar> DistributionEngine::variance(const Distribution& law,
   case Family::truncated_normal: {
     const long double alpha = (static_cast<long double>(p[2]) - p[0]) / p[1];
     const long double beta = (static_cast<long double>(p[3]) - p[0]) / p[1];
+    // On a narrow finite interval the usual tail-ratio formula subtracts
+    // nearly equal O(alpha^2) terms. Integrate in unit coordinates instead.
+    const long double width = (static_cast<long double>(p[3]) - p[2]) / p[1];
+    if (std::isfinite(alpha) && std::isfinite(beta) && width > 0.0L &&
+        width * (1.0L + std::abs(alpha)) <= 1.0L) {
+      auto density = [alpha, width](Scalar u) {
+        const long double t = width * u;
+        return Result<Scalar>::success(
+            static_cast<Scalar>(std::exp(-alpha * t - t * t / 2.0L)));
+      };
+      std::uint64_t remaining = std::min<std::uint64_t>(
+          policy.iteration.max_evaluations, limits.evaluations);
+      auto integrate = [&](const UnaryFunction& function) -> Result<Scalar> {
+        Limits budget = limits;
+        budget.evaluations = remaining;
+        auto integral =
+            quadratureAdaptive(function, {0.0, 1.0}, policy.iteration, budget);
+        if (!integral) {
+          return Result<Scalar>::failure(
+              integral.status().code(),
+              std::string(integral.status().message()));
+        }
+        remaining -= integral.value().evaluations;
+        if (integral.value().termination != Termination::converged) {
+          return Result<Scalar>::failure(
+              ErrorCode::NoConvergence, "variance quadrature did not converge");
+        }
+        return Result<Scalar>::success(integral.value().value);
+      };
+      auto mass = integrate(density);
+      if (!mass) {
+        return mass;
+      }
+      auto first = integrate([&](Scalar u) {
+        return Result<Scalar>::success(u * density(u).value());
+      });
+      if (!first) {
+        return first;
+      }
+      const Scalar center = first.value() / mass.value();
+      auto second = integrate([&](Scalar u) {
+        const Scalar delta = u - center;
+        return Result<Scalar>::success(delta * delta * density(u).value());
+      });
+      if (!second) {
+        return second;
+      }
+      const long double physicalWidth = static_cast<long double>(p[3]) - p[2];
+      return finish(physicalWidth * physicalWidth * second.value() /
+                    mass.value());
+    }
     auto lower = normalLogTails(static_cast<Scalar>(alpha), policy);
     auto upper = normalLogTails(static_cast<Scalar>(beta), policy);
     if (!lower || !upper) {

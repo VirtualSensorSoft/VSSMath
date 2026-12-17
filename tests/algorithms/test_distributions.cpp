@@ -31,6 +31,50 @@ ProbabilityPolicy policy() {
   return {{1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt}, 10000U, 2.0e-9};
 }
 
+void narrowTruncatedVariance() {
+  constexpr Limits limits{16U, 4096U, 100000U};
+  // Independent translated-density integration at binary64 endpoints.
+  constexpr Scalar reference = 3.33332688489837925e-7;
+  for (const Scalar sign : {-1.0, 1.0}) {
+    const auto law = truncatedNormal(0.0, 1.0, sign < 0.0 ? -3.002 : 3.0,
+                                     sign < 0.0 ? -3.0 : 3.002);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    const auto result = variance(law.value(), policy(), limits);
+    VSS_CHECK(result.hasValue());
+    if (result) {
+      VSS_CHECK(std::abs(result.value() - reference) <= 2.0e-11 * reference);
+    }
+    auto capped = policy();
+    capped.iteration.max_evaluations = 1U;
+    VSS_CHECK(variance(law.value(), capped, limits).status().code() ==
+              ErrorCode::ResourceLimit);
+  }
+  const auto ordinary = normal(0.0, 1.0);
+  VSS_CHECK(ordinary.hasValue());
+  if (!ordinary) {
+    return;
+  }
+  for (const Scalar invalid :
+       {-1.0, 0.0, std::numeric_limits<Scalar>::infinity(),
+        std::numeric_limits<Scalar>::quiet_NaN()}) {
+    auto absolute = policy();
+    absolute.iteration.abs = invalid;
+    auto relative = policy();
+    relative.iteration.rel = invalid;
+    auto logarithmic = policy();
+    logarithmic.abs_log_error = invalid;
+    VSS_CHECK(variance(ordinary.value(), absolute, limits).status().code() ==
+              ErrorCode::InvalidTolerance);
+    VSS_CHECK(variance(ordinary.value(), relative, limits).status().code() ==
+              ErrorCode::InvalidTolerance);
+    VSS_CHECK(variance(ordinary.value(), logarithmic, limits).status().code() ==
+              ErrorCode::InvalidTolerance);
+  }
+}
+
 void factoriesAcceptNominalFamilies() {
   VSS_CHECK(normal(0.0, 1.0).hasValue());
   VSS_CHECK(studentT(3.0, 0.0, 1.0).hasValue());
@@ -1949,6 +1993,7 @@ void fisherGrid() {
 int main() {
   fisherGrid();
   try {
+    narrowTruncatedVariance();
     factoriesAcceptNominalFamilies();
     factoriesRejectInvalidParameters();
     evaluateNominalLawAnchors();
