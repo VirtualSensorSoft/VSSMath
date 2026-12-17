@@ -1251,9 +1251,8 @@ void sampleGridCell(const Distribution& law, std::uint64_t seed,
   constexpr Index screenDraws = 4096U;
   constexpr Index binCount = 16U;
   constexpr Scalar familywiseAlpha = 0.001;
-  constexpr auto qualifiedCellCount = static_cast<Scalar>(
-      20U + normalSampleSeeds.size() + studentSampleSeeds.size() +
-      laplaceSampleSeeds.size() + logisticSampleSeeds.size());
+  // Conservative upper bound across all registered continuous grid cells.
+  constexpr Scalar qualifiedCellCount = 256.0;
   constexpr Scalar referenceProbabilityError = 1.0e-8;
   const Scalar dkwDelta =
       std::sqrt(std::log(2.0 * qualifiedCellCount / familywiseAlpha) /
@@ -1301,7 +1300,7 @@ void sampleGridCell(const Distribution& law, std::uint64_t seed,
   }
 
   // DKW bounds the whole empirical CDF for each cell simultaneously; the
-  // union bound allocates familywise alpha across all 66 qualified cells.
+  // union bound allocates familywise alpha across at most 256 qualified cells.
   // Including the 1e-8 reference allowance, alternatives separated from the
   // acceptance boundary by sqrt(log(100)/(2*N)) have at least 99% power.
   Index cumulativeCount = 0U;
@@ -2381,8 +2380,138 @@ void laplaceAndLogisticSamplingGrids() {
 
 } // namespace
 
+namespace {
+void boundedLawGrids() {
+  constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
+  const auto invalid = ErrorCode::InvalidDomain;
+  VSS_CHECK(uniform(1.0, 1.0).status().code() == invalid);
+  VSS_CHECK(uniform(2.0, 1.0).status().code() == invalid);
+  VSS_CHECK(triangular(0.0, -1.0, 2.0).status().code() == invalid);
+  VSS_CHECK(triangular(0.0, 3.0, 2.0).status().code() == invalid);
+  VSS_CHECK(triangular(0.0, 0.0, 0.0).status().code() == invalid);
+  for (const Scalar lower : {-2.0, 0.0, 3.0}) {
+    for (const Scalar width : {0.25, 1.0, 4.0}) {
+      const Scalar upper = lower + width;
+      const auto u = uniform(lower, upper);
+      VSS_CHECK(u.hasValue());
+      if (u) {
+        const auto m = mean(u.value(), policy(), limits);
+        const auto v = variance(u.value(), policy(), limits);
+        VSS_CHECK(m.hasValue() && v.hasValue());
+        if (m && v) {
+          VSS_CHECK(std::abs(m.value() - (lower + width / 2.0)) <= 1.0e-12);
+          VSS_CHECK(probabilityMatches(v.value(), width * width / 12.0));
+        }
+        for (const Scalar z : {-0.25, 0.0, 0.25, 0.5, 0.75, 1.0, 1.25}) {
+          const auto e = evaluate(u.value(), lower + width * z, policy());
+          VSS_CHECK(e.hasValue());
+          if (e) {
+            const Scalar cdf = std::clamp(z, 0.0, 1.0);
+            VSS_CHECK(probabilityMatches(e.value().cdf, cdf));
+            VSS_CHECK(probabilityMatches(e.value().survival, 1.0 - cdf));
+            if (z > 0.0 && z < 1.0) {
+              VSS_CHECK(
+                  probabilityMatches(e.value().density_or_mass, 1.0 / width));
+            }
+          }
+        }
+        std::array<Scalar, 15> boundaries{};
+        for (Index i = 0U; i < boundaries.size(); ++i) {
+          boundaries.at(i) = lower + width * static_cast<Scalar>(i + 1U) / 16.0;
+        }
+        const auto seed =
+            std::uint64_t{0x554E49464F524D00ULL} +
+            static_cast<std::uint64_t>((lower + 2.0) * 16.0 + width * 4.0);
+        sampleGridCell(u.value(), seed, 0.0, 1.0, boundaries);
+        for (const Scalar p : probabilities) {
+          const auto q = quantile(u.value(), p, policy());
+          VSS_CHECK(q.hasValue());
+          if (q) {
+            VSS_CHECK(std::abs(q.value() - (lower + width * p)) <= 1.0e-12);
+          }
+        }
+      }
+      for (const Scalar fraction : {0.0, 0.25, 0.5, 1.0}) {
+        const auto t = triangular(lower, lower + width * fraction, upper);
+        VSS_CHECK(t.hasValue());
+        if (!t) {
+          continue;
+        }
+        const auto m = mean(t.value(), policy(), limits);
+        const auto v = variance(t.value(), policy(), limits);
+        VSS_CHECK(m.hasValue() && v.hasValue());
+        if (m && v) {
+          VSS_CHECK(std::abs(m.value() - (lower + width * (1.0 + fraction) /
+                                                      3.0)) <= 1.0e-12);
+          VSS_CHECK(probabilityMatches(v.value(),
+                                       (1.0 + fraction * fraction - fraction) *
+                                           width * width / 18.0));
+        }
+        for (const Scalar z : {-0.25, 0.0, 0.25, 0.5, 0.75, 1.0, 1.25}) {
+          Scalar cdf = std::clamp(z, 0.0, 1.0);
+          Scalar density = 0.0;
+          if (z > 0.0 && z < 1.0) {
+            if (z < fraction) {
+              cdf = z * z / fraction;
+              density = 2.0 * z / (width * fraction);
+            } else {
+              cdf = 1.0 - (1.0 - z) * (1.0 - z) / (1.0 - fraction);
+              density = 2.0 * (1.0 - z) / (width * (1.0 - fraction));
+            }
+          }
+          const auto e = evaluate(t.value(), lower + width * z, policy());
+          VSS_CHECK(e.hasValue());
+          if (e) {
+            VSS_CHECK(probabilityMatches(e.value().cdf, cdf));
+            VSS_CHECK(probabilityMatches(e.value().survival, 1.0 - cdf));
+            if (z > 0.0 && z < 1.0) {
+              VSS_CHECK(probabilityMatches(e.value().density_or_mass, density));
+            }
+          }
+        }
+        std::array<Scalar, 15> boundaries{};
+        for (Index i = 0U; i < boundaries.size(); ++i) {
+          const Scalar p = static_cast<Scalar>(i + 1U) / 16.0;
+          const Scalar z = p < fraction
+                               ? std::sqrt(p * fraction)
+                               : 1.0 - std::sqrt((1.0 - p) * (1.0 - fraction));
+          boundaries.at(i) = lower + width * z;
+        }
+        const auto seed =
+            std::uint64_t{0x545249414E470000ULL} +
+            static_cast<std::uint64_t>((lower + 2.0) * 64.0 + width * 8.0 +
+                                       fraction * 4.0);
+        sampleGridCell(t.value(), seed, 0.0, 1.0, boundaries);
+        for (const Scalar p : probabilities) {
+          const Scalar z = p < fraction
+                               ? std::sqrt(p * fraction)
+                               : 1.0 - std::sqrt((1.0 - p) * (1.0 - fraction));
+          const auto q = quantile(t.value(), p, policy());
+          VSS_CHECK(q.hasValue());
+          if (q) {
+            VSS_CHECK(std::abs(q.value() - (lower + width * z)) <= 1.0e-12);
+          }
+        }
+      }
+    }
+  }
+  for (const Scalar mode : {0.0, 2.0}) {
+    const auto t = triangular(0.0, mode, 2.0);
+    VSS_CHECK(t.hasValue());
+    if (t) {
+      const auto e = evaluate(t.value(), 1.0, policy());
+      VSS_CHECK(e.hasValue());
+      if (e) {
+        VSS_CHECK(probabilityMatches(e.value().cdf, mode == 0.0 ? 0.75 : 0.25));
+      }
+    }
+  }
+}
+} // namespace
+
 int main() {
   try {
+    boundedLawGrids();
     normalGridConstructionAndEvaluation();
     normalGridQuantilesAndMoments();
     studentTGridConstructionAndEvaluation();
@@ -2457,3 +2586,15 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.sample
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.sample
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.sample
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.uniform.construct
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.uniform.evaluate
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.uniform.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.uniform.sample
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.uniform.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.uniform.variance
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.triangular.construct
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.triangular.evaluate
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.triangular.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.triangular.sample
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.triangular.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.triangular.variance
