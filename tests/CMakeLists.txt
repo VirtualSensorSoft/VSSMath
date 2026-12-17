@@ -76,6 +76,9 @@ vss_math_add_algorithm_test(test_sensitivity
 vss_math_add_algorithm_test(test_complex_linear_algebra
                              algorithms/test_complex_linear_algebra.cpp
                              math.complex_linear_algebra)
+vss_math_add_algorithm_test(test_c059_fisher_p08
+                             algorithms/test_c059_fisher_p08.cpp
+                             math.probability.c059_fisher_p08)
 vss_math_add_algorithm_test(test_fourier algorithms/test_fourier.cpp
                              math.signal.fourier)
 vss_math_add_algorithm_test(test_spectral algorithms/test_spectral.cpp
@@ -229,9 +232,6 @@ vss_math_add_algorithm_test(test_cumulants algorithms/test_cumulants.cpp
                              math.cumulants)
 vss_math_add_algorithm_test(test_chi_square algorithms/test_chi_square.cpp
                              math.probability PRIVATE_DETAIL)
-vss_math_add_algorithm_test(test_c059_fisher_p08
-                             algorithms/test_c059_fisher_p08.cpp
-                             math.probability.c059_fisher_p08)
 vss_math_add_algorithm_test(test_special_functions
                              algorithms/test_special_functions.cpp
                              math.probability.special_functions)
