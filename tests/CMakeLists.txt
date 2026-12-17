@@ -213,6 +213,9 @@ vss_math_add_algorithm_test(test_quantile_state
 vss_math_add_algorithm_test(test_weighted_population
                              algorithms/test_weighted_population.cpp
                              math.weighted_population)
+vss_math_add_algorithm_test(test_c059_positive_p08
+                             algorithms/test_c059_positive_p08.cpp
+                             math.probability.c059_positive_p08)
 vss_math_add_algorithm_test(test_population_moments
                              algorithms/test_moments.cpp
                              math.population_moments)
@@ -244,9 +247,6 @@ vss_math_add_algorithm_test(test_composite
 vss_math_add_algorithm_test(test_nonideal_observations
                              algorithms/test_nonideal_observations.cpp
                              math.probability.nonideal_observations)
-vss_math_add_algorithm_test(test_c059_positive_p08
-                             algorithms/test_c059_positive_p08.cpp
-                             math.probability.c059_positive_p08)
 vss_math_add_algorithm_test(test_moment_bounds
                              algorithms/test_moment_bounds.cpp
                              math.probability.moment_bounds)
