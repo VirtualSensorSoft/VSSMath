@@ -210,21 +210,7 @@ vss_math_add_algorithm_test(test_dependent_inference
 vss_math_add_algorithm_test(test_quantile_state
                              algorithms/test_quantile_state.cpp
                              math.quantile_state)
-add_executable(test_c059_normal_student_p08 algorithms/test_c059_normal_student_p08.cpp)
-set_target_properties(test_c059_normal_student_p08 PROPERTIES CXX_EXTENSIONS OFF)
-target_link_libraries(test_c059_normal_student_p08 PRIVATE VirtualSensorSoft::math)
-target_include_directories(test_c059_normal_student_p08 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/support")
-vss_math_enable_warnings(test_c059_normal_student_p08)
-vss_math_enable_clang_tidy(test_c059_normal_student_p08)
-if(VSS_MATH_ENABLE_SANITIZERS)
-  vss_math_enable_sanitizers(test_c059_normal_student_p08)
-endif()
-vss_math_enable_coverage(test_c059_normal_student_p08)
-foreach(cell RANGE 0 8)
-  add_test(NAME math.probability.c059_normal_student_p08.${cell}
-           COMMAND test_c059_normal_student_p08 ${cell})
-  set_tests_properties(math.probability.c059_normal_student_p08.${cell} PROPERTIES LABELS ci-extended)
-endforeach()
+
 vss_math_add_algorithm_test(test_weighted_population
                              algorithms/test_weighted_population.cpp
                              math.weighted_population)
@@ -420,3 +406,19 @@ set_property(TEST
   math.algorithm_qualification_policy
   math.algorithm_comparison
   APPEND PROPERTY LABELS ci-once-per-full)
+
+add_executable(test_c059_normal_student_p08 algorithms/test_c059_normal_student_p08.cpp)
+set_target_properties(test_c059_normal_student_p08 PROPERTIES CXX_EXTENSIONS OFF)
+target_link_libraries(test_c059_normal_student_p08 PRIVATE VirtualSensorSoft::math)
+target_include_directories(test_c059_normal_student_p08 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/support")
+vss_math_enable_warnings(test_c059_normal_student_p08)
+vss_math_enable_clang_tidy(test_c059_normal_student_p08)
+if(VSS_MATH_ENABLE_SANITIZERS)
+  vss_math_enable_sanitizers(test_c059_normal_student_p08)
+endif()
+vss_math_enable_coverage(test_c059_normal_student_p08)
+foreach(cell RANGE 0 8)
+  add_test(NAME math.probability.c059_normal_student_p08.${cell}
+           COMMAND test_c059_normal_student_p08 ${cell})
+  set_tests_properties(math.probability.c059_normal_student_p08.${cell} PROPERTIES LABELS ci-extended)
+endforeach()
