@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <iostream>
 #include <optional>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
