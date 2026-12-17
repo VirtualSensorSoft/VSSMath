@@ -229,6 +229,9 @@ vss_math_add_algorithm_test(test_cumulants algorithms/test_cumulants.cpp
                              math.cumulants)
 vss_math_add_algorithm_test(test_chi_square algorithms/test_chi_square.cpp
                              math.probability PRIVATE_DETAIL)
+vss_math_add_algorithm_test(test_c059_skew_normal
+                             algorithms/test_c059_skew_normal.cpp
+                             math.probability.c059_skew_normal)
 vss_math_add_algorithm_test(test_special_functions
                              algorithms/test_special_functions.cpp
                              math.probability.special_functions)
