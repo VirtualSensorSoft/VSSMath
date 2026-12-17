@@ -1,6 +1,5 @@
 #include "Test.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -78,9 +77,11 @@ void qualifyBinomial(std::uint64_t n, Scalar p, Index experiment,
   const auto activeBoundaries = std::span(boundaries).first(boundaryCount);
   std::array<long double, bins> expected{};
   for (std::size_t k = 0U; k <= n; ++k) {
-    const auto at = std::ranges::lower_bound(activeBoundaries, k);
-    expected.at(static_cast<std::size_t>(at - activeBoundaries.begin())) +=
-        mass.at(k);
+    std::size_t bin = 0U;
+    while (bin < boundaryCount && activeBoundaries[bin] < k) {
+      ++bin;
+    }
+    expected.at(bin) += mass.at(k);
   }
   Rng rng(rootSeed + experiment);
   Rng replay(rootSeed + experiment);
@@ -99,9 +100,12 @@ void qualifyBinomial(std::uint64_t n, Scalar p, Index experiment,
     if (x < 0.0 || x > static_cast<Scalar>(n) || x != std::floor(x)) {
       return;
     }
-    const auto at =
-        std::ranges::lower_bound(activeBoundaries, static_cast<std::size_t>(x));
-    ++counts.at(static_cast<std::size_t>(at - activeBoundaries.begin()));
+    std::size_t bin = 0U;
+    while (bin < boundaryCount &&
+           activeBoundaries[bin] < static_cast<std::size_t>(x)) {
+      ++bin;
+    }
+    ++counts.at(bin);
     static_cast<void>(expectedState.next());
   }
   for (Index b = 0U; b < bins; ++b) {
