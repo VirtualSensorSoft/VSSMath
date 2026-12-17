@@ -256,6 +256,9 @@ vss_math_add_algorithm_test(test_c059_discrete_p08
 vss_math_add_algorithm_test(test_nonideal_observations
                              algorithms/test_nonideal_observations.cpp
                              math.probability.nonideal_observations)
+vss_math_add_algorithm_test(test_c059_count_p08
+                             algorithms/test_c059_count_p08.cpp
+                             math.probability.c059_count_p08)
 vss_math_add_algorithm_test(test_moment_bounds
                              algorithms/test_moment_bounds.cpp
                              math.probability.moment_bounds)
