@@ -5020,12 +5020,15 @@ Result<Scalar> DistributionEngine::variance(const Distribution& law,
     // On a narrow finite interval the usual tail-ratio formula subtracts
     // nearly equal O(alpha^2) terms. Integrate in unit coordinates instead.
     const long double width = (static_cast<long double>(p[3]) - p[2]) / p[1];
+    // Reflect negative tails so the integration starts at the endpoint
+    // closest to the mode. Reflection leaves the centered variance unchanged.
+    const long double near = beta <= 0.0L ? -beta : alpha;
     if (std::isfinite(alpha) && std::isfinite(beta) && width > 0.0L &&
-        width * (1.0L + std::abs(alpha)) <= 1.0L) {
-      auto density = [alpha, width](Scalar u) {
+        width * (1.0L + std::abs(near)) <= 128.0L) {
+      auto density = [near, width](Scalar u) {
         const long double t = width * u;
         return Result<Scalar>::success(
-            static_cast<Scalar>(std::exp(-alpha * t - t * t / 2.0L)));
+            static_cast<Scalar>(std::exp(-near * t - t * t / 2.0L)));
       };
       std::uint64_t remaining = std::min<std::uint64_t>(
           policy.iteration.max_evaluations, limits.evaluations);

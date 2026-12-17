@@ -52,6 +52,30 @@ void narrowTruncatedVariance() {
     VSS_CHECK(variance(law.value(), capped, limits).status().code() ==
               ErrorCode::ResourceLimit);
   }
+  // Independent high-precision centered integrations at binary64 bounds.
+  struct Fixture {
+    Scalar lower;
+    Scalar upper;
+    Scalar variance;
+  };
+  for (const auto& fixture : {Fixture{2.0, 2.34, 0.0093424061433043234054},
+                              Fixture{8.0, 9.0, 0.014148542782748111039},
+                              Fixture{-9.0, -8.0, 0.014148542782748111039},
+                              Fixture{20.0, 22.0, 0.002463261615052161518},
+                              Fixture{40.0, 41.0, 0.000622668378591386263},
+                              Fixture{-41.0, -40.0, 0.000622668378591386263}}) {
+    const auto law = truncatedNormal(0.0, 1.0, fixture.lower, fixture.upper);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    const auto result = variance(law.value(), policy(), limits);
+    VSS_CHECK(result.hasValue());
+    if (result) {
+      VSS_CHECK(std::abs(result.value() - fixture.variance) <=
+                2.0e-11 * fixture.variance);
+    }
+  }
   const auto ordinary = normal(0.0, 1.0);
   VSS_CHECK(ordinary.hasValue());
   if (!ordinary) {
