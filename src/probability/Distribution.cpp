@@ -1702,7 +1702,11 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
             owen.status().code(), std::string(owen.status().message()));
       }
       Scalar cdf = std::exp(normalPair.value().log_cdf) - 2.0 * owen.value();
-      const Scalar roundoff = 16.0 * std::numeric_limits<Scalar>::epsilon();
+      // Owen-T quadrature has an absolute error budget. Allow only that
+      // budget when rounding a computed CDF to the unit interval.
+      const Scalar roundoff = std::max(
+          16.0 * std::numeric_limits<Scalar>::epsilon(),
+          4.0 * std::min(policy.iteration.abs, policy.abs_log_error * 0.25));
       if (cdf < 0.0 && cdf >= -roundoff) {
         cdf = 0.0;
       }
