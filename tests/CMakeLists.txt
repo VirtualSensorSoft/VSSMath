@@ -405,3 +405,7 @@ set_property(TEST
   math.algorithm_qualification_policy
   math.algorithm_comparison
   APPEND PROPERTY LABELS ci-once-per-full)
+
+vss_math_add_algorithm_test(test_c059_truncated_normal
+                             algorithms/test_c059_truncated_normal.cpp
+                             math.probability.c059_truncated_normal)
