@@ -13,7 +13,7 @@ EXPECTED_SHARED = {
     "math.algorithm_qualification_policy",
     "math.algorithm_comparison",
     "math.sensitivity",
-}
+} | {f"math.probability.c059_skew_p08.{cell}" for cell in range(15)}
 
 
 def selected(build: Path, selector: str, pattern: str) -> dict[str, dict[str, object]]:
