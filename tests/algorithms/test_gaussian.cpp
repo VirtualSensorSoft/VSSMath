@@ -7,6 +7,7 @@
 #include <optional>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
 #include <vss/math/Matrix.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/Result.hpp>
@@ -576,9 +577,46 @@ void singularConditionalGaussianIsInvariantToObservedBasis() {
                 .code() == ErrorCode::InvalidDomain);
 }
 
+void conditionalMomentContract() {
+  const std::array<Scalar, 2> center{0.0, 0.0};
+  const auto location = ConstVectorView::create(center, 2U);
+  Matrix covarianceMatrix(2U, 2U, 1.0);
+  covarianceMatrix.at(0U, 1U) = 0.5;
+  covarianceMatrix.at(1U, 0U) = 0.5;
+  constexpr Limits limits{
+      .elements = 32U, .bytes = 1024U, .evaluations = 1000U};
+  const auto law = multivariateNormal(location.value(), covarianceMatrix.view(),
+                                      solvePolicy(), limits);
+  VSS_CHECK(law.hasValue());
+  if (!law) {
+    return;
+  }
+  const std::array<Index, 1> keep{0U};
+  const std::array<Index, 1> observed{1U};
+  const std::array<Scalar, 1> value{2.0};
+  const auto observation = ConstVectorView::create(value, 1U);
+  const auto conditional = conditionalGaussian(
+      law.value(), keep, observed, observation.value(), solvePolicy(), limits);
+  VSS_CHECK(conditional.hasValue());
+  if (!conditional) {
+    return;
+  }
+  const auto m = mean(conditional.value(), probabilityPolicy(), limits);
+  const auto c =
+      probability::covariance(conditional.value(), probabilityPolicy(), limits);
+  VSS_CHECK(m.hasValue() && c.hasValue());
+  if (m && c) {
+    VSS_CHECK(m.value().size() == 1U);
+    VSS_CHECK(c.value().rows() == 1U && c.value().columns() == 1U);
+    VSS_CHECK(std::abs(m.value().at(0U) - 1.0) < 1.0e-12);
+    VSS_CHECK(std::abs(c.value().at(0U, 0U) - 0.75) < 1.0e-12);
+  }
+}
+
 } // namespace
 
 int main() {
+  conditionalMomentContract();
   likelihoodAtGaussianCenter();
   acceptedMultivariateNormalFactoryFixtures();
   acceptedMultivariateStudentTFactoryFixtures();
