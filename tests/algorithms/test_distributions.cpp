@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -15,6 +16,7 @@
 #include <vector>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/VectorView.hpp>
@@ -1824,8 +1826,9 @@ void c059SupportEndpointRegimes() {
 namespace {
 // Integer beta shapes permit an independent finite binomial-tail oracle.
 Scalar fisherReferenceCdf(Scalar x, unsigned d1, unsigned d2) {
-  if (x <= 0.0)
+  if (x <= 0.0) {
     return 0.0;
+  }
   const long double z = (static_cast<long double>(d1) * x) /
                         (static_cast<long double>(d1) * x + d2);
   const unsigned a = d1 / 2U;
@@ -1834,10 +1837,12 @@ Scalar fisherReferenceCdf(Scalar x, unsigned d1, unsigned d2) {
   long double coefficient = 1.0L;
   long double sum = 0.0L;
   for (unsigned k = 0; k <= n; ++k) {
-    if (k >= a)
+    if (k >= a) {
       sum += coefficient * std::pow(z, k) * std::pow(1.0L - z, n - k);
-    if (k < n)
+    }
+    if (k < n) {
       coefficient *= static_cast<long double>(n - k) / (k + 1U);
+    }
   }
   return static_cast<Scalar>(sum);
 }
@@ -1849,18 +1854,21 @@ void fisherGrid() {
   for (const auto& [d1, d2] : degrees) {
     const auto law = fisherF(d1, d2);
     VSS_CHECK(law.hasValue());
-    if (!law)
+    if (!law) {
       continue;
+    }
     for (const Scalar x : {0.0, 0.01, 0.25, 1.0, 2.0, 10.0, 100.0}) {
       const auto e = evaluate(law.value(), x, policy());
       VSS_CHECK(e.hasValue());
-      if (!e)
+      if (!e) {
         continue;
+      }
       const Scalar cdf = fisherReferenceCdf(x, d1, d2);
       VSS_CHECK(std::abs(e.value().cdf - cdf) <= 3.0e-12);
       VSS_CHECK(std::abs(e.value().survival - (1.0 - cdf)) <= 3.0e-12);
       if (x > 0.0) {
-        const Scalar a = d1 / 2.0, b = d2 / 2.0;
+        const Scalar a = d1 / 2.0;
+        const Scalar b = d2 / 2.0;
         const Scalar logDensity =
             a * std::log(static_cast<Scalar>(d1) / d2) +
             (a - 1.0) * std::log(x) - (a + b) * std::log1p(d1 * x / d2) -
@@ -1873,29 +1881,34 @@ void fisherGrid() {
     }
     const auto m = mean(law.value(), policy(), limits);
     const auto v = variance(law.value(), policy(), limits);
-    if (d2 <= 2U)
+    if (d2 <= 2U) {
       VSS_CHECK(m.status().code() == ErrorCode::InvalidDomain);
-    else {
+    } else {
       VSS_CHECK(m.hasValue());
-      if (m)
+      if (m) {
         VSS_CHECK(std::abs(m.value() - static_cast<Scalar>(d2) / (d2 - 2U)) <=
                   1.0e-12);
+      }
     }
-    if (d2 <= 4U)
+    if (d2 <= 4U) {
       VSS_CHECK(v.status().code() == ErrorCode::InvalidDomain);
-    else {
+    } else {
       VSS_CHECK(v.hasValue());
       const Scalar expected = 2.0 * d2 * d2 * (d1 + d2 - 2.0) /
                               (d1 * (d2 - 2.0) * (d2 - 2.0) * (d2 - 4.0));
-      if (v)
+      if (v) {
         VSS_CHECK(std::abs(v.value() - expected) <= 1.0e-12);
+      }
     }
     constexpr Index draws = 4096U;
     const Scalar delta = std::sqrt(std::log(2.0 * 65536.0 / 0.001) /
                                    (2.0 * static_cast<Scalar>(draws))) +
                          1.0e-8;
-    const auto seed = std::uint64_t{0x4649534845524600ULL} + d1 * 32U + d2;
-    Rng rng(seed), replay(seed), expectedState(seed);
+    const auto seed = std::uint64_t{0x4649534845524600ULL} +
+                      static_cast<std::uint64_t>(d1) * 32U + d2;
+    Rng rng(seed);
+    Rng replay(seed);
+    Rng expectedState(seed);
     std::array<Index, 16> bins{};
     for (Index i = 0U; i < draws; ++i) {
       const auto a = sample(law.value(), rng, policy());
@@ -1922,9 +1935,10 @@ void fisherGrid() {
          {0.000244140625, 0.01, 0.25, 0.5, 0.75, 0.99, 0.999755859375}) {
       const auto q = quantile(law.value(), p, policy());
       VSS_CHECK(q.hasValue());
-      if (q)
+      if (q) {
         VSS_CHECK(std::abs(fisherReferenceCdf(q.value(), d1, d2) - p) <=
                   2.0e-10);
+      }
     }
   }
   VSS_CHECK(fisherF(0.0, 2.0).status().code() == ErrorCode::InvalidDomain);
