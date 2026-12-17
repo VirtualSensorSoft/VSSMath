@@ -67,7 +67,9 @@ void checkCountLaw(const Distribution& law,
     VSS_CHECK(it != cumulative.end());
     if (it != cumulative.end()) {
       if (q.value() != static_cast<Scalar>(it - cumulative.begin()))
-        std::cerr << "mean=" << expectedMean << " target=" << target << " actual=" << q.value() << " expected=" << (it - cumulative.begin()) << '\n';
+        std::cerr << "mean=" << expectedMean << " target=" << target
+                  << " actual=" << q.value()
+                  << " expected=" << (it - cumulative.begin()) << '\n';
       VSS_CHECK(q.value() == static_cast<Scalar>(it - cumulative.begin()));
     }
   }
