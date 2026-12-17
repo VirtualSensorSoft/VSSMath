@@ -241,6 +241,9 @@ vss_math_add_algorithm_test(test_c059_probability_grids
 vss_math_add_algorithm_test(test_composite
                              algorithms/test_composite.cpp
                              math.probability.composite)
+vss_math_add_algorithm_test(test_c059_discrete_p08
+                             algorithms/test_c059_discrete_p08.cpp
+                             math.probability.c059_discrete_p08)
 vss_math_add_algorithm_test(test_nonideal_observations
                              algorithms/test_nonideal_observations.cpp
                              math.probability.nonideal_observations)
