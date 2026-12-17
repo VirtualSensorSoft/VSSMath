@@ -210,7 +210,6 @@ vss_math_add_algorithm_test(test_dependent_inference
 vss_math_add_algorithm_test(test_quantile_state
                              algorithms/test_quantile_state.cpp
                              math.quantile_state)
-
 vss_math_add_algorithm_test(test_weighted_population
                              algorithms/test_weighted_population.cpp
                              math.weighted_population)
