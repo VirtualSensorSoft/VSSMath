@@ -177,6 +177,9 @@ vss_math_add_algorithm_test(test_descriptive_statistics
 vss_math_add_algorithm_test(test_order_statistics
                              algorithms/test_order_statistics.cpp
                              math.order_statistics)
+vss_math_add_algorithm_test(test_c059_location_scale_p08
+                             algorithms/test_c059_location_scale_p08.cpp
+                             math.probability.c059_location_scale_p08)
 vss_math_add_algorithm_test(test_population_statistics
                              algorithms/test_population_statistics.cpp
                              math.population_statistics)
