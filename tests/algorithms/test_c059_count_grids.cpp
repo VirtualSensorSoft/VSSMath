@@ -46,8 +46,9 @@ void checkCountLaw(const Distribution& law,
                          1000.0, 2000.0}) {
     const auto e = evaluate(law, x, policy());
     VSS_CHECK(e.hasValue());
-    if (!e)
+    if (!e) {
       continue;
+    }
     const auto k = x < 0.0 ? 0U : static_cast<std::size_t>(x);
     const Scalar cdf = x < 0.0 ? 0.0 : static_cast<Scalar>(cumulative.at(k));
     const Scalar mass = x >= 0.0 && x == std::floor(x)
@@ -60,34 +61,35 @@ void checkCountLaw(const Distribution& law,
        {0.000244140625, 0.01, 0.25, 0.5, 0.75, 0.99, 0.999755859375}) {
     const auto q = quantile(law, target, policy());
     VSS_CHECK(q.hasValue());
-    if (!q)
+    if (!q) {
       continue;
-    const auto it = std::lower_bound(cumulative.begin(), cumulative.end(),
-                                     static_cast<long double>(target));
+    }
+    auto* const it = std::lower_bound(cumulative.begin(), cumulative.end(),
+                                      static_cast<long double>(target));
     VSS_CHECK(it != cumulative.end());
     if (it != cumulative.end()) {
-      if (q.value() != static_cast<Scalar>(it - cumulative.begin()))
-        std::cerr << "mean=" << expectedMean << " target=" << target
-                  << " actual=" << q.value()
-                  << " expected=" << (it - cumulative.begin()) << '\n';
       VSS_CHECK(q.value() == static_cast<Scalar>(it - cumulative.begin()));
     }
   }
   constexpr Index draws = 4096U;
   const Scalar delta =
       std::sqrt(std::log(2.0 * 65536.0 / 0.001) / (2.0 * draws)) + 1.0e-8;
-  Rng rng(seed), replay(seed), expected(seed);
+  Rng rng(seed);
+  Rng replay(seed);
+  Rng expected(seed);
   std::array<Index, 4097> counts{};
   for (Index i = 0; i < draws; ++i) {
     const auto a = sample(law, rng, policy());
     const auto b = sample(law, replay, policy());
     VSS_CHECK(a.hasValue() && b.hasValue());
-    if (!a || !b)
+    if (!a || !b) {
       continue;
+    }
     const Scalar x = a.value();
     VSS_CHECK(x == b.value() && x >= 0.0 && x <= 4096.0 && x == std::floor(x));
-    if (x >= 0.0 && x <= 4096.0 && x == std::floor(x))
+    if (x >= 0.0 && x <= 4096.0 && x == std::floor(x)) {
       ++counts.at(static_cast<std::size_t>(x));
+    }
     static_cast<void>(expected.next());
   }
   Index observed = 0;
@@ -107,12 +109,13 @@ void countGrids() {
   for (const Scalar rate : {0.0, 1.0, 2.0, 15.0, 1000.0}) {
     const auto law = poisson(rate);
     VSS_CHECK(law.hasValue());
-    if (!law)
+    if (!law) {
       continue;
+    }
     std::array<long double, 4097> masses{};
-    if (rate == 0.0)
+    if (rate == 0.0) {
       masses[0] = 1.0L;
-    else {
+    } else {
       for (std::size_t k = 0; k < masses.size(); ++k) {
         const auto n = static_cast<long double>(k);
         masses.at(k) = std::exp(-static_cast<long double>(rate) +
@@ -127,8 +130,9 @@ void countGrids() {
     for (const Scalar p : {0.1, 0.25, 0.5, 1.0}) {
       const auto law = negativeBinomial(r, p);
       VSS_CHECK(law.hasValue());
-      if (!law)
+      if (!law) {
         continue;
+      }
       std::array<long double, 4097> masses{};
       masses[0] =
           std::pow(static_cast<long double>(p), static_cast<long double>(r));
@@ -145,6 +149,10 @@ void countGrids() {
 } // namespace
 
 int main() {
-  countGrids();
+  try {
+    countGrids();
+  } catch (...) {
+    return EXIT_FAILURE;
+  }
   return EXIT_SUCCESS;
 }
