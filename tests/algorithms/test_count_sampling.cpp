@@ -1,3 +1,4 @@
+#include "SamplingQualification.hpp"
 #include "Test.hpp"
 
 #include <algorithm>
@@ -16,7 +17,7 @@ namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
 
-constexpr Index draws = 131072U;
+using sampling_qualification::draws;
 constexpr Index bins = 16U;
 constexpr Index maxExperiments = 4096U;
 constexpr Scalar delta = 0.008444020861;
@@ -35,6 +36,9 @@ using Mass = std::array<long double, supportLimit + 1U>;
 
 void qualifyCount(const Result<Distribution>& law, Mass& mass,
                   Index experiment) {
+  if (!sampling_qualification::includes(experiment)) {
+    return;
+  }
   VSS_CHECK(experiment < maxExperiments);
   VSS_CHECK(law.hasValue());
   if (!law || experiment >= maxExperiments) {
@@ -102,9 +106,12 @@ void qualifyCount(const Result<Distribution>& law, Mass& mass,
     ++counts.at(bin);
     static_cast<void>(expectedState.next());
   }
-  for (Index b = 0U; b < bins; ++b) {
-    const auto observed = static_cast<Scalar>(counts.at(b)) / draws;
-    VSS_CHECK(std::abs(observed - expected.at(b)) <= delta + referenceError);
+  if (sampling_qualification::full()) {
+    for (Index b = 0U; b < bins; ++b) {
+      const auto observed =
+          static_cast<Scalar>(counts.at(b)) / static_cast<Scalar>(draws);
+      VSS_CHECK(std::abs(observed - expected.at(b)) <= delta + referenceError);
+    }
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
@@ -152,7 +159,14 @@ void qualifyCounts() {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  if (!sampling_qualification::configure(argc, argv)) {
+    return 1;
+  }
+  if (!((sampling_qualification::selected >= 27U &&
+         sampling_qualification::selected <= 47U))) {
+    return 1;
+  }
   try {
     qualifyCounts();
   } catch (...) {

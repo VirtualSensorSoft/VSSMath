@@ -1,3 +1,4 @@
+#include "SamplingQualification.hpp"
 #include "Test.hpp"
 
 #include <array>
@@ -15,7 +16,7 @@
 namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
-constexpr Index draws = 131072U;
+using sampling_qualification::draws;
 constexpr Index bins = 16U;
 constexpr Index maxExperiments = 4096U;
 constexpr Scalar delta = 0.008444020861;
@@ -69,6 +70,9 @@ constexpr std::array<std::array<Scalar, 15>, 5> studentTSixteenthQuantiles{{
 
 void qualify(const Result<Distribution>& law, Scalar location, Scalar scale,
              Index nuIndex, Index experiment) {
+  if (!sampling_qualification::includes(experiment)) {
+    return;
+  }
   VSS_CHECK(law.hasValue() && experiment < maxExperiments);
   if (!law || experiment >= maxExperiments) {
     return;
@@ -100,9 +104,12 @@ void qualify(const Result<Distribution>& law, Scalar location, Scalar scale,
     ++counts.at(bin);
     static_cast<void>(expectedState.next());
   }
-  for (const Index count : counts) {
-    VSS_CHECK(std::abs((static_cast<Scalar>(count) / draws) - (1.0 / bins)) <=
-              delta + referenceError);
+  if (sampling_qualification::full()) {
+    for (const Index count : counts) {
+      VSS_CHECK(
+          std::abs((static_cast<Scalar>(count) / static_cast<Scalar>(draws)) -
+                   (1.0 / bins)) <= delta + referenceError);
+    }
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
@@ -127,24 +134,17 @@ void qualifyNormalStudent(Index cell) {
 }
 } // namespace
 int main(int argc, char** argv) {
-  if (argc != 2) {
-    VSS_CHECK(false);
+  if (!sampling_qualification::configure(argc, argv)) {
     return 1;
   }
-  const std::span<char*> arguments(argv, static_cast<std::size_t>(argc));
-  const std::string_view argument(arguments[1]);
-  constexpr std::array<std::string_view, 9> cells{"0", "1", "2", "3", "4",
-                                                  "5", "6", "7", "8"};
-  Index cell = 0U;
-  while (cell < cells.size() && cells.at(cell) != argument) {
-    ++cell;
-  }
-  if (cell == cells.size()) {
-    VSS_CHECK(false);
+  if (!((sampling_qualification::selected >= 161U &&
+         sampling_qualification::selected <= 214U))) {
     return 1;
   }
   try {
-    qualifyNormalStudent(cell);
+    for (Index cell = 0U; cell < 9U; ++cell) {
+      qualifyNormalStudent(cell);
+    }
   } catch (...) {
     VSS_CHECK(false);
   }

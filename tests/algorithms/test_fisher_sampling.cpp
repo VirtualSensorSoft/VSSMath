@@ -1,3 +1,4 @@
+#include "SamplingQualification.hpp"
 #include "Test.hpp"
 
 #include <array>
@@ -13,7 +14,7 @@
 namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
-constexpr Index draws = 131072U;
+using sampling_qualification::draws;
 constexpr Index bins = 16U;
 constexpr Index maxExperiments = 4096U;
 constexpr Scalar delta = 0.008444020861;
@@ -63,6 +64,9 @@ constexpr std::array<std::array<Scalar, 15>, 4> fisherQuantiles{
 
 void qualify(const Result<Distribution>& law, Index shapeIndex,
              Index experiment) {
+  if (!sampling_qualification::includes(experiment)) {
+    return;
+  }
   VSS_CHECK(law.hasValue() && experiment < maxExperiments);
   if (!law || experiment >= maxExperiments) {
     return;
@@ -91,9 +95,12 @@ void qualify(const Result<Distribution>& law, Index shapeIndex,
     ++counts.at(bin);
     static_cast<void>(expectedState.next());
   }
-  for (const Index count : counts) {
-    VSS_CHECK(std::abs((static_cast<Scalar>(count) / draws) - (1.0 / bins)) <=
-              delta + referenceError);
+  if (sampling_qualification::full()) {
+    for (const Index count : counts) {
+      VSS_CHECK(
+          std::abs((static_cast<Scalar>(count) / static_cast<Scalar>(draws)) -
+                   (1.0 / bins)) <= delta + referenceError);
+    }
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
@@ -108,7 +115,14 @@ void qualifyFisher() {
   VSS_CHECK(experiment <= maxExperiments);
 }
 } // namespace
-int main() {
+int main(int argc, char** argv) {
+  if (!sampling_qualification::configure(argc, argv)) {
+    return 1;
+  }
+  if (!((sampling_qualification::selected >= 236U &&
+         sampling_qualification::selected <= 239U))) {
+    return 1;
+  }
   try {
     qualifyFisher();
   } catch (...) {

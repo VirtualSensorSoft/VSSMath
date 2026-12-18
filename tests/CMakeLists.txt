@@ -73,27 +73,9 @@ vss_math_add_algorithm_test(test_error_models
 vss_math_add_algorithm_test(test_sensitivity
                              algorithms/test_sensitivity.cpp
                              math.sensitivity)
-add_executable(test_c059_normal_student_p08 algorithms/test_c059_normal_student_p08.cpp)
-set_target_properties(test_c059_normal_student_p08 PROPERTIES CXX_EXTENSIONS OFF)
-target_link_libraries(test_c059_normal_student_p08 PRIVATE VirtualSensorSoft::math)
-target_include_directories(test_c059_normal_student_p08 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/support")
-vss_math_enable_warnings(test_c059_normal_student_p08)
-vss_math_enable_clang_tidy(test_c059_normal_student_p08)
-if(VSS_MATH_ENABLE_SANITIZERS)
-  vss_math_enable_sanitizers(test_c059_normal_student_p08)
-endif()
-vss_math_enable_coverage(test_c059_normal_student_p08)
-foreach(cell RANGE 0 8)
-  add_test(NAME math.probability.c059_normal_student_p08.${cell}
-           COMMAND test_c059_normal_student_p08 ${cell})
-  set_tests_properties(math.probability.c059_normal_student_p08.${cell} PROPERTIES LABELS ci-extended)
-endforeach()
 vss_math_add_algorithm_test(test_complex_linear_algebra
                              algorithms/test_complex_linear_algebra.cpp
                              math.complex_linear_algebra)
-vss_math_add_algorithm_test(test_c059_fisher_p08
-                             algorithms/test_c059_fisher_p08.cpp
-                             math.probability.c059_fisher_p08)
 vss_math_add_algorithm_test(test_fourier algorithms/test_fourier.cpp
                              math.signal.fourier)
 vss_math_add_algorithm_test(test_spectral algorithms/test_spectral.cpp
@@ -195,15 +177,9 @@ vss_math_add_algorithm_test(test_descriptive_statistics
 vss_math_add_algorithm_test(test_order_statistics
                              algorithms/test_order_statistics.cpp
                              math.order_statistics)
-vss_math_add_algorithm_test(test_c059_location_scale_p08
-                             algorithms/test_c059_location_scale_p08.cpp
-                             math.probability.c059_location_scale_p08)
 vss_math_add_algorithm_test(test_population_statistics
                              algorithms/test_population_statistics.cpp
                              math.population_statistics)
-vss_math_add_algorithm_test(test_c059_beta_p08
-                             algorithms/test_c059_beta_p08.cpp
-                             math.probability.c059_beta_p08)
 vss_math_add_algorithm_test(test_robust_statistics
                              algorithms/test_robust_statistics.cpp
                              math.robust_statistics)
@@ -219,9 +195,6 @@ vss_math_add_algorithm_test(test_dependence_statistics
 vss_math_add_algorithm_test(test_inference_statistics
                              algorithms/test_inference_statistics.cpp
                              math.inference_statistics)
-vss_math_add_algorithm_test(test_c059_truncated_p08
-                             algorithms/test_c059_truncated_p08.cpp
-                             math.probability.c059_truncated_p08)
 vss_math_add_algorithm_test(test_ratio_estimate
                              algorithms/test_ratio_estimate.cpp
                              math.ratio_estimate)
@@ -237,15 +210,9 @@ vss_math_add_algorithm_test(test_dependent_inference
 vss_math_add_algorithm_test(test_quantile_state
                              algorithms/test_quantile_state.cpp
                              math.quantile_state)
-vss_math_add_algorithm_test(test_c059_gamma_p08
-                             algorithms/test_c059_gamma_p08.cpp
-                             math.probability.c059_gamma_p08)
 vss_math_add_algorithm_test(test_weighted_population
                              algorithms/test_weighted_population.cpp
                              math.weighted_population)
-vss_math_add_algorithm_test(test_c059_positive_p08
-                             algorithms/test_c059_positive_p08.cpp
-                             math.probability.c059_positive_p08)
 vss_math_add_algorithm_test(test_population_moments
                              algorithms/test_moments.cpp
                              math.population_moments)
@@ -262,39 +229,30 @@ vss_math_add_algorithm_test(test_cumulants algorithms/test_cumulants.cpp
                              math.cumulants)
 vss_math_add_algorithm_test(test_chi_square algorithms/test_chi_square.cpp
                              math.probability PRIVATE_DETAIL)
-vss_math_add_algorithm_test(test_c059_skew_normal
-                             algorithms/test_c059_skew_normal.cpp
-                             math.probability.c059_skew_normal)
+vss_math_add_algorithm_test(test_skew_normal
+                             algorithms/test_skew_normal.cpp
+                             math.probability.skew_normal)
 vss_math_add_algorithm_test(test_special_functions
                              algorithms/test_special_functions.cpp
                              math.probability.special_functions)
-vss_math_add_algorithm_test(test_c059_bounded_p08
-                             algorithms/test_c059_bounded_p08.cpp
-                             math.probability.c059_bounded_p08)
 vss_math_add_algorithm_test(test_distributions
                              algorithms/test_distributions.cpp
                              math.probability.distributions)
-vss_math_add_algorithm_test(test_c059_discrete_grids
-                             algorithms/test_c059_discrete_grids.cpp
-                             math.probability.c059_discrete_grids)
-vss_math_add_algorithm_test(test_c059_probability_grids
-                             algorithms/test_c059_probability_grids.cpp
-                             math.probability.c059_grids)
-vss_math_add_algorithm_test(test_c059_truncated_normal
-                             algorithms/test_c059_truncated_normal.cpp
-                             math.probability.c059_truncated_normal)
+vss_math_add_algorithm_test(test_discrete_grids
+                             algorithms/test_discrete_grids.cpp
+                             math.probability.discrete_grids)
+vss_math_add_algorithm_test(test_probability_grids
+                             algorithms/test_probability_grids.cpp
+                             math.probability.distribution_grids)
+vss_math_add_algorithm_test(test_truncated_normal
+                             algorithms/test_truncated_normal.cpp
+                             math.probability.truncated_normal)
 vss_math_add_algorithm_test(test_composite
                              algorithms/test_composite.cpp
                              math.probability.composite)
-vss_math_add_algorithm_test(test_c059_discrete_p08
-                             algorithms/test_c059_discrete_p08.cpp
-                             math.probability.c059_discrete_p08)
 vss_math_add_algorithm_test(test_nonideal_observations
                              algorithms/test_nonideal_observations.cpp
                              math.probability.nonideal_observations)
-vss_math_add_algorithm_test(test_c059_count_p08
-                             algorithms/test_c059_count_p08.cpp
-                             math.probability.c059_count_p08)
 vss_math_add_algorithm_test(test_moment_bounds
                              algorithms/test_moment_bounds.cpp
                              math.probability.moment_bounds)
@@ -305,9 +263,9 @@ vss_math_add_algorithm_test(test_likelihood algorithms/test_likelihood.cpp
                              math.probability.likelihood)
 vss_math_add_algorithm_test(test_gaussian algorithms/test_gaussian.cpp
                              math.probability.gaussian)
-vss_math_add_algorithm_test(test_c059_joint_support
-                             algorithms/test_c059_joint_support.cpp
-                             math.probability.c059_joint_support)
+vss_math_add_algorithm_test(test_joint_support
+                             algorithms/test_joint_support.cpp
+                             math.probability.joint_support)
 vss_math_add_algorithm_test(test_empirical_joint
                              algorithms/test_empirical_joint.cpp
                              math.probability.empirical_joint)
@@ -460,6 +418,8 @@ set_property(TEST
   math.algorithm_comparison
   APPEND PROPERTY LABELS ci-once-per-full)
 
-vss_math_add_algorithm_test(test_c059_count_grids
-                             algorithms/test_c059_count_grids.cpp
-                             math.probability.c059_count_grids)
+vss_math_add_algorithm_test(test_count_grids
+                             algorithms/test_count_grids.cpp
+                             math.probability.count_grids)
+
+include("${CMAKE_CURRENT_SOURCE_DIR}/sampling-cells.cmake")
