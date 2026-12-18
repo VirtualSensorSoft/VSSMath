@@ -216,6 +216,9 @@ vss_math_add_algorithm_test(test_dependence_statistics
 vss_math_add_algorithm_test(test_inference_statistics
                              algorithms/test_inference_statistics.cpp
                              math.inference_statistics)
+vss_math_add_algorithm_test(test_c059_truncated_p08
+                             algorithms/test_c059_truncated_p08.cpp
+                             math.probability.c059_truncated_p08)
 vss_math_add_algorithm_test(test_ratio_estimate
                              algorithms/test_ratio_estimate.cpp
                              math.ratio_estimate)
