@@ -338,6 +338,37 @@ void equalWeightsAndRankOneMixedTuple() {
   }
 }
 
+void rankThreeMixedTuple() {
+  const std::array<Row, 5U> scalarRows{
+      Row{Fraction{1}, Fraction{2}}, Row{Fraction{2}, Fraction{4}},
+      Row{Fraction{4}, Fraction{8}}, Row{Fraction{8}, Fraction{16}},
+      Row{Fraction{16}, Fraction{32}}};
+  const std::array<Fraction, 5U> exactWeights{
+      Fraction{2}, Fraction{3}, Fraction{4}, Fraction{5}, Fraction{6}};
+  const auto scalarReference =
+      exactFourthReference(scalarRows, exactWeights, Tuple{0U, 0U, 0U, 0U});
+  close(static_cast<Scalar>(scalarReference.value()), 1588.9184927697431L);
+  const auto expected = Fraction{18} * scalarReference;
+  Matrix observations(5U, 3U);
+  for (Index row = 0U; row < 5U; ++row) {
+    const auto x = static_cast<Scalar>(scalarRows[row][0U].value());
+    observations.at(row, 0U) = x;
+    observations.at(row, 1U) = 2.0 * x;
+    observations.at(row, 2U) = 3.0 * x;
+  }
+  const std::array<Index, 1U> shape{3U};
+  const SampleView input{observations.view(), shape, {}};
+  for (const Scalar factor : {1.0, 0x1p500}) {
+    const Vector weights(std::array<Scalar, 5U>{
+        2.0 * factor, 3.0 * factor, 4.0 * factor, 5.0 * factor, 6.0 * factor});
+    const auto result = unbiasedFixedWeightedFourthMoment(
+        input, fixed(weights), denseFourth(), ample());
+    VSS_CHECK(result);
+    close(at(result.value(), Tuple{0U, 1U, 2U, 2U}, 3U), expected.value());
+    close(at(result.value(), Tuple{2U, 0U, 2U, 1U}, 3U), expected.value());
+  }
+}
+
 void validationAndWeightScale() {
   const std::array<Row, 4U> rows{
       Row{Fraction{0}, Fraction{0}}, Row{Fraction{1}, Fraction{1}},
@@ -446,6 +477,7 @@ int main() try {
   unequalWeightExactEnumeration();
   fullRankUnequalLawEnumeration();
   equalWeightsAndRankOneMixedTuple();
+  rankThreeMixedTuple();
   validationAndWeightScale();
   selectedComponentAndContractionLayouts();
   return 0;
