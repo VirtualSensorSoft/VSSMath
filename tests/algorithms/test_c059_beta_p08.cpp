@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <vss/math/Core.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/Result.hpp>
@@ -164,21 +166,36 @@ void qualify(const Result<Distribution>& law, Index shapeIndex,
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
 }
-void qualifyBeta() {
+void qualifyBeta(Index cell) {
   constexpr std::array<Scalar, 4> shapes{0.25, 1.0, 2.0, 16.0};
-  Index experiment = 145U;
-  for (Index i = 0U; i < shapes.size(); ++i) {
-    for (Index j = 0U; j < shapes.size(); ++j) {
-      qualify(beta(shapes.at(i), shapes.at(j)), (i * shapes.size()) + j,
-              experiment++);
-    }
+  VSS_CHECK(cell < shapes.size() * shapes.size());
+  if (cell >= shapes.size() * shapes.size()) {
+    return;
   }
-  VSS_CHECK(experiment <= maxExperiments);
+  qualify(beta(shapes.at(cell / shapes.size()), shapes.at(cell % shapes.size())),
+          cell, 145U + cell);
 }
 } // namespace
-int main() {
+int main(int argc, char** argv) {
+  if (argc != 2) {
+    VSS_CHECK(false);
+    return 1;
+  }
+  const std::span<char*> arguments(argv, static_cast<std::size_t>(argc));
+  const std::string_view argument(arguments[1]);
+  constexpr std::array<std::string_view, 16> cells{
+      "0", "1", "2", "3", "4", "5", "6", "7",
+      "8", "9", "10", "11", "12", "13", "14", "15"};
+  Index cell = 0U;
+  while (cell < cells.size() && cells.at(cell) != argument) {
+    ++cell;
+  }
+  if (cell == cells.size()) {
+    VSS_CHECK(false);
+    return 1;
+  }
   try {
-    qualifyBeta();
+    qualifyBeta(cell);
   } catch (...) {
     VSS_CHECK(false);
   }
