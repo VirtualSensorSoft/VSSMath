@@ -70,8 +70,8 @@ void checkCountLaw(const Distribution& law,
     if (!q) {
       continue;
     }
-    auto* const it =
-        std::ranges::lower_bound(cumulative, static_cast<long double>(target));
+    auto* const it = std::lower_bound(cumulative.begin(), cumulative.end(),
+                                      static_cast<long double>(target));
     VSS_CHECK(it != cumulative.end());
     if (it != cumulative.end()) {
       VSS_CHECK(q.value() == static_cast<Scalar>(it - cumulative.begin()));
