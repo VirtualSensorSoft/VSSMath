@@ -70,7 +70,9 @@ constexpr std::array<std::array<Scalar, 15>, 5> referenceQuantiles{{
 
 void qualify(const Result<Distribution>& law, Index shapeIndex, Scalar scale,
              Index experiment) {
-  if (!sampling_qualification::includes(experiment)) { return; }
+  if (!sampling_qualification::includes(experiment)) {
+    return;
+  }
   VSS_CHECK(law.hasValue() && experiment < maxExperiments);
   if (!law || experiment >= maxExperiments) {
     return;
@@ -100,10 +102,12 @@ void qualify(const Result<Distribution>& law, Index shapeIndex, Scalar scale,
     static_cast<void>(expectedState.next());
   }
   if (sampling_qualification::full()) {
-  for (const Index count : counts) {
-    VSS_CHECK(std::abs((static_cast<Scalar>(count) / static_cast<Scalar>(sampling_qualification::settings().draws)) - (1.0 / bins)) <=
-              delta + referenceError);
-  }
+    for (const Index count : counts) {
+      VSS_CHECK(std::abs((static_cast<Scalar>(count) /
+                          static_cast<Scalar>(
+                              sampling_qualification::settings().draws)) -
+                         (1.0 / bins)) <= delta + referenceError);
+    }
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
@@ -121,10 +125,18 @@ void qualifySkew(Index cell) {
 }
 } // namespace
 int main(int argc, char** argv) {
-  if (!sampling_qualification::settings(argc, argv).valid) { return 1; }
+  if (!sampling_qualification::settings(argc, argv).valid) {
+    return 1;
+  }
   const auto selected = sampling_qualification::settings().selected;
-  if (selected < 220U || selected > 234U) { return 1; }
+  if (selected < 220U || selected > 234U) {
+    return 1;
+  }
   try {
-    for (Index cell = 0; cell < 15U; ++cell) { qualifySkew(cell); }
-  } catch (...) { VSS_CHECK(false); }
+    for (Index cell = 0; cell < 15U; ++cell) {
+      qualifySkew(cell);
+    }
+  } catch (...) {
+    VSS_CHECK(false);
+  }
 }
