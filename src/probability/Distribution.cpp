@@ -5023,31 +5023,68 @@ Result<Scalar> DistributionEngine::variance(const Distribution& law,
     // Reflect negative tails so the integration starts at the endpoint
     // closest to the mode. Reflection leaves the centered variance unchanged.
     const long double near = beta <= 0.0L ? -beta : alpha;
+    std::uint64_t remaining = std::min<std::uint64_t>(
+        policy.iteration.max_evaluations, limits.evaluations);
+    auto integrate = [&](const UnaryFunction& function) -> Result<Scalar> {
+      Limits budget = limits;
+      budget.evaluations = remaining;
+      auto integral =
+          quadratureAdaptive(function, {0.0, 1.0}, policy.iteration, budget);
+      if (!integral) {
+        return Result<Scalar>::failure(
+            integral.status().code(), std::string(integral.status().message()));
+      }
+      remaining -= integral.value().evaluations;
+      if (integral.value().termination != Termination::converged) {
+        return Result<Scalar>::failure(ErrorCode::NoConvergence,
+                                       "variance quadrature did not converge");
+      }
+      return Result<Scalar>::success(integral.value().value);
+    };
+    // In a remote tail, use y = a*(|z|-a). The density in y is
+    // proportional to exp(-y-y^2/(2*a^2)), avoiding cancellation in
+    // 1 + correction - shift^2. The omitted integrals beyond 80 are
+    // bounded by integrals of y^k exp(-y), k <= 2.
+    if ((alpha >= 5.0L || beta <= -5.0L) && std::isfinite(near)) {
+      const long double a = near;
+      const long double extent = std::min(80.0L, a * width);
+      if (!(extent > 0.0L)) {
+        return Result<Scalar>::failure(ErrorCode::NoConvergence,
+                                       "unresolved truncated tail width");
+      }
+      auto density = [a, extent](Scalar u) {
+        const long double y = extent * u;
+        const long double z = y / a;
+        return Result<Scalar>::success(
+            static_cast<Scalar>(std::exp(-y - z * z / 2.0L)));
+      };
+      auto mass = integrate(density);
+      if (!mass) {
+        return mass;
+      }
+      auto first = integrate([&](Scalar u) {
+        return Result<Scalar>::success(u * density(u).value());
+      });
+      if (!first) {
+        return first;
+      }
+      const Scalar center = first.value() / mass.value();
+      auto second = integrate([&](Scalar u) {
+        const Scalar delta = u - center;
+        return Result<Scalar>::success(delta * delta * density(u).value());
+      });
+      if (!second) {
+        return second;
+      }
+      const long double scale = (static_cast<long double>(p[1]) / a) * extent;
+      return finish(scale * scale * second.value() / mass.value());
+    }
     if (std::isfinite(alpha) && std::isfinite(beta) && width > 0.0L &&
         width * (1.0L + std::abs(near)) <= 128.0L) {
       auto density = [near, width](Scalar u) {
         const long double t = width * u;
         return Result<Scalar>::success(
             static_cast<Scalar>(std::exp(-near * t - t * t / 2.0L)));
-      };
-      std::uint64_t remaining = std::min<std::uint64_t>(
-          policy.iteration.max_evaluations, limits.evaluations);
-      auto integrate = [&](const UnaryFunction& function) -> Result<Scalar> {
-        Limits budget = limits;
-        budget.evaluations = remaining;
-        auto integral =
-            quadratureAdaptive(function, {0.0, 1.0}, policy.iteration, budget);
-        if (!integral) {
-          return Result<Scalar>::failure(
-              integral.status().code(),
-              std::string(integral.status().message()));
-        }
-        remaining -= integral.value().evaluations;
-        if (integral.value().termination != Termination::converged) {
-          return Result<Scalar>::failure(
-              ErrorCode::NoConvergence, "variance quadrature did not converge");
-        }
-        return Result<Scalar>::success(integral.value().value);
       };
       auto mass = integrate(density);
       if (!mass) {

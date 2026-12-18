@@ -76,6 +76,36 @@ void narrowTruncatedVariance() {
                 2.0e-11 * fixture.variance);
     }
   }
+  // Independent positive-integral references in the scaled tail coordinate
+  // y = a (z-a), with density proportional to exp(-y-y*y/(2*a*a)).
+  struct TailFixture {
+    Scalar lower;
+    Scalar variance;
+  };
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  for (const auto& fixture :
+       {TailFixture{8.0, 0.014324883443340910176},
+        TailFixture{20.0, 0.002463261615052163600},
+        TailFixture{40.0, 0.0006226683785913887735},
+        TailFixture{100.0, 0.00009994004994826345036},
+        TailFixture{200.0, 0.00002499625078104771828},
+        TailFixture{1000.0, 0.0000009999940000499994820}}) {
+    for (const bool reflected : {false, true}) {
+      const auto law =
+          truncatedNormal(0.0, 1.0, reflected ? -infinity : fixture.lower,
+                          reflected ? -fixture.lower : infinity);
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        continue;
+      }
+      const auto result = variance(law.value(), policy(), limits);
+      VSS_CHECK(result.hasValue());
+      if (result) {
+        VSS_CHECK(std::abs(result.value() - fixture.variance) <=
+                  2.0e-11 * fixture.variance);
+      }
+    }
+  }
   const auto ordinary = normal(0.0, 1.0);
   VSS_CHECK(ordinary.hasValue());
   if (!ordinary) {
