@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vss/math/Core.hpp>
@@ -440,9 +441,63 @@ void familyRestrictedOperationsRejectEmpiricalLaws() {
           .status()
           .code() == ErrorCode::InvalidDomain);
 }
+// Exercise flattened scalar, vector and matrix observations with unequal
+// masses. The independent two-atom covariance is p(1-p) (b-a)(b-a)^T.
+void empiricalShapeGrid() {
+  constexpr Limits limits{
+      .elements = 128U, .bytes = 8192U, .evaluations = 1000U};
+  const std::array<Index, 1> vectorShape{2U};
+  const std::array<Index, 2> matrixShape{2U, 2U};
+  const std::array<std::span<const Index>, 3> shapes{std::span<const Index>{},
+                                                     vectorShape, matrixShape};
+  const std::array<Index, 3> widths{1U, 2U, 4U};
+  for (Index cell = 0U; cell < widths.size(); ++cell) {
+    const Index width = widths.at(cell);
+    Matrix rows(2U, width, 0.0);
+    for (Index j = 0U; j < width; ++j) {
+      rows.at(0U, j) = static_cast<Scalar>(j);
+      rows.at(1U, j) = static_cast<Scalar>(3U * j + 2U);
+    }
+    const SampleView observations{
+        .rows = rows.view(), .observation_shape = shapes.at(cell), .valid = {}};
+    Vector masses(2U, 0.0);
+    masses.at(0U) = 1.0;
+    masses.at(1U) = 3.0;
+    const ConstVectorView massView = masses.view();
+    const statistics::WeightSpec weights{.rule = WeightRule::empirical,
+                                         .rowWeights = massView,
+                                         .componentWeights = std::nullopt,
+                                         .frequencyCounts = {}};
+    const auto law = empiricalJoint(observations, weights, limits);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    const auto m = mean(law.value(), probabilityPolicy(), limits);
+    const auto c =
+        probability::covariance(law.value(), probabilityPolicy(), limits);
+    VSS_CHECK(m.hasValue() && c.hasValue());
+    if (!m || !c) {
+      continue;
+    }
+    VSS_CHECK(law.value().dimension() == width);
+    for (Index i = 0U; i < width; ++i) {
+      const auto a = static_cast<Scalar>(i);
+      const auto b = static_cast<Scalar>(3U * i + 2U);
+      VSS_CHECK(std::abs(m.value().at(i) - (a + 3.0 * b) / 4.0) < 1.0e-14);
+      for (Index j = 0U; j < width; ++j) {
+        const auto delta = static_cast<Scalar>(2U * j + 2U);
+        VSS_CHECK(std::abs(c.value().at(i, j) - 0.1875 * (b - a) * delta) <
+                  1.0e-14);
+      }
+    }
+  }
+}
+
 } // namespace
 
 int main() {
+  empiricalShapeGrid();
   weightedTwoRowLawHasExactQueriesAndMoments();
   duplicateRowsZeroMassAndCopyOwnTheirData();
   constructorRejectsInvalidShapesMasksAndWeights();
