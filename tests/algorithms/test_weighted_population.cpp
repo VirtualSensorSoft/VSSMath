@@ -331,6 +331,112 @@ void fixedWeightCovarianceRejectsInvalidInputs() {
   VSS_CHECK(limited.status().code() == ErrorCode::ResourceLimit);
 }
 
+void acceptedWeightedEstimatorBoundaries() {
+  const Matrix channels = matrix({{2.0, 10.0}, {8.0, 20.0}});
+  const Matrix componentWeights = matrix({{1.0, 1.0}, {3.0, 0.0}});
+  const WeightSpec components{.rule = WeightRule::componentwise,
+                              .rowWeights = std::nullopt,
+                              .componentWeights = componentWeights.view(),
+                              .frequencyCounts = {}};
+  const auto componentMean =
+      weightedMean(sample(channels), components, limits());
+  VSS_CHECK(componentMean);
+  close(componentMean.value().value.at(0U), 13.0 / 2.0);
+  close(componentMean.value().value.at(1U), 10.0);
+  const auto support =
+      componentMean.value().diagnostics.coordinate_support.view();
+  VSS_CHECK(support.size() == 2U);
+  VSS_CHECK(support[0].positive == 2U && support[1].positive == 1U);
+
+  const Matrix opposite = matrix({{0.0, 0.0}, {6.0, -6.0}});
+  const Vector unequal = vector({1.0, 3.0});
+  const auto joint = weightedEmpiricalCovariance(sample(opposite),
+                                                 rowWeights(unequal), limits());
+  VSS_CHECK(joint);
+  close(joint.value().value.at(0U, 1U), -27.0 / 4.0);
+  const auto rejected =
+      weightedEmpiricalCovariance(sample(opposite), components, limits());
+  VSS_CHECK(!rejected && rejected.status().code() == ErrorCode::InvalidDomain);
+  const Vector negative = vector({1.0, -1.0});
+  const Vector zero = vector({0.0, 0.0});
+  const auto badCov = weightedEmpiricalCovariance(
+      sample(opposite), rowWeights(negative), limits());
+  const auto zeroCov =
+      weightedEmpiricalCovariance(sample(opposite), rowWeights(zero), limits());
+  VSS_CHECK(!badCov && badCov.status().code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(!zeroCov &&
+            zeroCov.status().code() == ErrorCode::InsufficientSamples);
+
+  const Matrix pair = matrix({{1.0}, {3.0}});
+  const auto badMean =
+      weightedMean(sample(pair), rowWeights(negative), limits());
+  const auto zeroMean = weightedMean(sample(pair), rowWeights(zero), limits());
+  const auto zeroFixed = unbiasedFixedWeightedCovariance(
+      sample(pair), fixedWeights(zero), limits());
+  VSS_CHECK(!badMean && badMean.status().code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(!zeroMean &&
+            zeroMean.status().code() == ErrorCode::InsufficientSamples);
+  VSS_CHECK(!zeroFixed &&
+            zeroFixed.status().code() == ErrorCode::InsufficientSamples);
+
+  const Matrix three = matrix({{-1.0}, {0.0}, {1.0}});
+  const Vector equal = vector({1.0, 1.0, 1.0});
+  const auto equalMean =
+      weightedMean(sample(three), rowWeights(equal), limits());
+  const auto equalCov =
+      weightedMeanCovariance(sample(three), fixedWeights(equal), limits());
+  VSS_CHECK(equalMean && equalCov);
+  close(equalMean.value().diagnostics.global.effective_count.value_or(-1.0),
+        3.0);
+  close(equalCov.value().value.at(0U, 0U), 1.0 / 3.0);
+  const Matrix two = matrix({{0.0}, {2.0}});
+  const auto unequalCov =
+      weightedMeanCovariance(sample(two), fixedWeights(unequal), limits());
+  VSS_CHECK(unequalCov);
+  close(unequalCov.value().value.at(0U, 0U), 5.0 / 4.0);
+  close(unequalCov.value().diagnostics.global.effective_count.value_or(-1.0),
+        8.0 / 5.0);
+
+  const Matrix five = matrix({{1.0}, {2.0}, {4.0}, {8.0}, {16.0}});
+  const Vector masses = vector({2.0, 3.0, 4.0, 5.0, 6.0});
+  const auto mean = weightedMean(sample(five), rowWeights(masses), limits());
+  const auto empirical =
+      weightedEmpiricalCovariance(sample(five), rowWeights(masses), limits());
+  const auto fixed = unbiasedFixedWeightedCovariance(
+      sample(five), fixedWeights(masses), limits());
+  VSS_CHECK(mean && empirical && fixed);
+  close(mean.value().value.at(0U), 8.0);
+  close(empirical.value().value.at(0U, 0U), 32.7);
+  close(fixed.value().value.at(0U, 0U), 1308.0 / 31.0);
+}
+
+void acceptedCrossCovarianceTransforms() {
+  const Matrix difference = matrix({{1.0, -1.0}});
+  const Matrix joint = matrix({{7.0, 2.0}, {2.0, 1.0}});
+  const auto recovered =
+      linearEstimateCovariance(difference.view(), joint.view(), limits());
+  VSS_CHECK(recovered);
+  close(recovered.value().at(0U, 0U), 4.0);
+  const Matrix transform = matrix({{1.0, 1.0}, {0.0, 1.0}});
+  const Matrix original = matrix({{4.0, 1.0}, {1.0, 1.0}});
+  const auto forward =
+      linearEstimateCovariance(transform.view(), original.view(), limits());
+  VSS_CHECK(forward);
+  close(forward.value().at(0U, 0U), 7.0);
+  close(forward.value().at(0U, 1U), 2.0);
+  close(forward.value().at(1U, 1U), 1.0);
+  const Matrix indefinite = matrix({{1.0, 2.0}, {2.0, 1.0}});
+  const auto invalid =
+      linearEstimateCovariance(difference.view(), indefinite.view(), limits());
+  VSS_CHECK(!invalid &&
+            invalid.status().code() == ErrorCode::NotPositiveSemidefinite);
+  const Matrix singular = matrix({{1.0, 1.0}, {1.0, 1.0}});
+  const auto zero =
+      linearEstimateCovariance(difference.view(), singular.view(), limits());
+  VSS_CHECK(zero);
+  close(zero.value().at(0U, 0U), 0.0);
+}
+
 void weightedMeanAndLinearEstimateCovariance() {
   const Matrix values = matrix({{1.0}, {2.0}, {4.0}, {8.0}, {16.0}});
   const Vector weights = vector({0.1, 0.15, 0.2, 0.25, 0.3});
@@ -712,6 +818,8 @@ int main() try {
   fixedWeightCovarianceHandlesExtremeWeightRatios();
   sharedBiasMonteCarloCoverageIsQualified();
   fixedWeightCovarianceRejectsInvalidInputs();
+  acceptedWeightedEstimatorBoundaries();
+  acceptedCrossCovarianceTransforms();
   weightedMeanAndLinearEstimateCovariance();
   rejectsMalformedInputsAndUnrepresentableCovariance();
   frequencyWeightedCovarianceMatchesReplicatedObservations();
