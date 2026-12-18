@@ -1702,7 +1702,7 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
             owen.status().code(), std::string(owen.status().message()));
       }
       Scalar cdf = std::exp(normalPair.value().log_cdf) - 2.0 * owen.value();
-      const Scalar roundoff = 16.0 * std::numeric_limits<Scalar>::epsilon();
+      const Scalar roundoff = std::max(4e-15, policy.abs_log_error);
       if (cdf < 0.0 && cdf >= -roundoff) {
         cdf = 0.0;
       }
