@@ -73,6 +73,21 @@ vss_math_add_algorithm_test(test_error_models
 vss_math_add_algorithm_test(test_sensitivity
                              algorithms/test_sensitivity.cpp
                              math.sensitivity)
+add_executable(test_c059_normal_student_p08 algorithms/test_c059_normal_student_p08.cpp)
+set_target_properties(test_c059_normal_student_p08 PROPERTIES CXX_EXTENSIONS OFF)
+target_link_libraries(test_c059_normal_student_p08 PRIVATE VirtualSensorSoft::math)
+target_include_directories(test_c059_normal_student_p08 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/support")
+vss_math_enable_warnings(test_c059_normal_student_p08)
+vss_math_enable_clang_tidy(test_c059_normal_student_p08)
+if(VSS_MATH_ENABLE_SANITIZERS)
+  vss_math_enable_sanitizers(test_c059_normal_student_p08)
+endif()
+vss_math_enable_coverage(test_c059_normal_student_p08)
+foreach(cell RANGE 0 8)
+  add_test(NAME math.probability.c059_normal_student_p08.${cell}
+           COMMAND test_c059_normal_student_p08 ${cell})
+  set_tests_properties(math.probability.c059_normal_student_p08.${cell} PROPERTIES LABELS ci-extended)
+endforeach()
 vss_math_add_algorithm_test(test_complex_linear_algebra
                              algorithms/test_complex_linear_algebra.cpp
                              math.complex_linear_algebra)
