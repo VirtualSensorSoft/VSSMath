@@ -1,3 +1,4 @@
+#include "SamplingQualification.hpp"
 #include "Test.hpp"
 
 #include <array>
@@ -19,7 +20,7 @@
 namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
-constexpr Index draws = 131072U;
+
 constexpr Scalar delta = 0.008444020861;
 constexpr Scalar referenceError = 1.0e-8;
 constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
@@ -46,6 +47,9 @@ Scalar normalCdf(Scalar x) {
 }
 
 void qualify(Index cell) {
+  if (!sampling_qualification::includes(250U + cell)) {
+    return;
+  }
   constexpr std::array<Index, 3> dimensions{1U, 2U, 4U};
   const Index d = dimensions.at(cell / 3U);
   const Index kind = cell % 3U;
@@ -117,7 +121,7 @@ void qualify(Index cell) {
     }
     ++counts.at(slot).at(bin);
   };
-  for (Index n = 0U; n < draws; ++n) {
+  for (Index n = 0U; n < sampling_qualification::settings().draws; ++n) {
     const auto a = multivariateNormalSample(
         law.value(), rng, probability,
         {.elements = 128U, .bytes = 4096U, .evaluations = 10000U});
@@ -163,10 +167,14 @@ void qualify(Index cell) {
     if (total == 0U) {
       continue; // deterministic or unused projection
     }
-    VSS_CHECK(total == draws);
-    for (const Index count : projectionCounts) {
-      VSS_CHECK(std::abs((static_cast<Scalar>(count) / draws) - (1.0 / 16.0)) <=
-                delta + referenceError);
+    VSS_CHECK(total == sampling_qualification::settings().draws);
+    if (sampling_qualification::full()) {
+      for (const Index count : projectionCounts) {
+        VSS_CHECK(std::abs((static_cast<Scalar>(count) /
+                            static_cast<Scalar>(
+                                sampling_qualification::settings().draws)) -
+                           (1.0 / 16.0)) <= delta + referenceError);
+      }
     }
   }
   const auto next = expected.next();
@@ -175,24 +183,15 @@ void qualify(Index cell) {
 } // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 2) {
-    VSS_CHECK(false);
+  if (!sampling_qualification::settings(argc, argv).valid) {
     return 1;
   }
-  const std::span<char*> args(argv, static_cast<std::size_t>(argc));
-  const std::string_view input(args[1]);
-  constexpr std::array<std::string_view, 9> cells{"0", "1", "2", "3", "4",
-                                                  "5", "6", "7", "8"};
-  Index cell = 0U;
-  while (cell < cells.size() && cells.at(cell) != input) {
-    ++cell;
-  }
-  if (cell == cells.size()) {
-    VSS_CHECK(false);
+  const auto selected = sampling_qualification::settings().selected;
+  if (selected < 250U || selected > 258U) {
     return 1;
   }
   try {
-    qualify(cell);
+    qualify(selected - 250U);
   } catch (...) {
     VSS_CHECK(false);
   }
