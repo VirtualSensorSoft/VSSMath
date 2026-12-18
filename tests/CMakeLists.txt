@@ -28,9 +28,9 @@ vss_math_add_test(test_array unit/test_array.cpp math.array)
 vss_math_add_test(test_tolerance unit/test_tolerance.cpp math.tolerance)
 vss_math_add_test(test_platform_contract unit/test_platform_contract.cpp
                   math.platform_contract)
-vss_math_add_algorithm_test(test_c059_reflected_kde
-                             algorithms/test_c059_reflected_kde.cpp
-                             math.probability.c059_reflected_kde)
+vss_math_add_algorithm_test(test_reflected_kde
+                             algorithms/test_reflected_kde.cpp
+                             math.probability.reflected_kde)
 vss_math_add_algorithm_test(test_factorization_options
                              unit/test_factorization_options.cpp
                              math.factorization_options PRIVATE_DETAIL)
