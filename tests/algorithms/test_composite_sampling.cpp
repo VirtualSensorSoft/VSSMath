@@ -1,3 +1,4 @@
+#include "SamplingQualification.hpp"
 #include "Test.hpp"
 
 #include <array>
@@ -15,7 +16,7 @@
 namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
-constexpr Index draws = 131072U;
+
 constexpr Index bins = 16U;
 constexpr Scalar delta = 0.008444020861;
 constexpr Scalar referenceError = 1.0e-8;
@@ -40,6 +41,9 @@ Scalar referenceCdf(Scalar x, bool convolution) {
 }
 
 void qualify(bool convolution) {
+  if (!sampling_qualification::includes(convolution ? 241U : 240U)) {
+    return;
+  }
   const auto left = normal(convolution ? 0.0 : -3.0, convolution ? 1.0 : 0.5);
   const auto right = convolution ? bernoulli(0.35) : normal(3.0, 1.0);
   const auto unused = normal(100.0, 1.0);
@@ -79,7 +83,7 @@ void qualify(bool convolution) {
   Rng replay = rng;
   Rng expected = rng;
   std::array<Index, bins> counts{};
-  for (Index i = 0U; i < draws; ++i) {
+  for (Index i = 0U; i < sampling_qualification::settings().draws; ++i) {
     const auto a = sample(law.value(), rng, policy);
     const auto b = sample(law.value(), replay, policy);
     VSS_CHECK(a && b);
@@ -101,9 +105,13 @@ void qualify(bool convolution) {
       static_cast<void>(expected.next());
     }
   }
-  for (const Index count : counts) {
-    VSS_CHECK(std::abs((static_cast<Scalar>(count) / draws) - (1.0 / bins)) <=
-              delta + referenceError);
+  if (sampling_qualification::full()) {
+    for (const Index count : counts) {
+      VSS_CHECK(std::abs((static_cast<Scalar>(count) /
+                          static_cast<Scalar>(
+                              sampling_qualification::settings().draws)) -
+                         (1.0 / bins)) <= delta + referenceError);
+    }
   }
   const auto next = expected.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
@@ -111,18 +119,16 @@ void qualify(bool convolution) {
 } // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 2) {
-    VSS_CHECK(false);
+  if (!sampling_qualification::settings(argc, argv).valid) {
     return 1;
   }
-  const std::span<char*> arguments(argv, static_cast<std::size_t>(argc));
-  const std::string_view cell(arguments[1]);
-  if (cell != "0" && cell != "1") {
-    VSS_CHECK(false);
+  const auto selected = sampling_qualification::settings().selected;
+  if (selected < 240U || selected > 241U) {
     return 1;
   }
   try {
-    qualify(cell == "1");
+    qualify(false);
+    qualify(true);
   } catch (...) {
     VSS_CHECK(false);
   }

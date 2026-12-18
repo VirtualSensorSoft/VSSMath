@@ -10,7 +10,6 @@ from pathlib import Path
 
 EXPECTED_SHARED = {
     *(f"math.probability.composite_sampling.{cell}" for cell in range(2)),
-    *(f"math.probability.c059_beta_p08.{cell}" for cell in range(16)),
     "math.qualified_baseline_staging_policy",
     "math.algorithm_qualification_policy",
     "math.algorithm_comparison",
@@ -42,6 +41,27 @@ def main() -> int:
     full_normal = selected(build, "-LE", "^ci-once-per-full$")
     shared = selected(build, "-L", "^ci-once-per-full$")
 
+    qualification = selected(build, "-L", "^statistical-qualification$")
+    regression = selected(build, "-L", "^sampling-regression$")
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "sampling-cells.json").read_text())
+    expected = {
+        f"math.probability.{name}.sampling"
+        for cells in manifest.values() for name in cells.values()
+    }
+    if not expected or len(expected) != sum(map(len, manifest.values())):
+        raise SystemExit("empty or duplicate sampling cell inventory")
+    for mode, tests in (("full", qualification), ("regression", regression)):
+        wanted = {f"{name}.{mode}" for name in expected}
+        if set(tests) != wanted:
+            raise SystemExit(f"{mode} selection mismatch: missing={sorted(wanted-set(tests))}, extra={sorted(set(tests)-wanted)}")
+        for family, cells in manifest.items():
+            for cell, name in cells.items():
+                test = tests[f"math.probability.{name}.sampling.{mode}"]
+                command = test.get("command", [])
+                if command and (len(command) != 3 or Path(command[0]).name != f"test_{family}_sampling" or command[1:] != [mode, cell]):
+                    raise SystemExit(f"incorrect sampling command: {name} {mode}")
+    if set(qualification) & set(regression):
+        raise SystemExit("duplicate qualification and regression selection")
     if not all_tests:
         raise SystemExit("no CTest tests were registered")
     if set(shared) != EXPECTED_SHARED:

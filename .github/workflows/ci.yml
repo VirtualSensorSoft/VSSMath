@@ -131,7 +131,15 @@ jobs:
       - name: Test compiler and standard-library evidence capture
         run: bash tests/policy/test_standard_library_evidence.sh '${{ matrix.compiler }}'
       - name: Run full compiler tests
-        run: ctest --test-dir build --output-on-failure --output-junit build/acceptance/ctest.xml -LE '^ci-once-per-full$'
+        run: ctest --test-dir build --output-on-failure --output-junit build/acceptance/ctest.xml -LE '^(ci-once-per-full|statistical-qualification|sampling-regression)$'
+      - name: Run bounded sampling regressions
+        if: ${{ matrix.sanitizers == 'ON' }}
+        run: ctest --test-dir build --output-on-failure --no-tests=error -L '^sampling-regression$'
+      - name: Run full statistical qualification
+        if: ${{ matrix.profile == 'gcc-release' }}
+        run: |
+          python3 tests/policy/check_full_ctest_selection.py build
+          ctest --test-dir build --output-on-failure --no-tests=error -L '^statistical-qualification$' --output-junit build/acceptance/statistical.xml
       - name: Record compiler cache statistics
         if: always()
         env:
@@ -406,7 +414,7 @@ jobs:
       - name: Build production, test, and benchmark code with clang-tidy
         run: cmake --build build-analysis --parallel 2
       - name: Run analyzed test suite
-        run: ctest --test-dir build-analysis --output-on-failure -LE '^ci-once-per-full$'
+        run: ctest --test-dir build-analysis --output-on-failure -LE '^(ci-once-per-full|statistical-qualification|sampling-regression)$'
       - name: Run policy checks
         run: |
           ./scripts/check-conformance-record.sh --root . --record docs/development/conformance-record.tsv
@@ -447,7 +455,7 @@ jobs:
       - name: Run full coverage tests and report
         run: |
           find build-coverage -name '*.gcda' -delete
-          ctest --test-dir build-coverage --output-on-failure -LE '^ci-once-per-full$'
+          ctest --test-dir build-coverage --output-on-failure -LE '^(ci-once-per-full|statistical-qualification|sampling-regression)$'
           cmake --build build-coverage --target coverage-report --parallel 2
       - name: Upload coverage report
         if: always()
