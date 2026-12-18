@@ -5028,8 +5028,8 @@ Result<Scalar> DistributionEngine::variance(const Distribution& law,
     auto integrate = [&](const UnaryFunction& function) -> Result<Scalar> {
       Limits budget = limits;
       budget.evaluations = remaining;
-      auto integral = quadratureAdaptive(
-          function, {.lower = 0.0, .upper = 1.0}, policy.iteration, budget);
+      auto integral = quadratureAdaptive(function, {.lower = 0.0, .upper = 1.0},
+                                         policy.iteration, budget);
       if (!integral) {
         return Result<Scalar>::failure(
             integral.status().code(), std::string(integral.status().message()));
