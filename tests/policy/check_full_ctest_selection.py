@@ -10,6 +10,7 @@ from pathlib import Path
 
 EXPECTED_SHARED = {
     *(f"math.probability.joint_normal_sampling.{cell}" for cell in range(9)),
+    *(f"math.probability.c059_beta_p08.{cell}" for cell in range(16)),
     "math.qualified_baseline_staging_policy",
     "math.algorithm_qualification_policy",
     "math.algorithm_comparison",

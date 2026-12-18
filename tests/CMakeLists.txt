@@ -213,9 +213,20 @@ vss_math_add_algorithm_test(test_c059_location_scale_p08
 vss_math_add_algorithm_test(test_population_statistics
                              algorithms/test_population_statistics.cpp
                              math.population_statistics)
-vss_math_add_algorithm_test(test_c059_beta_p08
-                             algorithms/test_c059_beta_p08.cpp
-                             math.probability.c059_beta_p08)
+add_executable(test_c059_beta_p08 algorithms/test_c059_beta_p08.cpp)
+set_target_properties(test_c059_beta_p08 PROPERTIES CXX_EXTENSIONS OFF)
+target_link_libraries(test_c059_beta_p08 PRIVATE VirtualSensorSoft::math)
+target_include_directories(test_c059_beta_p08 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/support")
+vss_math_enable_warnings(test_c059_beta_p08)
+vss_math_enable_clang_tidy(test_c059_beta_p08)
+if(VSS_MATH_ENABLE_SANITIZERS)
+  vss_math_enable_sanitizers(test_c059_beta_p08)
+endif()
+vss_math_enable_coverage(test_c059_beta_p08)
+foreach(cell RANGE 0 15)
+  add_test(NAME math.probability.c059_beta_p08.${cell} COMMAND test_c059_beta_p08 ${cell})
+  set_tests_properties(math.probability.c059_beta_p08.${cell} PROPERTIES LABELS "ci-extended;ci-once-per-full")
+endforeach()
 vss_math_add_algorithm_test(test_robust_statistics
                              algorithms/test_robust_statistics.cpp
                              math.robust_statistics)
