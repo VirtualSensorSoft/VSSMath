@@ -17,6 +17,7 @@
 #include <vss/math/SampleView.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/covariance/PropagationResult.hpp>
+#include <vss/math/statistics/Cumulants.hpp>
 #include <vss/math/statistics/Moments.hpp>
 #include <vss/math/statistics/Weighted.hpp>
 
@@ -370,6 +371,23 @@ void finiteLawCovarianceAndCumulant() {
   close(static_cast<Scalar>(q.value()), 292.0L / 81.0L);
   close(static_cast<Scalar>(centralFourth.value()), 146.0L / 27.0L);
   close(static_cast<Scalar>(cumulant.value()), -146.0L / 27.0L);
+  const Matrix population = matrix(atoms);
+  const WeightSpec equal{.rule = WeightRule::unweighted,
+                         .rowWeights = std::nullopt,
+                         .componentWeights = std::nullopt,
+                         .frequencyCounts = {}};
+  const auto moments = estimateCentralMoments(
+      sample(population), equal, CenterSpec{},
+      MomentRequest{.orders = 0x0aU,
+                    .representation = MomentRepresentation::dense,
+                    .selected = {},
+                    .contraction = std::nullopt},
+      ample());
+  VSS_CHECK(moments);
+  const auto cumulants =
+      centralMomentsToCumulants(moments.value(), denseFourth(), ample());
+  VSS_CHECK(cumulants);
+  close(at(cumulants.value(), Tuple{0U, 0U, 1U, 1U}), cumulant.value());
 
   const std::array<Fraction, 4U> weights{Fraction{1}, Fraction{2}, Fraction{3},
                                          Fraction{4}};
