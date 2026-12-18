@@ -87,6 +87,17 @@ void acceptedResamplingContracts() {
   VSS_CHECK(!weakResult &&
             weakResult.status().code() == ErrorCode::InvalidDomain);
   const Vector interior{std::array<Scalar, 5>{0.125, 0.25, 0.25, 0.25, 0.125}};
+  const ResampleSpec interiorStop{.up = 1U,
+                                  .down = 2U,
+                                  .taps = interior.view(),
+                                  .boundary = Extension::reject,
+                                  .passband_end = 0.0,
+                                  .stopband_start = 0.25,
+                                  .max_ripple = 0.2,
+                                  .max_stopband_gain = 0.1};
+  const auto rejectedInterior = resample(source, interiorStop, ample);
+  VSS_CHECK(!rejectedInterior &&
+            rejectedInterior.status().code() == ErrorCode::InvalidDomain);
   const auto peak = detail::certifyResponse(interior.view(), 1U, 0.0, 0.3, 0.2,
                                             0.1, true, ample);
   VSS_CHECK(peak.code() == ErrorCode::InvalidDomain);
