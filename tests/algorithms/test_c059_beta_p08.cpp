@@ -172,8 +172,9 @@ void qualifyBeta(Index cell) {
   if (cell >= shapes.size() * shapes.size()) {
     return;
   }
-  qualify(beta(shapes.at(cell / shapes.size()), shapes.at(cell % shapes.size())),
-          cell, 145U + cell);
+  qualify(
+      beta(shapes.at(cell / shapes.size()), shapes.at(cell % shapes.size())),
+      cell, 145U + cell);
 }
 } // namespace
 int main(int argc, char** argv) {
@@ -184,7 +185,7 @@ int main(int argc, char** argv) {
   const std::span<char*> arguments(argv, static_cast<std::size_t>(argc));
   const std::string_view argument(arguments[1]);
   constexpr std::array<std::string_view, 16> cells{
-      "0", "1", "2", "3", "4", "5", "6", "7",
+      "0", "1", "2",  "3",  "4",  "5",  "6",  "7",
       "8", "9", "10", "11", "12", "13", "14", "15"};
   Index cell = 0U;
   while (cell < cells.size() && cells.at(cell) != argument) {
