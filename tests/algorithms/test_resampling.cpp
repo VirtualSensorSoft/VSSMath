@@ -12,8 +12,10 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <iostream>
 #include <limits>
 #include <span>
@@ -26,12 +28,14 @@ namespace {
 using namespace vss::math;
 using namespace vss::math::signal;
 void acceptedResamplingContracts() {
-  constexpr Limits ample{
-      .elements = 1U << 22U, .bytes = 64U * 1024U * 1024U, .evaluations = 0U};
+  constexpr Limits ample{.elements = 1U << 22U,
+                         .bytes = std::size_t{64U} * 1024U * 1024U,
+                         .evaluations = 0U};
   const Vector times{std::array<Scalar, 4>{0.0, 1.0, 2.0, 3.0}};
   Matrix rows(4U, 1U);
-  for (Index i = 0U; i < 4U; ++i)
+  for (Index i = 0U; i < 4U; ++i) {
     rows.at(i, 0U) = static_cast<Scalar>(i + 1U);
+  }
   const SeriesView source(times.view(), rows.view(), {}, 1.0);
   const Vector identity{std::array<Scalar, 1>{1.0}};
   const ResampleSpec unit{.up = 1U,
@@ -68,8 +72,8 @@ void acceptedResamplingContracts() {
                                                  3.0, 3.5, 4.0};
   for (Index i = 0U; i < 7U; ++i) {
     VSS_CHECK(phases.value().times.at(i) == static_cast<Scalar>(i) / 2.0);
-    VSS_CHECK(phases.value().valid.view()[i] == expectedMask[i]);
-    VSS_CHECK(phases.value().rows.at(i, 0U) == expectedValues[i]);
+    VSS_CHECK(phases.value().valid.view()[i] == expectedMask.at(i));
+    VSS_CHECK(phases.value().rows.at(i, 0U) == expectedValues.at(i));
   }
   auto insufficient = twice;
   insufficient.max_stopband_gain = 0.49;
@@ -91,16 +95,17 @@ void acceptedResamplingContracts() {
   VSS_CHECK(exhausted.code() == ErrorCode::NoConvergence);
   // Locate the exact simultaneous allocation threshold for this fixed
   // certificate.
-  std::size_t lo = 0U, hi = ample.bytes;
+  std::size_t lo = 0U;
+  std::size_t hi = ample.bytes;
   while (lo < hi) {
-    const auto mid = lo + (hi - lo) / 2U;
+    const auto mid = lo + ((hi - lo) / 2U);
     auto budget = ample;
     budget.bytes = mid;
     const auto status = detail::certifyResponse(binomial.view(), 1U, 0.0, 0.25,
                                                 0.0, 0.5, true, budget);
-    if (status.ok())
+    if (status.ok()) {
       hi = mid;
-    else {
+    } else {
       VSS_CHECK(status.code() == ErrorCode::ResourceLimit);
       lo = mid + 1U;
     }
@@ -120,13 +125,13 @@ void acceptedResamplingContracts() {
   lo = 0U;
   hi = ample.bytes;
   while (lo < hi) {
-    const auto mid = lo + (hi - lo) / 2U;
+    const auto mid = lo + ((hi - lo) / 2U);
     auto budget = ample;
     budget.bytes = mid;
     const auto result = decimate(source, 2U, binomial.view(), budget);
-    if (result)
+    if (result) {
       hi = mid;
-    else {
+    } else {
       VSS_CHECK(result.status().code() == ErrorCode::ResourceLimit);
       lo = mid + 1U;
     }
@@ -177,7 +182,7 @@ void acceptedResamplingContracts() {
   constexpr std::array<Scalar, 3> density{64.0, 16.0, 4.0};
   Scalar integral = 0.0;
   for (Index i = 0U; i < 3U; ++i) {
-    VSS_CHECK(std::abs(spectrum.value().power.at(i) - density[i]) < 1.0e-12);
+    VSS_CHECK(std::abs(spectrum.value().power.at(i) - density.at(i)) < 1.0e-12);
     integral += spectrum.value().power.at(i) * spectrum.value().step;
   }
   VSS_CHECK(std::abs(integral - 21.0) < 1.0e-12);
@@ -191,7 +196,7 @@ void acceptedResamplingContracts() {
 }
 } // namespace
 
-int main() {
+int main() try {
   acceptedResamplingContracts();
   using namespace vss::math;
   using namespace vss::math::signal;
@@ -590,4 +595,7 @@ int main() {
     return 1;
   }
   return 0;
+} catch (const std::exception& error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }
