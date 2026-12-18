@@ -1,3 +1,4 @@
+#include "SamplingQualification.hpp"
 #include "Test.hpp"
 
 #include <array>
@@ -5,8 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <span>
-#include <string_view>
 #include <vss/math/Core.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/Result.hpp>
@@ -15,7 +14,7 @@
 namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
-constexpr Index draws = 131072U;
+
 constexpr Index bins = 16U;
 constexpr Index maxExperiments = 4096U;
 constexpr Scalar delta = 0.008444020861;
@@ -131,6 +130,9 @@ constexpr std::array<std::array<Scalar, 15>, 16> betaQuantiles{{
 
 void qualify(const Result<Distribution>& law, Index shapeIndex,
              Index experiment) {
+  if (!sampling_qualification::includes(experiment)) {
+    return;
+  }
   VSS_CHECK(law.hasValue() && experiment < maxExperiments);
   if (!law || experiment >= maxExperiments) {
     return;
@@ -143,7 +145,7 @@ void qualify(const Result<Distribution>& law, Index shapeIndex,
   Rng replay(rootSeed + experiment);
   Rng expectedState(rootSeed + experiment);
   std::array<Index, bins> counts{};
-  for (Index i = 0U; i < draws; ++i) {
+  for (Index i = 0U; i < sampling_qualification::settings().draws; ++i) {
     const auto value = sample(law.value(), rng, policy);
     const auto repeated = sample(law.value(), replay, policy);
     VSS_CHECK(value.hasValue() && repeated.hasValue());
@@ -159,44 +161,39 @@ void qualify(const Result<Distribution>& law, Index shapeIndex,
     ++counts.at(bin);
     static_cast<void>(expectedState.next());
   }
-  for (const Index count : counts) {
-    VSS_CHECK(std::abs((static_cast<Scalar>(count) / draws) - (1.0 / bins)) <=
-              delta + referenceError);
+  if (sampling_qualification::full()) {
+    for (const Index count : counts) {
+      VSS_CHECK(std::abs((static_cast<Scalar>(count) /
+                          static_cast<Scalar>(
+                              sampling_qualification::settings().draws)) -
+                         (1.0 / bins)) <= delta + referenceError);
+    }
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
 }
-void qualifyBeta(Index cell) {
+void qualifyBeta() {
   constexpr std::array<Scalar, 4> shapes{0.25, 1.0, 2.0, 16.0};
-  VSS_CHECK(cell < shapes.size() * shapes.size());
-  if (cell >= shapes.size() * shapes.size()) {
-    return;
+  Index experiment = 145U;
+  for (Index i = 0U; i < shapes.size(); ++i) {
+    for (Index j = 0U; j < shapes.size(); ++j) {
+      qualify(beta(shapes.at(i), shapes.at(j)), (i * shapes.size()) + j,
+              experiment++);
+    }
   }
-  qualify(
-      beta(shapes.at(cell / shapes.size()), shapes.at(cell % shapes.size())),
-      cell, 145U + cell);
+  VSS_CHECK(experiment <= maxExperiments);
 }
 } // namespace
 int main(int argc, char** argv) {
-  if (argc != 2) {
-    VSS_CHECK(false);
+  if (!sampling_qualification::settings(argc, argv).valid) {
     return 1;
   }
-  const std::span<char*> arguments(argv, static_cast<std::size_t>(argc));
-  const std::string_view argument(arguments[1]);
-  constexpr std::array<std::string_view, 16> cells{
-      "0", "1", "2",  "3",  "4",  "5",  "6",  "7",
-      "8", "9", "10", "11", "12", "13", "14", "15"};
-  Index cell = 0U;
-  while (cell < cells.size() && cells.at(cell) != argument) {
-    ++cell;
-  }
-  if (cell == cells.size()) {
-    VSS_CHECK(false);
+  if (!((sampling_qualification::settings().selected >= 145U &&
+         sampling_qualification::settings().selected <= 160U))) {
     return 1;
   }
   try {
-    qualifyBeta(cell);
+    qualifyBeta();
   } catch (...) {
     VSS_CHECK(false);
   }

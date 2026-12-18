@@ -129,7 +129,9 @@ done
 require_job_condition gcc-debug-fast "github.repository != 'VirtualSensorSoft/VSSMath'" \
   'fast GCC job must remain limited to fork pushes and manual fast runs'
 require_workflow_text "ctest --test-dir build --output-on-failure --output-junit build/acceptance/ctest-fast.xml -LE '^ci-extended$'" 'fast tests must exclude the ci-extended selection'
-require_workflow_text "-LE '^ci-once-per-full$'" 'normal full lanes must exclude once-per-full tests'
+require_workflow_text "-LE '^(ci-once-per-full|statistical-qualification|sampling-regression)$'" 'normal lanes must exclude dedicated tests'
+require_workflow_text "-L '^sampling-regression$'" 'sanitizer sampling regressions are required'
+require_workflow_text "-L '^statistical-qualification$'" 'full statistical qualification is required'
 require_workflow_text "-L '^ci-once-per-full$'" 'one shared full-suite lane must select once-per-full tests'
 require_workflow_text 'bash scripts/record-standard-library.sh' 'compiler/standard-library evidence capture step is missing'
 require_workflow_text 'bash tests/policy/test_standard_library_evidence.sh' 'compiler/standard-library evidence self-check is missing'
