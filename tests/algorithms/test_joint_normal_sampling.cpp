@@ -13,6 +13,7 @@
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/VectorView.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
+#include <vss/math/probability/Distribution.hpp>
 #include <vss/math/probability/Gaussian.hpp>
 
 namespace {
@@ -51,25 +52,34 @@ void qualify(Index cell) {
   std::array<Scalar, 4> center{};
   const auto location = ConstVectorView::create(std::span(center).first(d), d);
   VSS_CHECK(location);
-  if (!location)
+  if (!location) {
     return;
+  }
   Matrix covariance(d, d, 0.0);
   Scalar projectionVariance = 0.0;
   for (Index i = 0U; i < d; ++i) {
     for (Index j = 0U; j < d; ++j) {
       // Diagonal, rotated positive definite, and rank-one supported laws.
-      const Scalar entry = kind == 0U   ? (i == j ? 1.0 : 0.0)
-                           : kind == 1U ? (i == j ? 2.0 : 1.0)
-                                        : 1.0;
+      Scalar entry = 1.0;
+      if (kind == 0U) {
+        entry = 0.0;
+        if (i == j) {
+          entry = 1.0;
+        }
+      } else if (kind == 1U && i == j) {
+        entry = 2.0;
+      }
       covariance.at(i, j) = entry;
       projectionVariance += entry;
     }
   }
-  const auto law = multivariateNormal(location.value(), covariance.view(),
-                                      solve, {128U, 4096U, 10000U});
+  const auto law = multivariateNormal(
+      location.value(), covariance.view(), solve,
+      {.elements = 128U, .bytes = 4096U, .evaluations = 10000U});
   VSS_CHECK(law);
-  if (!law)
+  if (!law) {
     return;
+  }
   const Index rank = kind == 2U ? 1U : d;
   VSS_CHECK(law.value().supportRank() == rank);
   std::array<Scalar, 15> boundaries{};
@@ -79,10 +89,11 @@ void qualify(Index cell) {
     Scalar hi = 8.0;
     for (Index k = 0U; k < 64U; ++k) {
       const Scalar mid = (lo + hi) * 0.5;
-      if (normalCdf(mid) < p)
+      if (normalCdf(mid) < p) {
         lo = mid;
-      else
+      } else {
         hi = mid;
+      }
     }
     boundaries.at(j) = (lo + hi) * 0.5;
     VSS_CHECK(std::abs(normalCdf(boundaries.at(j)) - p) < 1.0e-14);
@@ -101,27 +112,33 @@ void qualify(Index cell) {
     }
     const Scalar standardized = value / std::sqrt(variance);
     Index bin = 0U;
-    while (bin < boundaries.size() && boundaries.at(bin) < standardized)
+    while (bin < boundaries.size() && boundaries.at(bin) < standardized) {
       ++bin;
+    }
     ++counts.at(slot).at(bin);
   };
   for (Index n = 0U; n < draws; ++n) {
-    const auto a = multivariateNormalSample(law.value(), rng, probability,
-                                            {128U, 4096U, 10000U});
-    const auto b = multivariateNormalSample(law.value(), replay, probability,
-                                            {128U, 4096U, 10000U});
+    const auto a = multivariateNormalSample(
+        law.value(), rng, probability,
+        {.elements = 128U, .bytes = 4096U, .evaluations = 10000U});
+    const auto b = multivariateNormalSample(
+        law.value(), replay, probability,
+        {.elements = 128U, .bytes = 4096U, .evaluations = 10000U});
     VSS_CHECK(a && b);
-    if (!a || !b)
+    if (!a || !b) {
       return;
+    }
     VSS_CHECK(a.value().size() == d && b.value().size() == d);
-    if (a.value().size() != d || b.value().size() != d)
+    if (a.value().size() != d || b.value().size() != d) {
       return;
+    }
     Scalar projection = 0.0;
     for (Index i = 0U; i < d; ++i) {
       const Scalar x = a.value().at(i);
       VSS_CHECK(std::isfinite(x) && x == b.value().at(i));
-      if (!std::isfinite(x))
+      if (!std::isfinite(x)) {
         return;
+      }
       projection += x;
       countProjection(1U + i, x, covariance.at(i, i));
     }
@@ -130,23 +147,27 @@ void qualify(Index cell) {
     for (Index i = 0U; i < d; ++i) {
       for (Index j = i + 1U; j < d; ++j) {
         const Scalar variance = covariance.at(i, i) + covariance.at(j, j) -
-                                2.0 * covariance.at(i, j);
+                                (2.0 * covariance.at(i, j));
         countProjection(slot++, a.value().at(i) - a.value().at(j), variance);
       }
     }
-    for (Index k = 0U; k < rank; ++k)
+    for (Index k = 0U; k < rank; ++k) {
       static_cast<void>(expected.next());
+    }
   }
   for (const auto& projectionCounts : counts) {
     Index total = 0U;
-    for (const Index count : projectionCounts)
+    for (const Index count : projectionCounts) {
       total += count;
-    if (total == 0U)
+    }
+    if (total == 0U) {
       continue; // deterministic or unused projection
+    }
     VSS_CHECK(total == draws);
-    for (const Index count : projectionCounts)
-      VSS_CHECK(std::abs(static_cast<Scalar>(count) / draws - 1.0 / 16.0) <=
+    for (const Index count : projectionCounts) {
+      VSS_CHECK(std::abs((static_cast<Scalar>(count) / draws) - (1.0 / 16.0)) <=
                 delta + referenceError);
+    }
   }
   const auto next = expected.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
@@ -163,8 +184,9 @@ int main(int argc, char** argv) {
   constexpr std::array<std::string_view, 9> cells{"0", "1", "2", "3", "4",
                                                   "5", "6", "7", "8"};
   Index cell = 0U;
-  while (cell < cells.size() && cells.at(cell) != input)
+  while (cell < cells.size() && cells.at(cell) != input) {
     ++cell;
+  }
   if (cell == cells.size()) {
     VSS_CHECK(false);
     return 1;
