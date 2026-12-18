@@ -1702,7 +1702,7 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
             owen.status().code(), std::string(owen.status().message()));
       }
       Scalar cdf = std::exp(normalPair.value().log_cdf) - 2.0 * owen.value();
-      const Scalar roundoff = 16.0 * std::numeric_limits<Scalar>::epsilon();
+      const Scalar roundoff = std::max(4e-15, policy.abs_log_error);
       if (cdf < 0.0 && cdf >= -roundoff) {
         cdf = 0.0;
       }
@@ -2232,6 +2232,36 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
     }
     const Scalar k = std::floor(x);
     const bool integerCoordinate = x == k;
+    // The geometric CDF has exact dyadic steps for representable powers.
+    if (successes == 1.0) {
+      const Scalar survival = std::pow(1.0 - probability, k + 1.0);
+      const Scalar logSurvival = (k + 1.0) * std::log1p(-probability);
+      const Scalar cdf =
+          survival > 0.9 ? -std::expm1(logSurvival) : 1.0 - survival;
+      const Scalar logMass =
+          std::log(probability) + k * std::log1p(-probability);
+      return Result<TailValues>::success(
+          {integerCoordinate ? std::exp(logMass) : 0.0,
+           integerCoordinate ? logMass : negativeInfinity,
+           cdf,
+           survival,
+           {std::log(-std::expm1(logSurvival)), logSurvival},
+           integerCoordinate});
+    }
+    // The first step is p^r. Compute it directly to preserve exact
+    // representable boundaries such as sqrt(0.25) = 0.5.
+    if (k == 0.0) {
+      const Scalar first = std::pow(probability, successes);
+      const Scalar logFirst = successes * std::log(probability);
+      const Scalar logComplement = std::log(-std::expm1(logFirst));
+      return Result<TailValues>::success(
+          {integerCoordinate ? first : 0.0,
+           integerCoordinate ? logFirst : negativeInfinity,
+           first,
+           -std::expm1(logFirst),
+           {logFirst, logComplement},
+           integerCoordinate});
+    }
     auto lower = incompleteBeta(successes, k + 1.0, probability, policy);
     auto upper = incompleteBeta(k + 1.0, successes, 1.0 - probability, policy);
     if (!lower || !upper) {
