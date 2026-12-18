@@ -339,6 +339,14 @@ void whiteningAndMahalanobis() {
   VSS_CHECK(!offSupportDistance.hasValue());
   VSS_CHECK(offSupportDistance.status().code() == ErrorCode::InvalidDomain);
   const vss::math::Vector mixedSupport{std::array<Scalar, 2U>{4.0, 0.0}};
+  // The supported and null directions are (1,1)/sqrt(2) and
+  // (1,-1)/sqrt(2); the nonzero covariance eigenvalue is 4.
+  const Scalar supportedSum = mixedSupport.at(0U) + mixedSupport.at(1U);
+  const Scalar nullDifference = mixedSupport.at(0U) - mixedSupport.at(1U);
+  const Scalar projectedScore = supportedSum * supportedSum / (2.0 * 4.0);
+  const Scalar squaredNullResidual = nullDifference * nullDifference / 2.0;
+  VSS_CHECK(std::abs(projectedScore - 2.0) < 1.0e-12);
+  VSS_CHECK(std::abs(squaredNullResidual - 8.0) < 1.0e-12);
   const auto mixedDistance = vss::math::covariance::mahalanobisSquared(
       singularWhite.value(), mixedSupport.view());
   VSS_CHECK(!mixedDistance.hasValue());
