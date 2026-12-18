@@ -232,15 +232,24 @@ vss_math_add_algorithm_test(test_cumulants algorithms/test_cumulants.cpp
                              math.cumulants)
 vss_math_add_algorithm_test(test_chi_square algorithms/test_chi_square.cpp
                              math.probability PRIVATE_DETAIL)
+vss_math_add_algorithm_test(test_skew_normal
+                             algorithms/test_skew_normal.cpp
+                             math.probability.skew_normal)
 vss_math_add_algorithm_test(test_special_functions
                              algorithms/test_special_functions.cpp
                              math.probability.special_functions)
 vss_math_add_algorithm_test(test_distributions
                              algorithms/test_distributions.cpp
                              math.probability.distributions)
-vss_math_add_algorithm_test(test_c059_probability_grids
-                             algorithms/test_c059_probability_grids.cpp
-                             math.probability.c059_grids)
+vss_math_add_algorithm_test(test_discrete_grids
+                             algorithms/test_discrete_grids.cpp
+                             math.probability.discrete_grids)
+vss_math_add_algorithm_test(test_probability_grids
+                             algorithms/test_probability_grids.cpp
+                             math.probability.distribution_grids)
+vss_math_add_algorithm_test(test_truncated_normal
+                             algorithms/test_truncated_normal.cpp
+                             math.probability.truncated_normal)
 vss_math_add_algorithm_test(test_composite
                              algorithms/test_composite.cpp
                              math.probability.composite)
@@ -257,6 +266,9 @@ vss_math_add_algorithm_test(test_likelihood algorithms/test_likelihood.cpp
                              math.probability.likelihood)
 vss_math_add_algorithm_test(test_gaussian algorithms/test_gaussian.cpp
                              math.probability.gaussian)
+vss_math_add_algorithm_test(test_joint_support
+                             algorithms/test_joint_support.cpp
+                             math.probability.joint_support)
 vss_math_add_algorithm_test(test_empirical_joint
                              algorithms/test_empirical_joint.cpp
                              math.probability.empirical_joint)
@@ -408,3 +420,9 @@ set_property(TEST
   math.algorithm_qualification_policy
   math.algorithm_comparison
   APPEND PROPERTY LABELS ci-once-per-full)
+
+vss_math_add_algorithm_test(test_count_grids
+                             algorithms/test_count_grids.cpp
+                             math.probability.count_grids)
+
+include("${CMAKE_CURRENT_SOURCE_DIR}/sampling-cells.cmake")
