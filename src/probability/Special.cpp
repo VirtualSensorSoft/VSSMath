@@ -66,23 +66,29 @@ Scalar logOneMinusExp(Scalar value) {
 
 Result<Scalar> gammaSeriesLogLower(Scalar shape, Scalar x,
                                    const ProbabilityPolicy& policy) {
-  Scalar term = 1.0 / shape;
-  Scalar sum = term;
-  Scalar current = shape;
+  const long double order = shape;
+  const long double argument = x;
+  long double term = 1.0L / order;
+  long double sum = term;
+  long double current = order;
   const Index limit = std::min(policy.iteration.max_iterations,
                                policy.iteration.max_evaluations);
+  const long double tolerance =
+      std::min({static_cast<long double>(policy.iteration.rel),
+                static_cast<long double>(policy.abs_log_error),
+                std::numeric_limits<long double>::epsilon()});
   bool converged = false;
   for (Index iteration = 0U; iteration < limit; ++iteration) {
-    current += 1.0;
-    term *= x / current;
+    current += 1.0L;
+    term *= argument / current;
     sum += term;
     if (!std::isfinite(term) || !std::isfinite(sum)) {
       return failure<Scalar>(ErrorCode::NonFiniteResult,
                              "incomplete-gamma series overflowed");
     }
-    const Scalar tolerance =
-        policy.iteration.abs + policy.iteration.rel * std::abs(sum);
-    if (std::abs(term) <= tolerance) {
+    // Successive ratios decrease. Bound the remaining positive terms.
+    const long double ratio = argument / (current + 1.0L);
+    if (ratio < 1.0L && term * ratio <= tolerance * sum * (1.0L - ratio)) {
       converged = true;
       break;
     }
@@ -91,8 +97,9 @@ Result<Scalar> gammaSeriesLogLower(Scalar shape, Scalar x,
     return failure<Scalar>(ErrorCode::NoConvergence,
                            "incomplete-gamma series reached its work limit");
   }
-  const Scalar value =
-      shape * std::log(x) - x - logGammaLanczos(shape) + std::log(sum);
+  const auto value =
+      static_cast<Scalar>((order * std::log(argument)) - argument -
+                          std::lgamma(order) + std::log(sum));
   if (!std::isfinite(value) || value > 0.0) {
     return failure<Scalar>(ErrorCode::NonFiniteResult,
                            "incomplete-gamma lower tail is not representable");
@@ -102,46 +109,58 @@ Result<Scalar> gammaSeriesLogLower(Scalar shape, Scalar x,
 
 Result<Scalar> gammaFractionLogUpper(Scalar shape, Scalar x,
                                      const ProbabilityPolicy& policy) {
-  Scalar b = x + 1.0 - shape;
-  Scalar c = 1.0 / tiny;
-  Scalar d = 1.0 / std::max(std::abs(b), tiny);
-  if (b < 0.0) {
+  // Extended intermediates avoid cancellation in the log prefactor for
+  // large shapes and remote tails. The fraction remains bounded by policy.
+  const long double argument = x;
+  const long double order = shape;
+  constexpr long double minFraction =
+      std::numeric_limits<long double>::min() /
+      std::numeric_limits<long double>::epsilon();
+  long double b = argument + 1.0L - order;
+  long double c = 1.0L / minFraction;
+  long double d = 1.0L / std::max(std::abs(b), minFraction);
+  if (b < 0.0L) {
     d = -d;
   }
-  Scalar h = d;
+  long double h = d;
   const Index limit = std::min(policy.iteration.max_iterations,
                                policy.iteration.max_evaluations);
+  const long double tolerance =
+      std::min({static_cast<long double>(policy.iteration.rel),
+                static_cast<long double>(policy.abs_log_error),
+                std::numeric_limits<long double>::epsilon()});
   bool converged = false;
   for (Index index = 1U; index <= limit; ++index) {
-    const auto i = static_cast<Scalar>(index);
-    const Scalar an = -i * (i - shape);
-    b += 2.0;
+    const auto i = static_cast<long double>(index);
+    const long double an = -i * (i - order);
+    b += 2.0L;
     d = an * d + b;
-    if (std::abs(d) < tiny) {
-      d = tiny;
+    if (std::abs(d) < minFraction) {
+      d = minFraction;
     }
     c = b + an / c;
-    if (std::abs(c) < tiny) {
-      c = tiny;
+    if (std::abs(c) < minFraction) {
+      c = minFraction;
     }
-    d = 1.0 / d;
-    const Scalar delta = d * c;
+    d = 1.0L / d;
+    const long double delta = d * c;
     h *= delta;
     if (!std::isfinite(h) || !std::isfinite(delta)) {
       return failure<Scalar>(ErrorCode::NonFiniteResult,
                              "incomplete-gamma fraction overflowed");
     }
-    if (std::abs(delta - 1.0) <= policy.iteration.abs + policy.iteration.rel) {
+    if (std::abs(delta - 1.0L) <= tolerance) {
       converged = true;
       break;
     }
   }
-  if (!converged || h <= 0.0) {
+  if (!converged || h <= 0.0L) {
     return failure<Scalar>(ErrorCode::NoConvergence,
                            "incomplete-gamma fraction reached its work limit");
   }
   const Scalar value =
-      shape * std::log(x) - x - logGammaLanczos(shape) + std::log(h);
+      static_cast<Scalar>((order * std::log(argument)) - argument -
+                          std::lgamma(order) + std::log(h));
   if (!std::isfinite(value) || value > 0.0) {
     return failure<Scalar>(ErrorCode::NonFiniteResult,
                            "incomplete-gamma upper tail is not representable");

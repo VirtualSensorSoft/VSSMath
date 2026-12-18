@@ -31,6 +31,34 @@ ProbabilityPolicy policy() {
   return {{1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt}, 10000U, 2.0e-9};
 }
 
+void discreteLogTailEndpoints() {
+  const Scalar negativeInfinity = -std::numeric_limits<Scalar>::infinity();
+  for (const std::uint64_t trials : {0U, 1U, 2U, 16U, 64U}) {
+    for (const Scalar probability : {0.25, 0.5}) {
+      const auto law = binomial(trials, probability);
+      VSS_CHECK(law);
+      for (const Scalar x :
+           {static_cast<Scalar>(trials), static_cast<Scalar>(trials) + 0.5}) {
+        const auto result = evaluate(law.value(), x, policy());
+        VSS_CHECK(result);
+        VSS_CHECK(result.value().cdf == 1.0);
+        VSS_CHECK(result.value().survival == 0.0);
+        VSS_CHECK(result.value().log_tails.log_cdf == 0.0);
+        VSS_CHECK(result.value().log_tails.log_survival == negativeInfinity);
+      }
+    }
+  }
+  const auto law = poisson(1000.0);
+  VSS_CHECK(law);
+  const auto result = evaluate(law.value(), 2000.0, policy());
+  VSS_CHECK(result);
+  // 65-digit independent sum of the Poisson masses from 2001 onward.
+  constexpr Scalar reference = 1.52757150255000831594e-170;
+  VSS_CHECK(std::abs((result.value().survival / reference) - 1.0) < 2.0e-11);
+  VSS_CHECK(std::abs(result.value().log_tails.log_survival -
+                     std::log(reference)) < 2.0e-11);
+}
+
 void factoriesAcceptNominalFamilies() {
   VSS_CHECK(normal(0.0, 1.0).hasValue());
   VSS_CHECK(studentT(3.0, 0.0, 1.0).hasValue());
@@ -1949,6 +1977,7 @@ void fisherGrid() {
 int main() {
   fisherGrid();
   try {
+    discreteLogTailEndpoints();
     factoriesAcceptNominalFamilies();
     factoriesRejectInvalidParameters();
     evaluateNominalLawAnchors();
