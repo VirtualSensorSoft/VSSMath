@@ -112,6 +112,22 @@ void countGrids() {
     if (!law) {
       continue;
     }
+    // At k=1, log P(X=1) = log(lambda) - lambda. The log remains
+    // representable even when the mass itself underflows.
+    if (rate > 0.0) {
+      const auto atOne = evaluate(law.value(), 1.0, policy());
+      VSS_CHECK(atOne.hasValue());
+      if (atOne) {
+        const long double logMass = std::log(static_cast<long double>(rate)) -
+                                    static_cast<long double>(rate);
+        VSS_CHECK(
+            std::abs(
+                static_cast<long double>(atOne.value().log_density_or_mass) -
+                logMass) <= 1.0e-12L * std::max(1.0L, std::abs(logMass)));
+        VSS_CHECK(std::abs(atOne.value().density_or_mass -
+                           static_cast<Scalar>(std::exp(logMass))) <= 1.0e-12);
+      }
+    }
     std::array<long double, 4097> masses{};
     if (rate == 0.0) {
       masses[0] = 1.0L;
