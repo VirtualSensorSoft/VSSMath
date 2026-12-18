@@ -1,3 +1,4 @@
+#include "SamplingQualification.hpp"
 #include "Test.hpp"
 
 #include <array>
@@ -13,7 +14,7 @@
 namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
-constexpr Index draws = 131072U;
+
 constexpr Index bins = 16U;
 constexpr Index maxExperiments = 4096U;
 constexpr Scalar delta = 0.008444020861;
@@ -129,6 +130,9 @@ constexpr std::array<std::array<Scalar, 15>, 16> betaQuantiles{{
 
 void qualify(const Result<Distribution>& law, Index shapeIndex,
              Index experiment) {
+  if (!sampling_qualification::includes(experiment)) {
+    return;
+  }
   VSS_CHECK(law.hasValue() && experiment < maxExperiments);
   if (!law || experiment >= maxExperiments) {
     return;
@@ -141,7 +145,7 @@ void qualify(const Result<Distribution>& law, Index shapeIndex,
   Rng replay(rootSeed + experiment);
   Rng expectedState(rootSeed + experiment);
   std::array<Index, bins> counts{};
-  for (Index i = 0U; i < draws; ++i) {
+  for (Index i = 0U; i < sampling_qualification::settings().draws; ++i) {
     const auto value = sample(law.value(), rng, policy);
     const auto repeated = sample(law.value(), replay, policy);
     VSS_CHECK(value.hasValue() && repeated.hasValue());
@@ -157,9 +161,13 @@ void qualify(const Result<Distribution>& law, Index shapeIndex,
     ++counts.at(bin);
     static_cast<void>(expectedState.next());
   }
-  for (const Index count : counts) {
-    VSS_CHECK(std::abs((static_cast<Scalar>(count) / draws) - (1.0 / bins)) <=
-              delta + referenceError);
+  if (sampling_qualification::full()) {
+    for (const Index count : counts) {
+      VSS_CHECK(std::abs((static_cast<Scalar>(count) /
+                          static_cast<Scalar>(
+                              sampling_qualification::settings().draws)) -
+                         (1.0 / bins)) <= delta + referenceError);
+    }
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
@@ -176,7 +184,14 @@ void qualifyBeta() {
   VSS_CHECK(experiment <= maxExperiments);
 }
 } // namespace
-int main() {
+int main(int argc, char** argv) {
+  if (!sampling_qualification::settings(argc, argv).valid) {
+    return 1;
+  }
+  if (!((sampling_qualification::settings().selected >= 145U &&
+         sampling_qualification::settings().selected <= 160U))) {
+    return 1;
+  }
   try {
     qualifyBeta();
   } catch (...) {
