@@ -229,6 +229,8 @@ void unequalWeightExactEnumeration() {
     const auto result = unbiasedFixedWeightedFourthMoment(
         sample(observations), fixed(vectorWeights), denseFourth(), ample());
     VSS_CHECK(result);
+    close(at(result.value(), Tuple{1U, 0U, 1U, 1U}),
+          at(result.value(), Tuple{0U, 1U, 1U, 1U}));
     for (Index checked = 0U; checked < checkedTuples.size(); ++checked) {
       const auto exact =
           exactFourthReference(rows, weights, checkedTuples.at(checked));
