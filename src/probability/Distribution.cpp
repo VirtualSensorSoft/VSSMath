@@ -3747,6 +3747,14 @@ Result<Distribution> DistributionEngine::truncated(const Distribution& base,
         logMass.status().code(), std::string(logMass.status().message()));
   }
   if (logMass.value() == -std::numeric_limits<Scalar>::infinity()) {
+    // A nonempty interval has positive mass for a nondegenerate normal.
+    // Equal rounded tail values cannot establish that its mass is zero.
+    if (base.state_->family == Family::normal &&
+        interval.lower < interval.upper) {
+      return Result<Distribution>::failure(
+          ErrorCode::NoConvergence,
+          "positive normal interval mass could not be resolved");
+    }
     return Result<Distribution>::failure(
         ErrorCode::InvalidDomain,
         "truncation interval has zero probability under the base law");
