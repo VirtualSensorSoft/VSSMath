@@ -98,9 +98,9 @@ ExactFraction referenceMixedThird(const std::array<Scalar, 4U>& x,
   for (Index i = 0U; i < 4U; ++i) {
     const auto w = static_cast<std::int64_t>(weights.at(i));
     const std::int64_t dx =
-        std::int64_t{10} * static_cast<std::int64_t>(x.at(i)) - weightedX;
+        mass * static_cast<std::int64_t>(x.at(i)) - weightedX;
     const std::int64_t dy =
-        std::int64_t{10} * static_cast<std::int64_t>(y.at(i)) - weightedY;
+        mass * static_cast<std::int64_t>(y.at(i)) - weightedY;
     numerator += w * dx * dx * dy;
   }
   std::int64_t e3 = 0;
@@ -113,8 +113,8 @@ ExactFraction referenceMixedThird(const std::array<Scalar, 4U>& x,
       }
     }
   }
-  VSS_CHECK(mass == 10);
-  return {.numerator = numerator, .denominator = std::int64_t{60} * e3};
+  VSS_CHECK(mass > 0 && e3 > 0);
+  return {.numerator = numerator, .denominator = std::int64_t{6} * mass * e3};
 }
 
 void exactFiniteLawEnumeration() {
@@ -170,6 +170,45 @@ void exactFiniteLawEnumeration() {
   }
   VSS_CHECK(numeratorSum * std::int64_t{27} ==
             std::int64_t{46} * 81 * denominator);
+}
+
+void outcomeDependentWeightNegativeControl() {
+  const std::array<Scalar, 3U> atoms{-1.0, 0.0, 2.0};
+  long double referenceSum = 0.0L;
+  long double estimatedSum = 0.0L;
+  for (Index encoded = 0U; encoded < 81U; ++encoded) {
+    Index state = encoded;
+    std::array<Scalar, 4U> x{};
+    std::array<Scalar, 4U> y{};
+    std::array<Scalar, 4U> raw{};
+    Matrix rows(4U, 2U);
+    for (Index i = 0U; i < 4U; ++i) {
+      x[i] = atoms[state % 3U];
+      state /= 3U;
+      y[i] = x[i] * x[i];
+      raw[i] = 1.0 + y[i]; // Outcome-dependent weights.
+      rows.at(i, 0U) = x[i];
+      rows.at(i, 1U) = y[i];
+    }
+    const Vector weights = vector(raw);
+    const auto result = unbiasedFixedWeightedThirdMoment(
+        sample(rows, std::array<Index, 1U>{2U}), fixed(weights), denseThird(),
+        ample());
+    VSS_CHECK(result);
+    const auto reference = referenceMixedThird(x, y, raw);
+    const auto exact = static_cast<long double>(reference.numerator) /
+                       static_cast<long double>(reference.denominator);
+    const auto actual = result.value().terms.view()[0U].values.at(1U);
+    close(actual, static_cast<Scalar>(exact));
+    referenceSum += exact;
+    estimatedSum += actual;
+  }
+  constexpr long double expected = -895343062.0L / 271964385.0L;
+  close(static_cast<Scalar>(referenceSum / 81.0L),
+        static_cast<Scalar>(expected));
+  close(static_cast<Scalar>(estimatedSum / 81.0L),
+        static_cast<Scalar>(expected));
+  VSS_CHECK(std::abs(expected - 46.0L / 27.0L) > 1.0L);
 }
 
 void fullRankMixedFiniteLawEnumeration() {
@@ -390,6 +429,7 @@ void validationAndLimits() {
 
 int main() try {
   exactFiniteLawEnumeration();
+  outcomeDependentWeightNegativeControl();
   fullRankMixedFiniteLawEnumeration();
   equalAndUnequalRankOneWeights();
   layoutsAndContraction();
