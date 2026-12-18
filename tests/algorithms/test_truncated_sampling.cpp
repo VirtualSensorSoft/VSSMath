@@ -15,7 +15,7 @@
 namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
-using sampling_qualification::draws;
+
 constexpr Index bins = 16U;
 constexpr Index maxExperiments = 4096U;
 constexpr Scalar delta = 0.008444020861;
@@ -82,7 +82,7 @@ void qualify(const Result<Distribution>& law, Index shapeIndex, Scalar scale,
   Rng replay(rootSeed + experiment);
   Rng expectedState(rootSeed + experiment);
   std::array<Index, bins> counts{};
-  for (Index i = 0U; i < draws; ++i) {
+  for (Index i = 0U; i < sampling_qualification::settings().draws; ++i) {
     const auto value = sample(law.value(), rng, policy);
     const auto repeated = sample(law.value(), replay, policy);
     VSS_CHECK(value.hasValue() && repeated.hasValue());
@@ -100,9 +100,10 @@ void qualify(const Result<Distribution>& law, Index shapeIndex, Scalar scale,
   }
   if (sampling_qualification::full()) {
     for (const Index count : counts) {
-      VSS_CHECK(
-          std::abs((static_cast<Scalar>(count) / static_cast<Scalar>(draws)) -
-                   (1.0 / bins)) <= delta + referenceError);
+      VSS_CHECK(std::abs((static_cast<Scalar>(count) /
+                          static_cast<Scalar>(
+                              sampling_qualification::settings().draws)) -
+                         (1.0 / bins)) <= delta + referenceError);
     }
   }
   const auto next = expectedState.next();
@@ -122,11 +123,11 @@ void qualifyTruncated() {
 }
 } // namespace
 int main(int argc, char** argv) {
-  if (!sampling_qualification::configure(argc, argv)) {
+  if (!sampling_qualification::settings(argc, argv).valid) {
     return 1;
   }
-  if (!((sampling_qualification::selected >= 215U &&
-         sampling_qualification::selected <= 219U))) {
+  if (!((sampling_qualification::settings().selected >= 215U &&
+         sampling_qualification::settings().selected <= 219U))) {
     return 1;
   }
   try {

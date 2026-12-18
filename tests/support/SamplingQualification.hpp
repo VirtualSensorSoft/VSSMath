@@ -1,29 +1,49 @@
 #ifndef VSS_SAMPLING_QUALIFICATION_HPP
 #define VSS_SAMPLING_QUALIFICATION_HPP
-#include <charconv>
+
+#include <span>
+#include <sstream>
 #include <string_view>
 #include <vss/math/Core.hpp>
 
 namespace sampling_qualification {
 using vss::math::Index;
 inline constexpr Index fullDraws = 131072U;
-inline Index draws = fullDraws;
-inline Index selected = 0U;
-inline bool configure(int argc, char** argv) {
-  if (argc != 3)
-    return false;
-  const std::string_view mode(argv[1]);
-  if (mode != "full" && mode != "regression")
-    return false;
-  const std::string_view cell(argv[2]);
-  const auto parsed =
-      std::from_chars(cell.data(), cell.data() + cell.size(), selected);
-  if (parsed.ec != std::errc{} || parsed.ptr != cell.data() + cell.size())
-    return false;
-  draws = mode == "full" ? fullDraws : 64U;
-  return true;
+
+struct Settings final {
+  Index draws;
+  Index selected;
+  bool valid;
+};
+
+inline Settings parse(int argc, char** argv) {
+  if (argc != 3 || argv == nullptr) {
+    return {.draws = 0U, .selected = 0U, .valid = false};
+  }
+  const std::span<char*> arguments(argv, static_cast<std::size_t>(argc));
+  const std::string_view mode(arguments[1]);
+  if (mode != "full" && mode != "regression") {
+    return {.draws = 0U, .selected = 0U, .valid = false};
+  }
+  std::istringstream cell(arguments[2]);
+  Index selected = 0U;
+  cell >> selected;
+  if (!cell || !cell.eof()) {
+    return {.draws = 0U, .selected = 0U, .valid = false};
+  }
+  return {.draws = mode == "full" ? fullDraws : 64U,
+          .selected = selected,
+          .valid = true};
 }
-inline bool full() { return draws == fullDraws; }
-inline bool includes(Index experiment) { return selected == experiment; }
+
+// The entry point initializes the immutable settings before any fixture runs.
+inline const Settings& settings(int argc = 0, char** argv = nullptr) {
+  static const Settings value = parse(argc, argv);
+  return value;
+}
+inline bool full() { return settings().draws == fullDraws; }
+inline bool includes(Index experiment) {
+  return settings().selected == experiment;
+}
 } // namespace sampling_qualification
 #endif
