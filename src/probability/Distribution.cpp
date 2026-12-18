@@ -1880,7 +1880,6 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
   case Family::uniform: {
     const Scalar lower = p[0];
     const Scalar upper = p[1];
-    const Scalar width = upper - lower;
     if (x < lower) {
       return Result<TailValues>::success(
           {0.0, negativeInfinity, 0.0, 1.0, {negativeInfinity, 0.0}, false});
@@ -1889,15 +1888,19 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
       return Result<TailValues>::success(
           {0.0, negativeInfinity, 1.0, 0.0, {0.0, negativeInfinity}, false});
     }
-    const Scalar cdf = (x - lower) / width;
-    if (cdf == 0.0) {
-      tails = {negativeInfinity, 0.0};
-    } else if (cdf == 1.0) {
-      tails = {0.0, negativeInfinity};
+    const long double width = static_cast<long double>(upper) - lower;
+    const long double left = static_cast<long double>(x) - lower;
+    const long double right = static_cast<long double>(upper) - x;
+    if (left <= right) {
+      tails =
+          lowerTail(left == 0.0L ? negativeInfinity
+                                 : static_cast<Scalar>(std::log(left / width)));
     } else {
-      tails = lowerTail(std::log(cdf));
+      tails = upperTail(right == 0.0L
+                            ? negativeInfinity
+                            : static_cast<Scalar>(std::log(right / width)));
     }
-    logDensity = -std::log(width);
+    logDensity = static_cast<Scalar>(-std::log(width));
     onSupport = true;
     break;
   }
@@ -1905,50 +1908,52 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
     const Scalar lower = p[0];
     const Scalar mode = p[1];
     const Scalar upper = p[2];
-    const Scalar width = upper - lower;
     if (x < lower || x > upper) {
-      return Result<TailValues>::success(
-          x < lower ? TailValues{0.0,
-                                 negativeInfinity,
-                                 0.0,
-                                 1.0,
-                                 {negativeInfinity, 0.0},
-                                 false}
-                    : TailValues{0.0,
-                                 negativeInfinity,
-                                 1.0,
-                                 0.0,
-                                 {0.0, negativeInfinity},
-                                 false});
+      const bool below = x < lower;
+      return Result<TailValues>::success(TailValues{
+          .density_or_mass = 0.0,
+          .log_density_or_mass = negativeInfinity,
+          .cdf = below ? 0.0 : 1.0,
+          .survival = below ? 1.0 : 0.0,
+          .log_tails =
+              LogTailPair{.log_cdf = below ? negativeInfinity : 0.0,
+                          .log_survival = below ? 0.0 : negativeInfinity},
+          .on_support = false});
     }
-    Scalar cdf = 0.0;
-    Scalar density = 0.0;
-    if (x <= mode && mode > lower) {
-      const Scalar delta = x - lower;
-      cdf = delta * delta / (width * (mode - lower));
-      density = 2.0 * delta / (width * (mode - lower));
-    } else if (x > mode && upper > mode) {
-      const Scalar delta = upper - x;
-      const Scalar remaining = delta * delta / (width * (upper - mode));
-      cdf = 1.0 - remaining;
-      density = 2.0 * delta / (width * (upper - mode));
-    } else if (mode == lower) {
-      const Scalar delta = upper - x;
-      cdf = 1.0 - (delta * delta) / (width * width);
-      density = 2.0 * delta / (width * width);
+    const long double width = static_cast<long double>(upper) - lower;
+    const long double left = static_cast<long double>(x) - lower;
+    const long double right = static_cast<long double>(upper) - x;
+    const long double modeLeft = static_cast<long double>(mode) - lower;
+    const long double modeRight = static_cast<long double>(upper) - mode;
+    long double smallTail = 0.0L;
+    long double density = 0.0L;
+    bool lowerSide = false;
+    if (x <= mode && modeLeft > 0.0L) {
+      const long double cdf = (left / width) * (left / modeLeft);
+      density = (2.0L / width) * (left / modeLeft);
+      lowerSide = cdf <= 0.5L;
+      // 1 - cdf = (modeRight + (modeLeft-left)*(1+left/modeLeft)) / width.
+      smallTail =
+          lowerSide
+              ? cdf
+              : (modeRight + (modeLeft - left) * (1.0L + left / modeLeft)) /
+                    width;
     } else {
-      const Scalar delta = x - lower;
-      cdf = (delta * delta) / (width * width);
-      density = 2.0 * delta / (width * width);
+      const long double survival = (right / width) * (right / modeRight);
+      density = (2.0L / width) * (right / modeRight);
+      lowerSide = survival > 0.5L;
+      smallTail =
+          lowerSide
+              ? (modeLeft + (modeRight - right) * (1.0L + right / modeRight)) /
+                    width
+              : survival;
     }
-    if (cdf <= 0.0) {
-      tails = {negativeInfinity, 0.0};
-    } else if (cdf >= 1.0) {
-      tails = {0.0, negativeInfinity};
-    } else {
-      tails = lowerTail(std::log(cdf));
-    }
-    logDensity = density == 0.0 ? negativeInfinity : std::log(density);
+    const Scalar logSmall = smallTail == 0.0L
+                                ? negativeInfinity
+                                : static_cast<Scalar>(std::log(smallTail));
+    tails = lowerSide ? lowerTail(logSmall) : upperTail(logSmall);
+    logDensity = density == 0.0L ? negativeInfinity
+                                 : static_cast<Scalar>(std::log(density));
     onSupport = true;
     break;
   }

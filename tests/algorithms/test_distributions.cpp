@@ -31,6 +31,67 @@ ProbabilityPolicy policy() {
   return {{1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt}, 10000U, 2.0e-9};
 }
 
+void boundedLogTails() {
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  const auto compare = [infinity](Scalar actual, long double probability) {
+    if (probability == 0.0L) {
+      VSS_CHECK(actual == -infinity);
+    } else {
+      VSS_CHECK(std::isfinite(actual));
+      VSS_CHECK(std::abs(static_cast<long double>(actual) -
+                         std::log(probability)) < 2.0e-12L);
+    }
+  };
+  for (const Scalar lower : {-2.0, 0.0, 10.0}) {
+    const Scalar upper = lower + 0.25;
+    for (const Scalar fraction : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+      const Scalar mode = lower + (fraction * (upper - lower));
+      const auto law = triangular(lower, mode, upper);
+      VSS_CHECK(law);
+      for (const Scalar x :
+           {lower, std::nextafter(lower, upper),
+            lower + (0.25 * (upper - lower)), lower + (0.5 * (upper - lower)),
+            upper - (0.25 * (upper - lower)), std::nextafter(upper, lower),
+            upper}) {
+        const auto result = evaluate(law.value(), x, policy());
+        VSS_CHECK(result);
+        const long double width = static_cast<long double>(upper) - lower;
+        const long double left = static_cast<long double>(x) - lower;
+        const long double right = static_cast<long double>(upper) - x;
+        const long double ml = static_cast<long double>(mode) - lower;
+        const long double mr = static_cast<long double>(upper) - mode;
+        long double cdf = 0.0L;
+        long double survival = 0.0L;
+        long double density = 0.0L;
+        if (x <= mode && ml > 0.0L) {
+          cdf = left * left / (width * ml);
+          survival = (mr + (ml - left) * (1.0L + left / ml)) / width;
+          density = 2.0L * left / (width * ml);
+        } else {
+          survival = right * right / (width * mr);
+          cdf = (ml + (mr - right) * (1.0L + right / mr)) / width;
+          density = 2.0L * right / (width * mr);
+        }
+        compare(result.value().log_tails.log_cdf, cdf);
+        compare(result.value().log_tails.log_survival, survival);
+        compare(result.value().log_density_or_mass, density);
+      }
+    }
+    const auto law = uniform(lower, upper);
+    VSS_CHECK(law);
+    for (const Scalar x : {lower, std::nextafter(lower, upper),
+                           std::nextafter(upper, lower), upper}) {
+      const auto result = evaluate(law.value(), x, policy());
+      VSS_CHECK(result);
+      const long double width = static_cast<long double>(upper) - lower;
+      compare(result.value().log_tails.log_cdf,
+              (static_cast<long double>(x) - lower) / width);
+      compare(result.value().log_tails.log_survival,
+              (static_cast<long double>(upper) - x) / width);
+    }
+  }
+}
+
 void factoriesAcceptNominalFamilies() {
   VSS_CHECK(normal(0.0, 1.0).hasValue());
   VSS_CHECK(studentT(3.0, 0.0, 1.0).hasValue());
@@ -1949,6 +2010,7 @@ void fisherGrid() {
 int main() {
   fisherGrid();
   try {
+    boundedLogTails();
     factoriesAcceptNominalFamilies();
     factoriesRejectInvalidParameters();
     evaluateNominalLawAnchors();
