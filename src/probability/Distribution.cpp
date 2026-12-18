@@ -5029,7 +5029,8 @@ Result<Scalar> DistributionEngine::variance(const Distribution& law,
       Limits budget = limits;
       budget.evaluations = remaining;
       auto integral =
-          quadratureAdaptive(function, {0.0, 1.0}, policy.iteration, budget);
+          quadratureAdaptive(function, {.lower = 0.0, .upper = 1.0},
+                             policy.iteration, budget);
       if (!integral) {
         return Result<Scalar>::failure(
             integral.status().code(), std::string(integral.status().message()));
@@ -5056,7 +5057,7 @@ Result<Scalar> DistributionEngine::variance(const Distribution& law,
         const long double y = extent * u;
         const long double z = y / a;
         return Result<Scalar>::success(
-            static_cast<Scalar>(std::exp(-y - z * z / 2.0L)));
+            static_cast<Scalar>(std::exp(-y - (z * z / 2.0L))));
       };
       auto mass = integrate(density);
       if (!mass) {
@@ -5084,7 +5085,7 @@ Result<Scalar> DistributionEngine::variance(const Distribution& law,
       auto density = [near, width](Scalar u) {
         const long double t = width * u;
         return Result<Scalar>::success(
-            static_cast<Scalar>(std::exp(-near * t - t * t / 2.0L)));
+            static_cast<Scalar>(std::exp(-(near * t) - (t * t / 2.0L))));
       };
       auto mass = integrate(density);
       if (!mass) {
