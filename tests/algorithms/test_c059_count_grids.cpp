@@ -19,14 +19,20 @@ using namespace vss::math;
 using namespace vss::math::probability;
 
 ProbabilityPolicy policy() {
-  return {{1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt}, 10000U, 2.0e-9};
+  return {.iteration = {.abs = 1.0e-13,
+                        .rel = 1.0e-13,
+                        .max_iterations = 1000U,
+                        .max_evaluations = 10000U,
+                        .bracket = std::nullopt},
+          .max_draws = 10000U,
+          .abs_log_error = 2.0e-9};
 }
 
 void checkCountLaw(const Distribution& law,
                    const std::array<long double, 4097>& masses,
                    Scalar expectedMean, Scalar expectedVariance,
                    std::uint64_t seed) {
-  constexpr Limits limits{16U, 1024U, 100U};
+  constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
   const auto m = mean(law, policy(), limits);
   const auto v = variance(law, policy(), limits);
   VSS_CHECK(m.hasValue() && v.hasValue());
@@ -64,8 +70,8 @@ void checkCountLaw(const Distribution& law,
     if (!q) {
       continue;
     }
-    auto* const it = std::lower_bound(cumulative.begin(), cumulative.end(),
-                                      static_cast<long double>(target));
+    auto* const it =
+        std::ranges::lower_bound(cumulative, static_cast<long double>(target));
     VSS_CHECK(it != cumulative.end());
     if (it != cumulative.end()) {
       VSS_CHECK(q.value() == static_cast<Scalar>(it - cumulative.begin()));
@@ -95,7 +101,7 @@ void checkCountLaw(const Distribution& law,
   Index observed = 0;
   for (std::size_t k = 0; k < counts.size(); ++k) {
     observed += counts.at(k);
-    VSS_CHECK(std::abs(static_cast<Scalar>(observed) / draws -
+    VSS_CHECK(std::abs((static_cast<Scalar>(observed) / draws) -
                        static_cast<Scalar>(cumulative.at(k))) <= delta);
   }
   const auto next = expected.next();
@@ -158,7 +164,7 @@ void countGrids() {
       }
       checkCountLaw(law.value(), masses, r * (1.0 - p) / p,
                     r * (1.0 - p) / (p * p),
-                    2000U + static_cast<std::uint64_t>(r * 16.0 + p * 8.0));
+                    2000U + static_cast<std::uint64_t>((r * 16.0) + (p * 8.0)));
     }
   }
 }
