@@ -1,4 +1,5 @@
 #include "Test.hpp"
+#include "vss/math/statistics/Population.hpp"
 
 #include <algorithm>
 #include <array>
@@ -57,8 +58,8 @@ public:
 
 Fraction operator+(Fraction a, Fraction b) {
   const auto common = std::gcd(a.denominator(), b.denominator());
-  return {a.numerator() * (b.denominator() / common) +
-              b.numerator() * (a.denominator() / common),
+  return {(a.numerator() * (b.denominator() / common)) +
+              (b.numerator() * (a.denominator() / common)),
           a.denominator() * (b.denominator() / common)};
 }
 
@@ -191,8 +192,8 @@ MomentRequest denseFourth() {
 void close(Scalar actual, long double expected) {
   const long double tolerance =
       1.0e-12L +
-      1.0e-10L * std::max(std::abs(expected),
-                          std::abs(static_cast<long double>(actual)));
+      (1.0e-10L * std::max(std::abs(expected),
+                           std::abs(static_cast<long double>(actual))));
   if (!(std::abs(static_cast<long double>(actual) - expected) <= tolerance)) {
     std::cerr << "expected " << static_cast<double>(expected) << ", got "
               << actual << '\n';
@@ -202,8 +203,8 @@ void close(Scalar actual, long double expected) {
 
 Scalar at(const MomentEstimate& result, Tuple tuple, Extent dimension = 2U) {
   const Extent index =
-      (((tuple.at(0U) * dimension + tuple.at(1U)) * dimension + tuple.at(2U)) *
-           dimension +
+      ((((tuple.at(0U) * dimension + tuple.at(1U)) * dimension + tuple.at(2U)) *
+        dimension) +
        tuple.at(3U));
   return result.terms.view()[0U].values.at(index);
 }
@@ -348,7 +349,7 @@ void finiteLawCovarianceAndCumulant() {
   std::array<Fraction, 2U> mean{};
   for (const auto& atom : atoms) {
     for (Index i = 0U; i < 2U; ++i) {
-      mean[i] = mean[i] + atom[i] / Fraction{3};
+      mean.at(i) = mean.at(i) + atom.at(i) / Fraction{3};
     }
   }
   std::array<std::array<Fraction, 2U>, 2U> covariance{};
@@ -359,9 +360,9 @@ void finiteLawCovarianceAndCumulant() {
     centralFourth = centralFourth + x * x * y * y / Fraction{3};
     for (Index i = 0U; i < 2U; ++i) {
       for (Index j = 0U; j < 2U; ++j) {
-        covariance[i][j] = covariance[i][j] + (atom[i] - mean[i]) *
-                                                  (atom[j] - mean[j]) /
-                                                  Fraction{3};
+        covariance.at(i).at(j) =
+            covariance.at(i).at(j) +
+            (atom.at(i) - mean.at(i)) * (atom.at(j) - mean.at(j)) / Fraction{3};
       }
     }
   }
@@ -418,13 +419,14 @@ void rankThreeMixedTuple() {
   const auto expected = Fraction{18} * scalarReference;
   Matrix observations(5U, 3U);
   for (Index row = 0U; row < 5U; ++row) {
-    const auto x = static_cast<Scalar>(scalarRows[row][0U].value());
+    const auto x = static_cast<Scalar>(scalarRows.at(row)[0U].value());
     observations.at(row, 0U) = x;
     observations.at(row, 1U) = 2.0 * x;
     observations.at(row, 2U) = 3.0 * x;
   }
   const std::array<Index, 1U> shape{3U};
-  const SampleView input{observations.view(), shape, {}};
+  const SampleView input{
+      .rows = observations.view(), .observation_shape = shape, .valid = {}};
   for (const Scalar factor : {1.0, 0x1p500}) {
     const Vector weights(std::array<Scalar, 5U>{
         2.0 * factor, 3.0 * factor, 4.0 * factor, 5.0 * factor, 6.0 * factor});
@@ -462,7 +464,8 @@ void validationAndWeightScale() {
       sample(observations), fixed(weights), wrongOrder, ample());
   VSS_CHECK(!wrong && wrong.status().code() == ErrorCode::InvalidDomain);
   const auto limited = unbiasedFixedWeightedFourthMoment(
-      sample(observations), fixed(weights), denseFourth(), Limits{1U, 8U, 0U});
+      sample(observations), fixed(weights), denseFourth(),
+      Limits{.elements = 1U, .bytes = 8U, .evaluations = 0U});
   VSS_CHECK(!limited && limited.status().code() == ErrorCode::ResourceLimit);
   const Vector threePositive(std::array<Scalar, 4U>{1.0, 1.0, 1.0, 0.0});
   const auto insufficient = unbiasedFixedWeightedFourthMoment(
@@ -529,7 +532,7 @@ void selectedComponentAndContractionLayouts() {
   Matrix transformed(rows.size(), 1U);
   for (Index row = 0U; row < rows.size(); ++row) {
     transformed.at(row, 0U) =
-        2.0 * observations.at(row, 0U) - observations.at(row, 1U);
+        (2.0 * observations.at(row, 0U)) - observations.at(row, 1U);
   }
   const auto direct = unbiasedFixedWeightedFourthMoment(
       scalarSample(transformed), fixed(weights), denseFourth(), ample());
