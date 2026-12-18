@@ -121,6 +121,8 @@ void exactFiniteLawEnumeration() {
   const Vector weights = vector(std::array<Scalar, 4U>{1.0, 2.0, 3.0, 4.0});
   const std::array<Scalar, 3U> atoms{-1.0, 0.0, 2.0};
   const std::array<Scalar, 4U> rawWeights{1.0, 2.0, 3.0, 4.0};
+  const Vector scaledWeights = vector(
+      std::array<Scalar, 4U>{0x1p500, 0x1p501, 3.0 * 0x1p500, 4.0 * 0x1p500});
   std::int64_t numeratorSum = 0;
   constexpr std::int64_t denominator = std::int64_t{60} * 50;
   for (Index a = 0U; a < 3U; ++a) {
@@ -139,6 +141,18 @@ void exactFiniteLawEnumeration() {
               denseThird(), ample());
           VSS_CHECK(result);
           const Scalar actual = result.value().terms.view()[0U].values.at(1U);
+          const auto scaled = unbiasedFixedWeightedThirdMoment(
+              sample(rows, std::array<Index, 1U>{2U}), fixed(scaledWeights),
+              denseThird(), ample());
+          VSS_CHECK(scaled);
+          const auto scaledTerms = scaled.value().terms.view();
+          const auto baseTerms = result.value().terms.view();
+          VSS_CHECK(scaledTerms[0U].values.size() ==
+                    baseTerms[0U].values.size());
+          for (Index entry = 0U; entry < baseTerms[0U].values.size(); ++entry) {
+            close(scaledTerms[0U].values.at(entry),
+                  baseTerms[0U].values.at(entry));
+          }
           std::array<Scalar, 4U> square{};
           std::ranges::transform(u, square.begin(),
                                  [](Scalar value) { return value * value; });
