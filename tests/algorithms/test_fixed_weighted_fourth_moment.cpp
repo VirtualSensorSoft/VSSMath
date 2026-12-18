@@ -338,6 +338,53 @@ void equalWeightsAndRankOneMixedTuple() {
   }
 }
 
+void finiteLawCovarianceAndCumulant() {
+  const std::array<Row, 3U> atoms{Row{Fraction{-1}, Fraction{1}},
+                                  Row{Fraction{0}, Fraction{0}},
+                                  Row{Fraction{2}, Fraction{4}}};
+  std::array<Fraction, 2U> mean{};
+  for (const auto& atom : atoms) {
+    for (Index i = 0U; i < 2U; ++i) {
+      mean[i] = mean[i] + atom[i] / Fraction{3};
+    }
+  }
+  std::array<std::array<Fraction, 2U>, 2U> covariance{};
+  Fraction centralFourth{};
+  for (const auto& atom : atoms) {
+    const auto x = atom[0U] - mean[0U];
+    const auto y = atom[1U] - mean[1U];
+    centralFourth = centralFourth + x * x * y * y / Fraction{3};
+    for (Index i = 0U; i < 2U; ++i) {
+      for (Index j = 0U; j < 2U; ++j) {
+        covariance[i][j] = covariance[i][j] + (atom[i] - mean[i]) *
+                                                  (atom[j] - mean[j]) /
+                                                  Fraction{3};
+      }
+    }
+  }
+  const auto q = (covariance[0U][0U] * covariance[1U][1U] +
+                  covariance[0U][1U] * covariance[0U][1U] +
+                  covariance[0U][1U] * covariance[0U][1U]) /
+                 Fraction{3};
+  const auto cumulant = centralFourth - Fraction{3} * q;
+  close(static_cast<Scalar>(q.value()), 292.0L / 81.0L);
+  close(static_cast<Scalar>(centralFourth.value()), 146.0L / 27.0L);
+  close(static_cast<Scalar>(cumulant.value()), -146.0L / 27.0L);
+
+  const std::array<Fraction, 4U> weights{Fraction{1}, Fraction{2}, Fraction{3},
+                                         Fraction{4}};
+  const std::array<Row, 4U> rows{atoms[0U], atoms[1U], atoms[2U], atoms[0U]};
+  const Matrix observations = matrix(rows);
+  const Vector vectorWeights(std::array<Scalar, 4U>{1.0, 2.0, 3.0, 4.0});
+  const auto result = unbiasedFixedWeightedFourthMoment(
+      sample(observations), fixed(vectorWeights), denseFourth(), ample());
+  VSS_CHECK(result);
+  const auto reference =
+      exactFourthReference(rows, weights, Tuple{0U, 1U, 1U, 1U});
+  close(at(result.value(), Tuple{0U, 1U, 1U, 1U}), reference.value());
+  close(at(result.value(), Tuple{1U, 0U, 1U, 1U}), reference.value());
+}
+
 void rankThreeMixedTuple() {
   const std::array<Row, 5U> scalarRows{
       Row{Fraction{1}, Fraction{2}}, Row{Fraction{2}, Fraction{4}},
@@ -478,6 +525,7 @@ int main() try {
   fullRankUnequalLawEnumeration();
   equalWeightsAndRankOneMixedTuple();
   rankThreeMixedTuple();
+  finiteLawCovarianceAndCumulant();
   validationAndWeightScale();
   selectedComponentAndContractionLayouts();
   return 0;
