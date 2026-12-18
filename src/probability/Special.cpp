@@ -158,7 +158,7 @@ Result<Scalar> gammaFractionLogUpper(Scalar shape, Scalar x,
     return failure<Scalar>(ErrorCode::NoConvergence,
                            "incomplete-gamma fraction reached its work limit");
   }
-  const Scalar value =
+  const auto value =
       static_cast<Scalar>((order * std::log(argument)) - argument -
                           std::lgamma(order) + std::log(h));
   if (!std::isfinite(value) || value > 0.0) {
