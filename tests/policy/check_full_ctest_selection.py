@@ -9,7 +9,6 @@ import sys
 from pathlib import Path
 
 EXPECTED_SHARED = {
-    *(f"math.probability.joint_normal_sampling.{cell}" for cell in range(9)),
     "math.qualified_baseline_staging_policy",
     "math.algorithm_qualification_policy",
     "math.algorithm_comparison",
