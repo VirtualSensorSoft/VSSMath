@@ -240,5 +240,9 @@
     "217": "truncated_normal.interval8_to9",
     "218": "truncated_normal.intervalnegative_9_to_negative_8",
     "219": "truncated_normal.interval8_to8p001"
+  },
+  "composite": {
+    "240": "mixture.normal_components",
+    "241": "convolution.normal_components"
   }
 }
