@@ -1,4 +1,5 @@
 #include "Test.hpp"
+#include "vss/math/statistics/Population.hpp"
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,7 @@
 #include <vss/math/SampleView.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/covariance/PropagationResult.hpp>
+#include <vss/math/statistics/Cumulants.hpp>
 #include <vss/math/statistics/Moments.hpp>
 #include <vss/math/statistics/Weighted.hpp>
 
@@ -56,8 +58,8 @@ public:
 
 Fraction operator+(Fraction a, Fraction b) {
   const auto common = std::gcd(a.denominator(), b.denominator());
-  return {a.numerator() * (b.denominator() / common) +
-              b.numerator() * (a.denominator() / common),
+  return {(a.numerator() * (b.denominator() / common)) +
+              (b.numerator() * (a.denominator() / common)),
           a.denominator() * (b.denominator() / common)};
 }
 
@@ -190,8 +192,8 @@ MomentRequest denseFourth() {
 void close(Scalar actual, long double expected) {
   const long double tolerance =
       1.0e-12L +
-      1.0e-10L * std::max(std::abs(expected),
-                          std::abs(static_cast<long double>(actual)));
+      (1.0e-10L * std::max(std::abs(expected),
+                           std::abs(static_cast<long double>(actual))));
   if (!(std::abs(static_cast<long double>(actual) - expected) <= tolerance)) {
     std::cerr << "expected " << static_cast<double>(expected) << ", got "
               << actual << '\n';
@@ -201,8 +203,8 @@ void close(Scalar actual, long double expected) {
 
 Scalar at(const MomentEstimate& result, Tuple tuple, Extent dimension = 2U) {
   const Extent index =
-      (((tuple.at(0U) * dimension + tuple.at(1U)) * dimension + tuple.at(2U)) *
-           dimension +
+      ((((tuple.at(0U) * dimension + tuple.at(1U)) * dimension + tuple.at(2U)) *
+        dimension) +
        tuple.at(3U));
   return result.terms.view()[0U].values.at(index);
 }
@@ -228,6 +230,8 @@ void unequalWeightExactEnumeration() {
     const auto result = unbiasedFixedWeightedFourthMoment(
         sample(observations), fixed(vectorWeights), denseFourth(), ample());
     VSS_CHECK(result);
+    close(at(result.value(), Tuple{1U, 0U, 1U, 1U}),
+          at(result.value(), Tuple{0U, 1U, 1U, 1U}));
     for (Index checked = 0U; checked < checkedTuples.size(); ++checked) {
       const auto exact =
           exactFourthReference(rows, weights, checkedTuples.at(checked));
@@ -338,6 +342,102 @@ void equalWeightsAndRankOneMixedTuple() {
   }
 }
 
+void finiteLawCovarianceAndCumulant() {
+  const std::array<Row, 3U> atoms{Row{Fraction{-1}, Fraction{1}},
+                                  Row{Fraction{0}, Fraction{0}},
+                                  Row{Fraction{2}, Fraction{4}}};
+  std::array<Fraction, 2U> mean{};
+  for (const auto& atom : atoms) {
+    for (Index i = 0U; i < 2U; ++i) {
+      mean.at(i) = mean.at(i) + atom.at(i) / Fraction{3};
+    }
+  }
+  std::array<std::array<Fraction, 2U>, 2U> covariance{};
+  Fraction centralFourth{};
+  for (const auto& atom : atoms) {
+    const auto x = atom[0U] - mean[0U];
+    const auto y = atom[1U] - mean[1U];
+    centralFourth = centralFourth + x * x * y * y / Fraction{3};
+    for (Index i = 0U; i < 2U; ++i) {
+      for (Index j = 0U; j < 2U; ++j) {
+        covariance.at(i).at(j) =
+            covariance.at(i).at(j) +
+            (atom.at(i) - mean.at(i)) * (atom.at(j) - mean.at(j)) / Fraction{3};
+      }
+    }
+  }
+  const auto q = (covariance[0U][0U] * covariance[1U][1U] +
+                  covariance[0U][1U] * covariance[0U][1U] +
+                  covariance[0U][1U] * covariance[0U][1U]) /
+                 Fraction{3};
+  const auto cumulant = centralFourth - Fraction{3} * q;
+  close(static_cast<Scalar>(q.value()), 292.0L / 81.0L);
+  close(static_cast<Scalar>(centralFourth.value()), 146.0L / 27.0L);
+  close(static_cast<Scalar>(cumulant.value()), -146.0L / 27.0L);
+  const Matrix population = matrix(atoms);
+  const WeightSpec equal{.rule = WeightRule::unweighted,
+                         .rowWeights = std::nullopt,
+                         .componentWeights = std::nullopt,
+                         .frequencyCounts = {}};
+  const auto moments = estimateCentralMoments(
+      sample(population), equal, CenterSpec{},
+      MomentRequest{.orders = 0x0aU,
+                    .representation = MomentRepresentation::dense,
+                    .selected = {},
+                    .contraction = std::nullopt},
+      ample());
+  VSS_CHECK(moments);
+  const auto cumulants =
+      centralMomentsToCumulants(moments.value(), denseFourth(), ample());
+  VSS_CHECK(cumulants);
+  close(at(cumulants.value(), Tuple{0U, 0U, 1U, 1U}), cumulant.value());
+
+  const std::array<Fraction, 4U> weights{Fraction{1}, Fraction{2}, Fraction{3},
+                                         Fraction{4}};
+  const std::array<Row, 4U> rows{atoms[0U], atoms[1U], atoms[2U], atoms[0U]};
+  const Matrix observations = matrix(rows);
+  const Vector vectorWeights(std::array<Scalar, 4U>{1.0, 2.0, 3.0, 4.0});
+  const auto result = unbiasedFixedWeightedFourthMoment(
+      sample(observations), fixed(vectorWeights), denseFourth(), ample());
+  VSS_CHECK(result);
+  const auto reference =
+      exactFourthReference(rows, weights, Tuple{0U, 1U, 1U, 1U});
+  close(at(result.value(), Tuple{0U, 1U, 1U, 1U}), reference.value());
+  close(at(result.value(), Tuple{1U, 0U, 1U, 1U}), reference.value());
+}
+
+void rankThreeMixedTuple() {
+  const std::array<Row, 5U> scalarRows{
+      Row{Fraction{1}, Fraction{2}}, Row{Fraction{2}, Fraction{4}},
+      Row{Fraction{4}, Fraction{8}}, Row{Fraction{8}, Fraction{16}},
+      Row{Fraction{16}, Fraction{32}}};
+  const std::array<Fraction, 5U> exactWeights{
+      Fraction{2}, Fraction{3}, Fraction{4}, Fraction{5}, Fraction{6}};
+  const auto scalarReference =
+      exactFourthReference(scalarRows, exactWeights, Tuple{0U, 0U, 0U, 0U});
+  close(static_cast<Scalar>(scalarReference.value()), 1588.9184927697431L);
+  const auto expected = Fraction{18} * scalarReference;
+  Matrix observations(5U, 3U);
+  for (Index row = 0U; row < 5U; ++row) {
+    const auto x = static_cast<Scalar>(scalarRows.at(row)[0U].value());
+    observations.at(row, 0U) = x;
+    observations.at(row, 1U) = 2.0 * x;
+    observations.at(row, 2U) = 3.0 * x;
+  }
+  const std::array<Index, 1U> shape{3U};
+  const SampleView input{
+      .rows = observations.view(), .observation_shape = shape, .valid = {}};
+  for (const Scalar factor : {1.0, 0x1p500}) {
+    const Vector weights(std::array<Scalar, 5U>{
+        2.0 * factor, 3.0 * factor, 4.0 * factor, 5.0 * factor, 6.0 * factor});
+    const auto result = unbiasedFixedWeightedFourthMoment(
+        input, fixed(weights), denseFourth(), ample());
+    VSS_CHECK(result);
+    close(at(result.value(), Tuple{0U, 1U, 2U, 2U}, 3U), expected.value());
+    close(at(result.value(), Tuple{2U, 0U, 2U, 1U}, 3U), expected.value());
+  }
+}
+
 void validationAndWeightScale() {
   const std::array<Row, 4U> rows{
       Row{Fraction{0}, Fraction{0}}, Row{Fraction{1}, Fraction{1}},
@@ -364,7 +464,8 @@ void validationAndWeightScale() {
       sample(observations), fixed(weights), wrongOrder, ample());
   VSS_CHECK(!wrong && wrong.status().code() == ErrorCode::InvalidDomain);
   const auto limited = unbiasedFixedWeightedFourthMoment(
-      sample(observations), fixed(weights), denseFourth(), Limits{1U, 8U, 0U});
+      sample(observations), fixed(weights), denseFourth(),
+      Limits{.elements = 1U, .bytes = 8U, .evaluations = 0U});
   VSS_CHECK(!limited && limited.status().code() == ErrorCode::ResourceLimit);
   const Vector threePositive(std::array<Scalar, 4U>{1.0, 1.0, 1.0, 0.0});
   const auto insufficient = unbiasedFixedWeightedFourthMoment(
@@ -431,7 +532,7 @@ void selectedComponentAndContractionLayouts() {
   Matrix transformed(rows.size(), 1U);
   for (Index row = 0U; row < rows.size(); ++row) {
     transformed.at(row, 0U) =
-        2.0 * observations.at(row, 0U) - observations.at(row, 1U);
+        (2.0 * observations.at(row, 0U)) - observations.at(row, 1U);
   }
   const auto direct = unbiasedFixedWeightedFourthMoment(
       scalarSample(transformed), fixed(weights), denseFourth(), ample());
@@ -446,6 +547,8 @@ int main() try {
   unequalWeightExactEnumeration();
   fullRankUnequalLawEnumeration();
   equalWeightsAndRankOneMixedTuple();
+  rankThreeMixedTuple();
+  finiteLawCovarianceAndCumulant();
   validationAndWeightScale();
   selectedComponentAndContractionLayouts();
   return 0;

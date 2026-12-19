@@ -21,6 +21,7 @@ function(vss_math_add_algorithm_test target source ctest_name)
   endif()
 endfunction()
 
+
 vss_math_add_test(test_version unit/test_version.cpp math.version)
 vss_math_add_test(test_status unit/test_status.cpp math.status)
 vss_math_add_test(test_result unit/test_result.cpp math.result)
@@ -28,9 +29,15 @@ vss_math_add_test(test_array unit/test_array.cpp math.array)
 vss_math_add_test(test_tolerance unit/test_tolerance.cpp math.tolerance)
 vss_math_add_test(test_platform_contract unit/test_platform_contract.cpp
                   math.platform_contract)
+vss_math_add_algorithm_test(test_reflected_kde
+                             algorithms/test_reflected_kde.cpp
+                             math.probability.reflected_kde)
 vss_math_add_algorithm_test(test_factorization_options
                              unit/test_factorization_options.cpp
                              math.factorization_options PRIVATE_DETAIL)
+vss_math_add_algorithm_test(test_convolution_boundaries
+                             algorithms/test_convolution_boundaries.cpp
+                             math.probability.convolution_boundaries)
 vss_math_add_algorithm_test(test_linear_solve unit/test_linear_solve.cpp
                              math.linear_solve PRIVATE_DETAIL)
 vss_math_add_algorithm_test(test_triangular_solve
