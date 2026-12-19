@@ -183,6 +183,12 @@ void quantileCases() {
                 .value(),
             8.0);
 
+  const Vector endpoint = vector({1.0, 2.0, 3.0, 5.0});
+  checkNear(vss::math::statistics::quantile(endpoint.view(), 1.0,
+                                            QuantileRule::linear, unlimited)
+                .value(),
+            5.0);
+
   const Vector empty;
   checkFailure(vss::math::statistics::quantile(empty.view(), 0.5,
                                                QuantileRule::linear, unlimited),
