@@ -34,6 +34,9 @@ vss_math_add_algorithm_test(test_reflected_kde
 vss_math_add_algorithm_test(test_factorization_options
                              unit/test_factorization_options.cpp
                              math.factorization_options PRIVATE_DETAIL)
+vss_math_add_algorithm_test(test_convolution_boundaries
+                             algorithms/test_convolution_boundaries.cpp
+                             math.probability.convolution_boundaries)
 vss_math_add_algorithm_test(test_linear_solve unit/test_linear_solve.cpp
                              math.linear_solve PRIVATE_DETAIL)
 vss_math_add_algorithm_test(test_triangular_solve
