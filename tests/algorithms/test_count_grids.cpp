@@ -19,14 +19,20 @@ using namespace vss::math;
 using namespace vss::math::probability;
 
 ProbabilityPolicy policy() {
-  return {{1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt}, 10000U, 2.0e-9};
+  return {.iteration = {.abs = 1.0e-13,
+                        .rel = 1.0e-13,
+                        .max_iterations = 1000U,
+                        .max_evaluations = 10000U,
+                        .bracket = std::nullopt},
+          .max_draws = 10000U,
+          .abs_log_error = 2.0e-9};
 }
 
 void checkCountLaw(const Distribution& law,
                    const std::array<long double, 4097>& masses,
                    Scalar expectedMean, Scalar expectedVariance,
                    std::uint64_t seed) {
-  constexpr Limits limits{16U, 1024U, 100U};
+  constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
   const auto m = mean(law, policy(), limits);
   const auto v = variance(law, policy(), limits);
   VSS_CHECK(m.hasValue() && v.hasValue());
@@ -95,7 +101,7 @@ void checkCountLaw(const Distribution& law,
   Index observed = 0;
   for (std::size_t k = 0; k < counts.size(); ++k) {
     observed += counts.at(k);
-    VSS_CHECK(std::abs(static_cast<Scalar>(observed) / draws -
+    VSS_CHECK(std::abs((static_cast<Scalar>(observed) / draws) -
                        static_cast<Scalar>(cumulative.at(k))) <= delta);
   }
   const auto next = expected.next();
@@ -111,6 +117,22 @@ void countGrids() {
     VSS_CHECK(law.hasValue());
     if (!law) {
       continue;
+    }
+    // At k=1, log P(X=1) = log(lambda) - lambda. The log remains
+    // representable even when the mass itself underflows.
+    if (rate > 0.0) {
+      const auto atOne = evaluate(law.value(), 1.0, policy());
+      VSS_CHECK(atOne.hasValue());
+      if (atOne) {
+        const long double logMass = std::log(static_cast<long double>(rate)) -
+                                    static_cast<long double>(rate);
+        VSS_CHECK(
+            std::abs(
+                static_cast<long double>(atOne.value().log_density_or_mass) -
+                logMass) <= 1.0e-12L * std::max(1.0L, std::abs(logMass)));
+        VSS_CHECK(std::abs(atOne.value().density_or_mass -
+                           static_cast<Scalar>(std::exp(logMass))) <= 1.0e-12);
+      }
     }
     std::array<long double, 4097> masses{};
     if (rate == 0.0) {
@@ -142,7 +164,7 @@ void countGrids() {
       }
       checkCountLaw(law.value(), masses, r * (1.0 - p) / p,
                     r * (1.0 - p) / (p * p),
-                    2000U + static_cast<std::uint64_t>(r * 16.0 + p * 8.0));
+                    2000U + static_cast<std::uint64_t>((r * 16.0) + (p * 8.0)));
     }
   }
 }
