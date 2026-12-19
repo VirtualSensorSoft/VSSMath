@@ -21,6 +21,7 @@ function(vss_math_add_algorithm_test target source ctest_name)
   endif()
 endfunction()
 
+
 vss_math_add_test(test_version unit/test_version.cpp math.version)
 vss_math_add_test(test_status unit/test_status.cpp math.status)
 vss_math_add_test(test_result unit/test_result.cpp math.result)
