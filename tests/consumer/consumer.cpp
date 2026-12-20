@@ -2198,6 +2198,62 @@ int main() {
                "installed central-moment API failed")) {
     return 1;
   }
+  Matrix shapedCentralRows(2U, 4U);
+  for (Index column = 0U; column < 4U; ++column) {
+    shapedCentralRows.at(0U, column) = static_cast<Scalar>(column);
+    shapedCentralRows.at(1U, column) = static_cast<Scalar>(column + 2U);
+  }
+  const std::array<Index, 2U> shapedCentralShape{2U, 2U};
+  const SampleView shapedCentralSample{
+      shapedCentralRows.view(), shapedCentralShape, {}};
+  const statistics::MomentRequest shapedCentralRequest{
+      .orders = 0x0eU,
+      .representation = statistics::MomentRepresentation::dense,
+      .selected = {},
+      .contraction = std::nullopt};
+  const auto shapedCentral = statistics::estimateCentralMoments(
+      shapedCentralSample, unweightedSpec, statistics::CenterSpec{},
+      shapedCentralRequest, Limits{4096U, 1U << 20U, 0U});
+  static_assert(std::is_same_v<decltype(shapedCentral),
+                               const Result<statistics::MomentEstimate>>);
+  static_assert(!std::is_same_v<decltype(shapedCentral),
+                                const statistics::Estimate<Matrix>>);
+  if (!require(shapedCentral.hasValue(), "shaped central estimation failed")) {
+    return 1;
+  }
+  const auto& shapedEstimate = shapedCentral.value();
+  const auto shapedTerms = shapedEstimate.terms.view();
+  const auto outputShape = shapedEstimate.observation_shape.view();
+  if (!require(outputShape.size() == 2U && outputShape[0U] == 2U &&
+                   outputShape[1U] == 2U && shapedTerms.size() == 3U &&
+                   shapedEstimate.diagnostics.weight ==
+                       WeightRule::unweighted &&
+                   shapedEstimate.diagnostics.center == CenterRule::estimated &&
+                   shapedEstimate.diagnostics.global.input == 2U &&
+                   shapedEstimate.diagnostics.global.valid == 2U &&
+                   shapedEstimate.diagnostics.global.positive == 2U,
+               "shaped central metadata failed")) {
+    return 1;
+  }
+  for (Index term = 0U; term < 3U; ++term) {
+    const Index order = term + 2U;
+    const Index count = Index{1U} << (2U * order);
+    const Scalar expected = order == 3U ? 0.0 : 1.0;
+    if (!require(shapedTerms[term].order == order &&
+                     shapedTerms[term].layout ==
+                         statistics::MomentRepresentation::dense &&
+                     shapedTerms[term].values.size() == count,
+                 "shaped central term layout failed")) {
+      return 1;
+    }
+    for (Index entry = 0U; entry < count; ++entry) {
+      if (!require(std::abs(shapedTerms[term].values.at(entry) - expected) <
+                       1.0e-12,
+                   "shaped central term value failed")) {
+        return 1;
+      }
+    }
+  }
   SolvePolicy diagnosticPolicy{};
   diagnosticPolicy.iteration.max_iterations = 128U;
   const auto momentValidity = statistics::validateMoments(

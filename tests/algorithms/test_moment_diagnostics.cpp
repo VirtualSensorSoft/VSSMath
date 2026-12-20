@@ -247,9 +247,11 @@ void negativeVarianceIsAReportedFailedCheck() {
 }
 
 void truncatedButConsistentMomentsNeverClaimModelSufficiency() {
-  const Matrix values = matrix({{-1.0}, {1.0}});
+  const std::array<Index, 1U> shape{2U};
+  const Matrix values =
+      matrix({{-2.0, 1.0}, {0.0, -2.0}, {1.0, 3.0}, {3.0, 0.0}});
   const auto result =
-      validateMoments(centralMoments(values), policy(), limits());
+      validateMoments(centralMoments(values, shape), policy(), limits());
   VSS_CHECK(result);
   if (result) {
     VSS_CHECK(result.value().symmetric);
@@ -305,9 +307,9 @@ void mardiaIsInvariantUnderNonsingularAffineMaps() {
   Matrix transformed(values.rows(), 2U);
   for (Index row = 0U; row < values.rows(); ++row) {
     transformed.at(row, 0U) =
-        2.0 * values.at(row, 0U) + 3.0 * values.at(row, 1U) + 5.0;
+        (2.0 * values.at(row, 0U)) + (3.0 * values.at(row, 1U)) + 5.0;
     transformed.at(row, 1U) =
-        -values.at(row, 0U) + 4.0 * values.at(row, 1U) - 2.0;
+        -values.at(row, 0U) + (4.0 * values.at(row, 1U)) - 2.0;
   }
   const std::array<Index, 1U> shape{2U};
   const auto skew = mardiaSkewness(sample(values, shape), policy(), limits());
