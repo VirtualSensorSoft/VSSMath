@@ -162,7 +162,7 @@ jobs:
         run: |
           args=(-LE '^(ci-once-per-full|statistical-qualification|sampling-regression)$')
           if [[ "$FULL" != true ]]; then args+=(-R "$SELECTED"); fi
-          ctest --test-dir build --output-on-failure --no-tests=error --output-junit build/acceptance/ctest.xml "${args[@]}
+          ctest --test-dir build --output-on-failure --no-tests=error --output-junit build/acceptance/ctest.xml "${args[@]}"
       - name: Run bounded sampling regressions
         if: ${{ matrix.sanitizers == 'ON' }}
         run: ctest --test-dir build --output-on-failure --no-tests=error -L '^sampling-regression$'
