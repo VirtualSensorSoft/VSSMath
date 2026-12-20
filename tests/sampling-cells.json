@@ -240,5 +240,22 @@
     "217": "truncated_normal.interval8_to9",
     "218": "truncated_normal.intervalnegative_9_to_negative_8",
     "219": "truncated_normal.interval8_to8p001"
+  },
+  "skew": {
+    "220": "skew_normal.shape_negative_8.scale0p5",
+    "221": "skew_normal.shape_negative_8.scale1",
+    "222": "skew_normal.shape_negative_8.scale2",
+    "223": "skew_normal.shape_negative_1.scale0p5",
+    "224": "skew_normal.shape_negative_1.scale1",
+    "225": "skew_normal.shape_negative_1.scale2",
+    "226": "skew_normal.shape0.scale0p5",
+    "227": "skew_normal.shape0.scale1",
+    "228": "skew_normal.shape0.scale2",
+    "229": "skew_normal.shape1.scale0p5",
+    "230": "skew_normal.shape1.scale1",
+    "231": "skew_normal.shape1.scale2",
+    "232": "skew_normal.shape8.scale0p5",
+    "233": "skew_normal.shape8.scale1",
+    "234": "skew_normal.shape8.scale2"
   }
 }

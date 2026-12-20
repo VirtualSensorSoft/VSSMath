@@ -44,6 +44,19 @@ constexpr Limits ample{.elements = 100000U,
                            std::numeric_limits<std::uint64_t>::max()};
 
 void checkWindowConventions() {
+  for (const auto kind :
+       {WindowKind::hann, WindowKind::hamming, WindowKind::blackman}) {
+    for (const auto convention :
+         {WindowConvention::symmetric, WindowConvention::periodic}) {
+      const auto singleton =
+          vss::math::signal::windowCoefficients(1U, kind, convention, ample);
+      VSS_CHECK(singleton.hasValue());
+      if (singleton.hasValue()) {
+        VSS_CHECK(singleton.value().size() == 1U);
+        VSS_CHECK(singleton.value().at(0U) == 1.0);
+      }
+    }
+  }
   const auto symmetric = vss::math::signal::windowCoefficients(
       3U, WindowKind::hann, WindowConvention::symmetric, ample);
   VSS_CHECK(symmetric.hasValue());
