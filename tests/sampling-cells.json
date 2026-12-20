@@ -258,6 +258,17 @@
     "233": "skew_normal.shape8.scale1",
     "234": "skew_normal.shape8.scale2"
   },
+  "joint_normal": {
+    "250": "joint_normal.dimension1.diagonal",
+    "251": "joint_normal.dimension1.positive_definite",
+    "252": "joint_normal.dimension1.rank_one",
+    "253": "joint_normal.dimension2.diagonal",
+    "254": "joint_normal.dimension2.positive_definite",
+    "255": "joint_normal.dimension2.rank_one",
+    "256": "joint_normal.dimension4.diagonal",
+    "257": "joint_normal.dimension4.positive_definite",
+    "258": "joint_normal.dimension4.rank_one"
+  },
   "composite": {
     "240": "mixture.normal_components",
     "241": "convolution.normal_components"
