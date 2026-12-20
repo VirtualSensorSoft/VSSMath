@@ -1925,44 +1925,50 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
     const long double right = static_cast<long double>(upper) - x;
     const long double modeLeft = static_cast<long double>(mode) - lower;
     const long double modeRight = static_cast<long double>(upper) - mode;
+    long double smallTail = 0.0L;
+    long double density = 0.0L;
+    bool lowerSide = false;
+    bool lowerBranch = x <= mode && modeLeft > 0.0L;
+    if (lowerBranch) {
+      const long double cdf = (left / width) * (left / modeLeft);
+      density = (2.0L / width) * (left / modeLeft);
+      lowerSide = cdf <= 0.5L;
+      smallTail = lowerSide
+                      ? cdf
+                      : (modeRight + (static_cast<long double>(mode) - x) *
+                                         (1.0L + left / modeLeft)) /
+                            width;
+    } else {
+      const long double survival = (right / width) * (right / modeRight);
+      density = (2.0L / width) * (right / modeRight);
+      lowerSide = survival > 0.5L;
+      smallTail = lowerSide ? (modeLeft + (static_cast<long double>(x) - mode) *
+                                              (1.0L + right / modeRight)) /
+                                  width
+                            : survival;
+    }
     const auto logRatio = [](long double numerator, long double denominator) {
       return numerator == 0.0L ? -std::numeric_limits<long double>::infinity()
                                : std::log(numerator) - std::log(denominator);
     };
-    long double logLower = 0.0L;
-    long double logUpper = 0.0L;
-    long double logPdf = 0.0L;
-    if (x <= mode && modeLeft > 0.0L) {
-      logLower = logRatio(left, width) + logRatio(left, modeLeft);
-      const long double complement =
-          (modeRight +
-           (static_cast<long double>(mode) - x) * (1.0L + left / modeLeft)) /
-          width;
-      logUpper = complement == 0.0L
-                     ? -std::numeric_limits<long double>::infinity()
-                     : std::log(complement);
-      logPdf = std::numbers::ln2_v<long double> - std::log(width) +
-               logRatio(left, modeLeft);
-    } else {
-      logUpper = logRatio(right, width) + logRatio(right, modeRight);
-      const long double complement =
-          (modeLeft +
-           (static_cast<long double>(x) - mode) * (1.0L + right / modeRight)) /
-          width;
-      logLower = complement == 0.0L
-                     ? -std::numeric_limits<long double>::infinity()
-                     : std::log(complement);
-      logPdf = std::numbers::ln2_v<long double> - std::log(width) +
-               logRatio(right, modeRight);
+    Scalar logSmall = negativeInfinity;
+    if (smallTail > 0.0L) {
+      logSmall = static_cast<Scalar>(std::log(smallTail));
+    } else if (lowerSide == lowerBranch) {
+      const long double distance = lowerBranch ? left : right;
+      const long double span = lowerBranch ? modeLeft : modeRight;
+      logSmall = static_cast<Scalar>(logRatio(distance, width) +
+                                     logRatio(distance, span));
     }
-    // Compute the smaller tail directly in log space. This retains positive
-    // probabilities even when their ordinary representation underflows.
-    if (logLower <= logUpper) {
-      tails = lowerTail(static_cast<Scalar>(logLower));
+    tails = lowerSide ? lowerTail(logSmall) : upperTail(logSmall);
+    if (density > 0.0L) {
+      logDensity = static_cast<Scalar>(std::log(density));
     } else {
-      tails = upperTail(static_cast<Scalar>(logUpper));
+      logDensity = static_cast<Scalar>(
+          std::numbers::ln2_v<long double> - std::log(width) +
+          logRatio(lowerBranch ? left : right,
+                   lowerBranch ? modeLeft : modeRight));
     }
-    logDensity = static_cast<Scalar>(logPdf);
     onSupport = true;
     break;
   }
