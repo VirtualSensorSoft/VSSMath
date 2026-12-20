@@ -1929,9 +1929,9 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
       return numerator == 0.0L ? -std::numeric_limits<long double>::infinity()
                                : std::log(numerator) - std::log(denominator);
     };
-    long double logLower;
-    long double logUpper;
-    long double logPdf;
+    long double logLower = 0.0L;
+    long double logUpper = 0.0L;
+    long double logPdf = 0.0L;
     if (x <= mode && modeLeft > 0.0L) {
       logLower = logRatio(left, width) + logRatio(left, modeLeft);
       const long double complement =
@@ -1941,7 +1941,8 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
       logUpper = complement == 0.0L
                      ? -std::numeric_limits<long double>::infinity()
                      : std::log(complement);
-      logPdf = std::log(2.0L) - std::log(width) + logRatio(left, modeLeft);
+      logPdf = std::numbers::ln2_v<long double> - std::log(width) +
+               logRatio(left, modeLeft);
     } else {
       logUpper = logRatio(right, width) + logRatio(right, modeRight);
       const long double complement =
@@ -1951,7 +1952,8 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
       logLower = complement == 0.0L
                      ? -std::numeric_limits<long double>::infinity()
                      : std::log(complement);
-      logPdf = std::log(2.0L) - std::log(width) + logRatio(right, modeRight);
+      logPdf = std::numbers::ln2_v<long double> - std::log(width) +
+               logRatio(right, modeRight);
     }
     // Compute the smaller tail directly in log space. This retains positive
     // probabilities even when their ordinary representation underflows.
