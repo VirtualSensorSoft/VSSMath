@@ -140,7 +140,8 @@ void boundedLogTails() {
           density = 2.0L * left / (width * ml);
         } else {
           survival = right * right / (width * mr);
-          cdf = (ml + (static_cast<long double>(x) - mode) * (1.0L + right / mr)) /
+          cdf = (ml +
+                 (static_cast<long double>(x) - mode) * (1.0L + right / mr)) /
                 width;
           density = 2.0L * right / (width * mr);
         }
