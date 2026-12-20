@@ -268,5 +268,9 @@
     "256": "joint_normal.dimension4.diagonal",
     "257": "joint_normal.dimension4.positive_definite",
     "258": "joint_normal.dimension4.rank_one"
+  },
+  "composite": {
+    "240": "mixture.normal_components",
+    "241": "convolution.normal_components"
   }
 }
