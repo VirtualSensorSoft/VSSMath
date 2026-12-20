@@ -2125,6 +2125,7 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
     if (k >= n) {
       cdf = 1.0;
       survival = 0.0;
+      tails = {.log_cdf = 0.0, .log_survival = negativeInfinity};
     } else {
       auto lower = incompleteBeta(n - k, k + 1.0, 1.0 - probability, policy);
       if (!lower) {
