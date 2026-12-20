@@ -91,7 +91,7 @@ void triangularSubnormalLogTails() {
     VSS_CHECK(result);
     // F(x) = (x / width) * (2 - x / width); evaluate its log
     // without requiring the tiny probability to be representable.
-    const Scalar expected = std::log(x) - std::log(width) + std::log(2.0);
+    const Scalar expected = std::log(x) - std::log(width) + std::numbers::ln2;
     VSS_CHECK(std::abs(result.value().log_tails.log_cdf - expected) < 2.0e-12);
     const auto atZero = evaluate(law.value(), 0.0, policy());
     VSS_CHECK(atZero);
