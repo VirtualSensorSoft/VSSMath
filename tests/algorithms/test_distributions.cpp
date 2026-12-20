@@ -20,6 +20,7 @@
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/VectorView.hpp>
+#include <vss/math/probability/Composite.hpp>
 #include <vss/math/probability/Distribution.hpp>
 #include <vss/math/probability/DistributionMoments.hpp>
 
@@ -29,6 +30,28 @@ using namespace vss::math::probability;
 
 ProbabilityPolicy policy() {
   return {{1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt}, 10000U, 2.0e-9};
+}
+
+void positiveNormalTruncationMass() {
+  const auto base = normal(0.0, 1.0);
+  VSS_CHECK(base);
+  const auto narrow =
+      truncatedDistribution(base.value(),
+                            IntervalSupport{.lower = 0.0,
+                                            .upper = 1.0e-20,
+                                            .include_lower = true,
+                                            .include_upper = true},
+                            policy());
+  // A positive mass may be resolved or explicitly reported as unresolved.
+  VSS_CHECK(narrow || narrow.status().code() == ErrorCode::NoConvergence);
+  const auto point =
+      truncatedDistribution(base.value(),
+                            IntervalSupport{.lower = 0.0,
+                                            .upper = 0.0,
+                                            .include_lower = true,
+                                            .include_upper = true},
+                            policy());
+  VSS_CHECK(!point && point.status().code() == ErrorCode::InvalidDomain);
 }
 
 void discreteLogTailEndpoints() {
@@ -2136,6 +2159,7 @@ void fisherGrid() {
 int main() {
   fisherGrid();
   try {
+    positiveNormalTruncationMass();
     discreteLogTailEndpoints();
     boundedLogTails();
     narrowTruncatedVariance();
