@@ -1928,7 +1928,7 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
     long double smallTail = 0.0L;
     long double density = 0.0L;
     bool lowerSide = false;
-    bool lowerBranch = x <= mode && modeLeft > 0.0L;
+    const bool lowerBranch = x <= mode && modeLeft > 0.0L;
     if (lowerBranch) {
       const long double cdf = (left / width) * (left / modeLeft);
       density = (2.0L / width) * (left / modeLeft);
