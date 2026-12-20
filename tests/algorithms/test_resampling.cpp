@@ -1,3 +1,4 @@
+#include "Test.hpp"
 #include "signal/detail/ResponseCertificate.hpp"
 #include "vss/math/Core.hpp"
 #include "vss/math/Error.hpp"
@@ -11,16 +12,203 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <iostream>
 #include <limits>
 #include <span>
 #include <type_traits>
 #include <vss/math/Matrix.hpp>
 #include <vss/math/signal/Resampling.hpp>
+#include <vss/math/signal/Spectral.hpp>
 
-int main() {
+namespace {
+using namespace vss::math;
+using namespace vss::math::signal;
+void acceptedResamplingContracts() {
+  constexpr Limits ample{.elements = 1U << 22U,
+                         .bytes = std::size_t{64U} * 1024U * 1024U,
+                         .evaluations = 0U};
+  const Vector times{std::array<Scalar, 4>{0.0, 1.0, 2.0, 3.0}};
+  Matrix rows(4U, 1U);
+  for (Index i = 0U; i < 4U; ++i) {
+    rows.at(i, 0U) = static_cast<Scalar>(i + 1U);
+  }
+  const SeriesView source(times.view(), rows.view(), {}, 1.0);
+  const Vector identity{std::array<Scalar, 1>{1.0}};
+  const ResampleSpec unit{.up = 1U,
+                          .down = 1U,
+                          .taps = identity.view(),
+                          .boundary = Extension::zero,
+                          .passband_end = 0.1,
+                          .stopband_start = 0.2,
+                          .max_ripple = 0.0,
+                          .max_stopband_gain = 1.0};
+  const auto same = resample(source, unit, ample);
+  VSS_CHECK(same && same.value().times.size() == 4U);
+  for (Index i = 0U; i < 4U; ++i) {
+    VSS_CHECK(same.value().times.at(i) == times.at(i));
+    VSS_CHECK(same.value().rows.at(i, 0U) == rows.at(i, 0U));
+  }
+
+  const Vector triangle{std::array<Scalar, 3>{0.5, 1.0, 0.5}};
+  const ResampleSpec twice{.up = 2U,
+                           .down = 1U,
+                           .taps = triangle.view(),
+                           .boundary = Extension::zero,
+                           .passband_end = 0.1,
+                           .stopband_start = 0.25,
+                           .max_ripple = 0.1,
+                           .max_stopband_gain = 0.5};
+  const std::array<std::uint8_t, 4> valid{1U, 0U, 1U, 1U};
+  const SeriesView masked(times.view(), rows.view(), valid, 1.0);
+  const auto phases = resample(masked, twice, ample);
+  VSS_CHECK(phases && phases.value().times.size() == 7U);
+  constexpr std::array<std::uint8_t, 7> expectedMask{1U, 0U, 0U, 0U,
+                                                     1U, 1U, 1U};
+  constexpr std::array<Scalar, 7> expectedValues{1.0, 0.0, 0.0, 0.0,
+                                                 3.0, 3.5, 4.0};
+  for (Index i = 0U; i < 7U; ++i) {
+    VSS_CHECK(phases.value().times.at(i) == static_cast<Scalar>(i) / 2.0);
+    VSS_CHECK(phases.value().valid.view()[i] == expectedMask.at(i));
+    VSS_CHECK(phases.value().rows.at(i, 0U) == expectedValues.at(i));
+  }
+  auto insufficient = twice;
+  insufficient.max_stopband_gain = 0.49;
+  const auto rejected = resample(source, insufficient, ample);
+  VSS_CHECK(!rejected && rejected.status().code() == ErrorCode::InvalidDomain);
+
+  const Vector binomial{std::array<Scalar, 3>{0.25, 0.5, 0.25}};
+  const Vector weak{std::array<Scalar, 3>{0.125, 0.75, 0.125}};
+  VSS_CHECK(decimate(source, 2U, binomial.view(), ample));
+  const auto weakResult = decimate(source, 2U, weak.view(), ample);
+  VSS_CHECK(!weakResult &&
+            weakResult.status().code() == ErrorCode::InvalidDomain);
+  const Vector interior{std::array<Scalar, 5>{0.125, 0.25, 0.25, 0.25, 0.125}};
+  const ResampleSpec interiorStop{.up = 1U,
+                                  .down = 2U,
+                                  .taps = interior.view(),
+                                  .boundary = Extension::reject,
+                                  .passband_end = 0.0,
+                                  .stopband_start = 0.25,
+                                  .max_ripple = 0.2,
+                                  .max_stopband_gain = 0.1};
+  const auto rejectedInterior = resample(source, interiorStop, ample);
+  VSS_CHECK(!rejectedInterior &&
+            rejectedInterior.status().code() == ErrorCode::InvalidDomain);
+  const auto peak = detail::certifyResponse(interior.view(), 1U, 0.0, 0.3, 0.2,
+                                            0.1, true, ample);
+  VSS_CHECK(peak.code() == ErrorCode::InvalidDomain);
+  const auto exhausted = detail::certifyResponse(interior.view(), 1U, 0.0, 0.3,
+                                                 0.2, 0.1, true, ample, 0U);
+  VSS_CHECK(exhausted.code() == ErrorCode::NoConvergence);
+  // Locate the exact simultaneous allocation threshold for this fixed
+  // certificate.
+  std::size_t lo = 0U;
+  std::size_t hi = ample.bytes;
+  while (lo < hi) {
+    const auto mid = lo + ((hi - lo) / 2U);
+    auto budget = ample;
+    budget.bytes = mid;
+    const auto status = detail::certifyResponse(binomial.view(), 1U, 0.0, 0.25,
+                                                0.0, 0.5, true, budget);
+    if (status.ok()) {
+      hi = mid;
+    } else {
+      VSS_CHECK(status.code() == ErrorCode::ResourceLimit);
+      lo = mid + 1U;
+    }
+  }
+  VSS_CHECK(lo > 0U);
+  auto exact = ample;
+  exact.bytes = lo;
+  VSS_CHECK(detail::certifyResponse(binomial.view(), 1U, 0.0, 0.25, 0.0, 0.5,
+                                    true, exact)
+                .ok());
+  --exact.bytes;
+  VSS_CHECK(detail::certifyResponse(binomial.view(), 1U, 0.0, 0.25, 0.0, 0.5,
+                                    true, exact)
+                .code() == ErrorCode::ResourceLimit);
+
+  // The public operation charges output and certificate workspace together.
+  lo = 0U;
+  hi = ample.bytes;
+  while (lo < hi) {
+    const auto mid = lo + ((hi - lo) / 2U);
+    auto budget = ample;
+    budget.bytes = mid;
+    const auto result = decimate(source, 2U, binomial.view(), budget);
+    if (result) {
+      hi = mid;
+    } else {
+      VSS_CHECK(result.status().code() == ErrorCode::ResourceLimit);
+      lo = mid + 1U;
+    }
+  }
+  VSS_CHECK(lo > 0U);
+  auto combined = ample;
+  combined.bytes = lo;
+  VSS_CHECK(decimate(source, 2U, binomial.view(), combined));
+  --combined.bytes;
+  const auto below = decimate(source, 2U, binomial.view(), combined);
+  VSS_CHECK(!below && below.status().code() == ErrorCode::ResourceLimit);
+
+  const Vector interiorTimes{std::array<Scalar, 3>{0.0, 2.0, 4.0}};
+  Matrix interiorRows(3U, 1U);
+  interiorRows.at(0U, 0U) = 0.0;
+  interiorRows.at(1U, 0U) = 4.0;
+  interiorRows.at(2U, 0U) = 5.0;
+  const std::array<std::uint8_t, 3> interiorMask{0U, 1U, 0U};
+  const SeriesView interiorSource(interiorTimes.view(), interiorRows.view(),
+                                  interiorMask);
+  const Vector interiorTarget{std::array<Scalar, 1>{2.0}};
+  const auto exactKnot =
+      interpolateIrregular(interiorSource, interiorTarget.view(), {}, ample);
+  VSS_CHECK(exactKnot && exactKnot.value().valid.view()[0] == 1U);
+  VSS_CHECK(exactKnot.value().times.at(0U) == 2.0 &&
+            exactKnot.value().rows.at(0U, 0U) == 4.0);
+
+  const Vector knotTimes{std::array<Scalar, 3>{0.0, 1.0, 3.0}};
+  Matrix knotRows(3U, 1U);
+  knotRows.at(0U, 0U) = 1.0;
+  knotRows.at(1U, 0U) = 3.0;
+  knotRows.at(2U, 0U) = 7.0;
+  const SeriesView knots(knotTimes.view(), knotRows.view());
+  const Vector grid{std::array<Scalar, 4>{0.0, 1.0, 2.0, 3.0}};
+  const auto interpolated = interpolateIrregular(knots, grid.view(), {}, ample);
+  VSS_CHECK(interpolated);
+  const Vector expected{std::array<Scalar, 4>{1.0, 3.0, 5.0, 7.0}};
+  Vector values(4U);
+  for (Index i = 0U; i < 4U; ++i) {
+    VSS_CHECK(interpolated.value().times.at(i) == grid.at(i));
+    VSS_CHECK(interpolated.value().rows.at(i, 0U) == expected.at(i));
+    values.at(i) = interpolated.value().rows.at(i, 0U);
+  }
+  const Vector rectangular(4U, 1.0);
+  const auto spectrum = periodogram(values.view(), 1.0, rectangular.view(),
+                                    SpectrumSide::one, Detrend::none, ample);
+  VSS_CHECK(spectrum && spectrum.value().power.size() == 3U);
+  constexpr std::array<Scalar, 3> density{64.0, 16.0, 4.0};
+  Scalar integral = 0.0;
+  for (Index i = 0U; i < 3U; ++i) {
+    VSS_CHECK(std::abs(spectrum.value().power.at(i) - density.at(i)) < 1.0e-12);
+    integral += spectrum.value().power.at(i) * spectrum.value().step;
+  }
+  VSS_CHECK(std::abs(integral - 21.0) < 1.0e-12);
+  const std::array<std::uint8_t, 3> knotMask{0U, 1U, 0U};
+  const SeriesView maskedKnots(knotTimes.view(), knotRows.view(), knotMask);
+  const Vector middle{std::array<Scalar, 1>{1.0}};
+  const auto knot = interpolateIrregular(maskedKnots, middle.view(), {}, ample);
+  VSS_CHECK(knot && knot.value().valid.view()[0] == 1U);
+  VSS_CHECK(knot.value().times.at(0U) == 1.0 &&
+            knot.value().rows.at(0U, 0U) == 3.0);
+}
+} // namespace
+
+int main() try {
+  acceptedResamplingContracts();
   using namespace vss::math;
   using namespace vss::math::signal;
   const std::array<double, 2U> sourceTimes{0.0, 2.0};
@@ -394,7 +582,7 @@ int main() {
       decimated.value().uniform_step != 2.0 ||
       decimated.value().valid.view()[0] != 0U ||
       decimated.value().valid.view()[1] != 1U ||
-      std::abs(decimated.value().rows.at(1U, 0U)) > 1.0e-14 ||
+      decimated.value().rows.at(1U, 0U) != 0.0 ||
       decimated.value().valid.view()[2] != 0U) {
     if (decimated) {
       std::cerr << "diag " << decimated.value().times.size() << ' '
@@ -418,4 +606,7 @@ int main() {
     return 1;
   }
   return 0;
+} catch (const std::exception& error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }

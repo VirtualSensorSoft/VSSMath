@@ -54,6 +54,193 @@ void positiveNormalTruncationMass() {
   VSS_CHECK(!point && point.status().code() == ErrorCode::InvalidDomain);
 }
 
+void discreteLogTailEndpoints() {
+  const Scalar negativeInfinity = -std::numeric_limits<Scalar>::infinity();
+  for (const std::uint64_t trials : {0U, 1U, 2U, 16U, 64U}) {
+    for (const Scalar probability : {0.25, 0.5}) {
+      const auto law = binomial(trials, probability);
+      VSS_CHECK(law);
+      for (const Scalar x :
+           {static_cast<Scalar>(trials), static_cast<Scalar>(trials) + 0.5}) {
+        const auto result = evaluate(law.value(), x, policy());
+        VSS_CHECK(result);
+        VSS_CHECK(result.value().cdf == 1.0);
+        VSS_CHECK(result.value().survival == 0.0);
+        VSS_CHECK(result.value().log_tails.log_cdf == 0.0);
+        VSS_CHECK(result.value().log_tails.log_survival == negativeInfinity);
+      }
+    }
+  }
+  const auto law = poisson(1000.0);
+  VSS_CHECK(law);
+  const auto result = evaluate(law.value(), 2000.0, policy());
+  VSS_CHECK(result);
+  // 65-digit independent sum of the Poisson masses from 2001 onward.
+  constexpr Scalar reference = 1.52757150255000831594e-170;
+  VSS_CHECK(std::abs((result.value().survival / reference) - 1.0) < 2.0e-11);
+  VSS_CHECK(std::abs(result.value().log_tails.log_survival -
+                     std::log(reference)) < 2.0e-11);
+}
+
+void boundedLogTails() {
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  const auto compare = [infinity](Scalar actual, long double probability) {
+    if (probability == 0.0L) {
+      VSS_CHECK(actual == -infinity);
+    } else {
+      VSS_CHECK(std::isfinite(actual));
+      VSS_CHECK(std::abs(static_cast<long double>(actual) -
+                         std::log(probability)) < 2.0e-12L);
+    }
+  };
+  for (const Scalar lower : {-2.0, 0.0, 10.0}) {
+    const Scalar upper = lower + 0.25;
+    for (const Scalar fraction : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+      const Scalar mode = lower + (fraction * (upper - lower));
+      const auto law = triangular(lower, mode, upper);
+      VSS_CHECK(law);
+      for (const Scalar x :
+           {lower, std::nextafter(lower, upper),
+            lower + (0.25 * (upper - lower)), lower + (0.5 * (upper - lower)),
+            upper - (0.25 * (upper - lower)), std::nextafter(upper, lower),
+            upper}) {
+        const auto result = evaluate(law.value(), x, policy());
+        VSS_CHECK(result);
+        const long double width = static_cast<long double>(upper) - lower;
+        const long double left = static_cast<long double>(x) - lower;
+        const long double right = static_cast<long double>(upper) - x;
+        const long double ml = static_cast<long double>(mode) - lower;
+        const long double mr = static_cast<long double>(upper) - mode;
+        long double cdf = 0.0L;
+        long double survival = 0.0L;
+        long double density = 0.0L;
+        if (x <= mode && ml > 0.0L) {
+          cdf = left * left / (width * ml);
+          survival = (mr + (ml - left) * (1.0L + left / ml)) / width;
+          density = 2.0L * left / (width * ml);
+        } else {
+          survival = right * right / (width * mr);
+          cdf = (ml + (mr - right) * (1.0L + right / mr)) / width;
+          density = 2.0L * right / (width * mr);
+        }
+        compare(result.value().log_tails.log_cdf, cdf);
+        compare(result.value().log_tails.log_survival, survival);
+        compare(result.value().log_density_or_mass, density);
+      }
+    }
+    const auto law = uniform(lower, upper);
+    VSS_CHECK(law);
+    for (const Scalar x : {lower, std::nextafter(lower, upper),
+                           std::nextafter(upper, lower), upper}) {
+      const auto result = evaluate(law.value(), x, policy());
+      VSS_CHECK(result);
+      const long double width = static_cast<long double>(upper) - lower;
+      compare(result.value().log_tails.log_cdf,
+              (static_cast<long double>(x) - lower) / width);
+      compare(result.value().log_tails.log_survival,
+              (static_cast<long double>(upper) - x) / width);
+    }
+  }
+}
+
+void narrowTruncatedVariance() {
+  constexpr Limits limits{16U, 4096U, 100000U};
+  // Independent translated-density integration at binary64 endpoints.
+  constexpr Scalar reference = 3.33332688489837925e-7;
+  for (const Scalar sign : {-1.0, 1.0}) {
+    const auto law = truncatedNormal(0.0, 1.0, sign < 0.0 ? -3.002 : 3.0,
+                                     sign < 0.0 ? -3.0 : 3.002);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    const auto result = variance(law.value(), policy(), limits);
+    VSS_CHECK(result.hasValue());
+    if (result) {
+      VSS_CHECK(std::abs(result.value() - reference) <= 2.0e-11 * reference);
+    }
+    auto capped = policy();
+    capped.iteration.max_evaluations = 1U;
+    VSS_CHECK(variance(law.value(), capped, limits).status().code() ==
+              ErrorCode::ResourceLimit);
+  }
+  // Independent high-precision centered integrations at binary64 bounds.
+  struct Fixture {
+    Scalar lower;
+    Scalar upper;
+    Scalar variance;
+  };
+  for (const auto& fixture : {Fixture{2.0, 2.34, 0.0093424061433043234054},
+                              Fixture{8.0, 9.0, 0.014148542782748111039},
+                              Fixture{-9.0, -8.0, 0.014148542782748111039},
+                              Fixture{20.0, 22.0, 0.002463261615052161518},
+                              Fixture{40.0, 41.0, 0.000622668378591386263},
+                              Fixture{-41.0, -40.0, 0.000622668378591386263}}) {
+    const auto law = truncatedNormal(0.0, 1.0, fixture.lower, fixture.upper);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    const auto result = variance(law.value(), policy(), limits);
+    VSS_CHECK(result.hasValue());
+    if (result) {
+      VSS_CHECK(std::abs(result.value() - fixture.variance) <=
+                2.0e-11 * fixture.variance);
+    }
+  }
+  // Independent positive-integral references in the scaled tail coordinate
+  // y = a (z-a), with density proportional to exp(-y-y*y/(2*a*a)).
+  struct TailFixture {
+    Scalar lower;
+    Scalar variance;
+  };
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  for (const auto& fixture :
+       {TailFixture{8.0, 0.014324883443340910176},
+        TailFixture{20.0, 0.002463261615052163600},
+        TailFixture{40.0, 0.0006226683785913887735},
+        TailFixture{100.0, 0.00009994004994826345036},
+        TailFixture{200.0, 0.00002499625078104771828},
+        TailFixture{1000.0, 0.0000009999940000499994820}}) {
+    for (const bool reflected : {false, true}) {
+      const auto law =
+          truncatedNormal(0.0, 1.0, reflected ? -infinity : fixture.lower,
+                          reflected ? -fixture.lower : infinity);
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        continue;
+      }
+      const auto result = variance(law.value(), policy(), limits);
+      VSS_CHECK(result.hasValue());
+      if (result) {
+        VSS_CHECK(std::abs(result.value() - fixture.variance) <=
+                  2.0e-11 * fixture.variance);
+      }
+    }
+  }
+  const auto ordinary = normal(0.0, 1.0);
+  VSS_CHECK(ordinary.hasValue());
+  if (!ordinary) {
+    return;
+  }
+  for (const Scalar invalid :
+       {-1.0, 0.0, std::numeric_limits<Scalar>::infinity(),
+        std::numeric_limits<Scalar>::quiet_NaN()}) {
+    auto absolute = policy();
+    absolute.iteration.abs = invalid;
+    auto relative = policy();
+    relative.iteration.rel = invalid;
+    auto logarithmic = policy();
+    logarithmic.abs_log_error = invalid;
+    VSS_CHECK(variance(ordinary.value(), absolute, limits).status().code() ==
+              ErrorCode::InvalidTolerance);
+    VSS_CHECK(variance(ordinary.value(), relative, limits).status().code() ==
+              ErrorCode::InvalidTolerance);
+    VSS_CHECK(variance(ordinary.value(), logarithmic, limits).status().code() ==
+              ErrorCode::InvalidTolerance);
+  }
+}
+
 void factoriesAcceptNominalFamilies() {
   VSS_CHECK(normal(0.0, 1.0).hasValue());
   VSS_CHECK(studentT(3.0, 0.0, 1.0).hasValue());
@@ -1973,6 +2160,9 @@ int main() {
   fisherGrid();
   try {
     positiveNormalTruncationMass();
+    discreteLogTailEndpoints();
+    boundedLogTails();
+    narrowTruncatedVariance();
     factoriesAcceptNominalFamilies();
     factoriesRejectInvalidParameters();
     evaluateNominalLawAnchors();

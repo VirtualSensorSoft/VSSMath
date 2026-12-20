@@ -1,0 +1,112 @@
+#include "Test.hpp"
+
+#include <cmath>
+#include <limits>
+#include <numbers>
+#include <optional>
+#include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
+#include <vss/math/Matrix.hpp>
+#include <vss/math/ProbabilityPolicy.hpp>
+#include <vss/math/SampleView.hpp>
+#include <vss/math/Vector.hpp>
+#include <vss/math/covariance/PropagationResult.hpp>
+#include <vss/math/statistics/Empirical.hpp>
+#include <vss/math/statistics/Weighted.hpp>
+
+namespace {
+using namespace vss::math;
+using namespace vss::math::statistics;
+
+Scalar gaussian(Scalar x) {
+  return std::exp(-0.5 * x * x) / std::sqrt(2.0 * std::numbers::pi);
+}
+
+// Images beyond |k|=12 have distance at least 23.5 on this interval.
+// Their total is bounded by the first omitted pair times a geometric tail.
+Scalar reference(Scalar x) {
+  Scalar sum = 0.0;
+  for (int k = -12; k <= 12; ++k) {
+    const Scalar shift = 2.0 * k;
+    sum += gaussian(x - 0.375 - shift) + gaussian(x + 0.375 - shift);
+  }
+  return sum;
+}
+
+void reflectedReference() {
+  const Matrix observations(1U, 1U, 0.375);
+  Matrix evaluation(101U, 1U, 0.0);
+  for (Extent i = 0U; i < 101U; ++i) {
+    evaluation.at(i, 0U) = static_cast<Scalar>(i) / 100.0;
+  }
+  Matrix bounds(1U, 2U, 0.0);
+  bounds.at(0U, 1U) = 1.0;
+  const Vector bandwidth(1U, 1.0);
+  const SampleView x{
+      .rows = observations.view(), .observation_shape = {}, .valid = {}};
+  const SampleView points{
+      .rows = evaluation.view(), .observation_shape = {}, .valid = {}};
+  const WeightSpec weights{.rule = WeightRule::unweighted,
+                           .rowWeights = std::nullopt,
+                           .componentWeights = std::nullopt,
+                           .frequencyCounts = {}};
+  const KernelSpec kernel{.kernel = KernelKind::gaussian,
+                          .bandwidth = bandwidth.view(),
+                          .reflection_bounds = bounds.view()};
+  const ProbabilityPolicy policy{.iteration = {.abs = 1e-12,
+                                               .rel = 1e-12,
+                                               .max_iterations = 4096U,
+                                               .max_evaluations = 4096U,
+                                               .bracket = std::nullopt},
+                                 .max_draws = 1U,
+                                 .abs_log_error = 1e-12};
+  const Limits limits{
+      .elements = 4096U, .bytes = 1048576U, .evaluations = 100000U};
+  const auto density =
+      kernelDensityEstimate(x, weights, points, kernel, policy, limits);
+  VSS_CHECK(density.hasValue());
+  if (!density) {
+    return;
+  }
+  const Scalar tailBound =
+      4.0 * gaussian(23.5) / (1.0 - std::exp(-((2.0 * 23.5) + 2.0)));
+  VSS_CHECK(tailBound < 1e-12);
+  for (Extent i = 0U; i < 101U; ++i) {
+    const Scalar expected = reference(evaluation.at(i, 0U));
+    VSS_CHECK(std::abs(density.value().at(i) - expected) <=
+              1e-12 + (1e-12 * std::abs(expected)) + tailBound);
+  }
+  Scalar integral = 0.0;
+  for (Extent i = 1U; i < 100U; ++i) {
+    integral += density.value().at(i);
+  }
+  integral =
+      (integral + 0.5 * (density.value().at(0U) + density.value().at(100U))) /
+      100.0;
+  VSS_CHECK(std::abs(integral - 1.0) < 1e-10);
+  for (const Scalar invalid : {-1.0, std::numeric_limits<Scalar>::infinity(),
+                               std::numeric_limits<Scalar>::quiet_NaN()}) {
+    ProbabilityPolicy bad = policy;
+    bad.iteration.abs = invalid;
+    const auto rejected =
+        kernelDensityEstimate(x, weights, points, kernel, bad, limits);
+    VSS_CHECK(!rejected.hasValue() &&
+              rejected.status().code() == ErrorCode::InvalidTolerance);
+    bad = policy;
+    bad.iteration.rel = invalid;
+    const auto relative =
+        kernelDensityEstimate(x, weights, points, kernel, bad, limits);
+    VSS_CHECK(!relative.hasValue() &&
+              relative.status().code() == ErrorCode::InvalidTolerance);
+    bad = policy;
+    bad.abs_log_error = invalid;
+    const auto logarithmic =
+        kernelDensityEstimate(x, weights, points, kernel, bad, limits);
+    VSS_CHECK(!logarithmic.hasValue() &&
+              logarithmic.status().code() == ErrorCode::InvalidTolerance);
+  }
+}
+} // namespace
+
+int main() { reflectedReference(); }
