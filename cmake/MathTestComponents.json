@@ -31,7 +31,13 @@
       "math.pseudoinverse",
       "math.null_space",
       "math.full_qr",
-      "math.total_least_squares"
+      "math.total_least_squares",
+      "math.ldlt",
+      "math.factorization_options",
+      "math.linear_solve",
+      "math.triangular_solve",
+      "math.structured_products",
+      "math.complex_linear_algebra"
     ]
   },
   "probability": {
@@ -69,7 +75,25 @@
       "math.bootstrap",
       "math.inference",
       "math.cumulants",
-      "math.moments"
+      "math.moments",
+      "math.descriptive_statistics",
+      "math.order_statistics",
+      "math.population_statistics",
+      "math.robust_statistics",
+      "math.missing_statistics",
+      "math.empirical_statistics",
+      "math.dependence_statistics",
+      "math.inference_statistics",
+      "math.ratio_estimate",
+      "math.estimator_diagnostics",
+      "math.bootstrap_statistics",
+      "math.dependent_inference",
+      "math.quantile_state",
+      "math.weighted_population",
+      "math.population_moments",
+      "math.moment_state",
+      "math.fixed_weighted_third_moment",
+      "math.fixed_weighted_fourth_moment"
     ]
   },
   "covariance": {
@@ -86,7 +110,9 @@
       "math.error_models",
       "math.sensitivity",
       "math.propagation",
-      "math.conditioning"
+      "math.conditioning",
+      "math.uncertainty_summary",
+      "math.diagnostics"
     ]
   },
   "signal": {
