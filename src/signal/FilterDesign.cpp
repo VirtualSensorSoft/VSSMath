@@ -80,6 +80,10 @@ Result<Vector> windowCoefficients(Index length, WindowKind kind,
                                    "window exceeds configured storage limits");
   }
   Vector result(length);
+  if (length == 1U) {
+    result.at(0U) = 1.0;
+    return Result<Vector>::success(std::move(result));
+  }
   Index denominatorIndex = length;
   if (convention == WindowConvention::symmetric) {
     if (length > 1U) {

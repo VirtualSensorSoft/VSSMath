@@ -70,7 +70,7 @@ Limits ample() {
 
 void close(Scalar actual, Scalar expected) {
   const Scalar tolerance =
-      1.0e-12 + 1.0e-10 * std::max(std::abs(actual), std::abs(expected));
+      1.0e-12 + (1.0e-10 * std::max(std::abs(actual), std::abs(expected)));
   if (!(std::abs(actual - expected) <= tolerance)) {
     std::cerr << "expected " << expected << ", got " << actual << '\n';
     VSS_CHECK(false);
@@ -98,9 +98,9 @@ ExactFraction referenceMixedThird(const std::array<Scalar, 4U>& x,
   for (Index i = 0U; i < 4U; ++i) {
     const auto w = static_cast<std::int64_t>(weights.at(i));
     const std::int64_t dx =
-        std::int64_t{10} * static_cast<std::int64_t>(x.at(i)) - weightedX;
+        (mass * static_cast<std::int64_t>(x.at(i))) - weightedX;
     const std::int64_t dy =
-        std::int64_t{10} * static_cast<std::int64_t>(y.at(i)) - weightedY;
+        (mass * static_cast<std::int64_t>(y.at(i))) - weightedY;
     numerator += w * dx * dx * dy;
   }
   std::int64_t e3 = 0;
@@ -113,14 +113,16 @@ ExactFraction referenceMixedThird(const std::array<Scalar, 4U>& x,
       }
     }
   }
-  VSS_CHECK(mass == 10);
-  return {.numerator = numerator, .denominator = std::int64_t{60} * e3};
+  VSS_CHECK(mass > 0 && e3 > 0);
+  return {.numerator = numerator, .denominator = std::int64_t{6} * mass * e3};
 }
 
 void exactFiniteLawEnumeration() {
   const Vector weights = vector(std::array<Scalar, 4U>{1.0, 2.0, 3.0, 4.0});
   const std::array<Scalar, 3U> atoms{-1.0, 0.0, 2.0};
   const std::array<Scalar, 4U> rawWeights{1.0, 2.0, 3.0, 4.0};
+  const Vector scaledWeights = vector(
+      std::array<Scalar, 4U>{0x1p500, 0x1p501, 3.0 * 0x1p500, 4.0 * 0x1p500});
   std::int64_t numeratorSum = 0;
   constexpr std::int64_t denominator = std::int64_t{60} * 50;
   for (Index a = 0U; a < 3U; ++a) {
@@ -139,6 +141,18 @@ void exactFiniteLawEnumeration() {
               denseThird(), ample());
           VSS_CHECK(result);
           const Scalar actual = result.value().terms.view()[0U].values.at(1U);
+          const auto scaled = unbiasedFixedWeightedThirdMoment(
+              sample(rows, std::array<Index, 1U>{2U}), fixed(scaledWeights),
+              denseThird(), ample());
+          VSS_CHECK(scaled);
+          const auto scaledTerms = scaled.value().terms.view();
+          const auto baseTerms = result.value().terms.view();
+          VSS_CHECK(scaledTerms[0U].values.size() ==
+                    baseTerms[0U].values.size());
+          for (Index entry = 0U; entry < baseTerms[0U].values.size(); ++entry) {
+            close(scaledTerms[0U].values.at(entry),
+                  baseTerms[0U].values.at(entry));
+          }
           std::array<Scalar, 4U> square{};
           std::ranges::transform(u, square.begin(),
                                  [](Scalar value) { return value * value; });
@@ -147,7 +161,7 @@ void exactFiniteLawEnumeration() {
               static_cast<long double>(reference.numerator) /
               static_cast<long double>(reference.denominator);
           VSS_CHECK(std::abs(static_cast<long double>(actual) - exact) <=
-                    1.0e-12L + 1.0e-10L * std::abs(exact));
+                    1.0e-12L + (1.0e-10L * std::abs(exact)));
           VSS_CHECK(reference.denominator == denominator);
           numeratorSum += reference.numerator;
         }
@@ -156,6 +170,45 @@ void exactFiniteLawEnumeration() {
   }
   VSS_CHECK(numeratorSum * std::int64_t{27} ==
             std::int64_t{46} * 81 * denominator);
+}
+
+void outcomeDependentWeightNegativeControl() {
+  const std::array<Scalar, 3U> atoms{-1.0, 0.0, 2.0};
+  long double referenceSum = 0.0L;
+  long double estimatedSum = 0.0L;
+  for (Index encoded = 0U; encoded < 81U; ++encoded) {
+    Index state = encoded;
+    std::array<Scalar, 4U> x{};
+    std::array<Scalar, 4U> y{};
+    std::array<Scalar, 4U> raw{};
+    Matrix rows(4U, 2U);
+    for (Index i = 0U; i < 4U; ++i) {
+      x.at(i) = atoms.at(state % 3U);
+      state /= 3U;
+      y.at(i) = x.at(i) * x.at(i);
+      raw.at(i) = 1.0 + y.at(i); // Outcome-dependent weights.
+      rows.at(i, 0U) = x.at(i);
+      rows.at(i, 1U) = y.at(i);
+    }
+    const Vector weights = vector(raw);
+    const auto result = unbiasedFixedWeightedThirdMoment(
+        sample(rows, std::array<Index, 1U>{2U}), fixed(weights), denseThird(),
+        ample());
+    VSS_CHECK(result);
+    const auto reference = referenceMixedThird(x, y, raw);
+    const auto exact = static_cast<long double>(reference.numerator) /
+                       static_cast<long double>(reference.denominator);
+    const auto actual = result.value().terms.view()[0U].values.at(1U);
+    close(actual, static_cast<Scalar>(exact));
+    referenceSum += exact;
+    estimatedSum += actual;
+  }
+  constexpr long double expected = -895343062.0L / 271964385.0L;
+  close(static_cast<Scalar>(referenceSum / 81.0L),
+        static_cast<Scalar>(expected));
+  close(static_cast<Scalar>(estimatedSum / 81.0L),
+        static_cast<Scalar>(expected));
+  VSS_CHECK(std::abs(expected - (46.0L / 27.0L)) > 1.0L);
 }
 
 void fullRankMixedFiniteLawEnumeration() {
@@ -197,7 +250,7 @@ void fullRankMixedFiniteLawEnumeration() {
               static_cast<long double>(reference.denominator);
           const Scalar actual = result.value().terms.view()[0U].values.at(1U);
           VSS_CHECK(std::abs(static_cast<long double>(actual) - exact) <=
-                    1.0e-12L + 1.0e-10L * std::abs(exact));
+                    1.0e-12L + (1.0e-10L * std::abs(exact)));
           weightedNumerator += probabilityNumerator * reference.numerator;
           const auto swapped = referenceMixedThird(y, x, {1.0, 2.0, 3.0, 4.0});
           close(result.value().terms.view()[0U].values.at(3U),
@@ -304,7 +357,7 @@ void scaleAndExtremeRange() {
   VSS_CHECK(tiny);
   const Scalar expected = std::scalbn(1.0, -922) / 3.0;
   VSS_CHECK(tiny.value().terms.view()[0U].values.at(0U) != 0.0);
-  VSS_CHECK(std::abs(tiny.value().terms.view()[0U].values.at(0U) / expected -
+  VSS_CHECK(std::abs((tiny.value().terms.view()[0U].values.at(0U) / expected) -
                      1.0) < 1.0e-9);
 
   const Scalar denormal = std::numeric_limits<Scalar>::denorm_min();
@@ -326,7 +379,8 @@ void validationAndLimits() {
       sample(rows), fixed(weights), wrongOrder, ample());
   VSS_CHECK(!wrong && wrong.status().code() == ErrorCode::InvalidDomain);
   const auto limited = unbiasedFixedWeightedThirdMoment(
-      sample(rows), fixed(weights), denseThird(), Limits{1U, 8U, 0U});
+      sample(rows), fixed(weights), denseThird(),
+      Limits{.elements = 1U, .bytes = 8U, .evaluations = 0U});
   VSS_CHECK(!limited && limited.status().code() == ErrorCode::ResourceLimit);
   const Vector twoPositive = vector(std::array<Scalar, 3U>{1.0, 1.0, 0.0});
   const auto insufficient = unbiasedFixedWeightedThirdMoment(
@@ -376,6 +430,7 @@ void validationAndLimits() {
 
 int main() try {
   exactFiniteLawEnumeration();
+  outcomeDependentWeightNegativeControl();
   fullRankMixedFiniteLawEnumeration();
   equalAndUnequalRankOneWeights();
   layoutsAndContraction();

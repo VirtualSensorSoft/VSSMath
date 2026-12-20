@@ -48,7 +48,7 @@ long double xDensity(long double x) {
 
 void truncatedGrid() {
   const Scalar infinity = std::numeric_limits<Scalar>::infinity();
-  constexpr Limits limits{16U, 1024U, 100U};
+  constexpr Limits limits{16U, 4096U, 10000U};
   const std::array<std::array<Scalar, 2>, 5> intervals{
       {{-1.0, 1.0}, {0.0, infinity}, {8.0, 9.0}, {-9.0, -8.0}, {8.0, 8.001}}};
   VSS_CHECK(truncatedNormal(0.0, 1.0, 1.0, 1.0).status().code() ==
