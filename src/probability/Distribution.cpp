@@ -1928,32 +1928,47 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
     long double smallTail = 0.0L;
     long double density = 0.0L;
     bool lowerSide = false;
-    if (x <= mode && modeLeft > 0.0L) {
+    const bool lowerBranch = x <= mode && modeLeft > 0.0L;
+    if (lowerBranch) {
       const long double cdf = (left / width) * (left / modeLeft);
       density = (2.0L / width) * (left / modeLeft);
       lowerSide = cdf <= 0.5L;
-      // 1 - cdf = (modeRight + (modeLeft-left)*(1+left/modeLeft)) / width.
-      smallTail =
-          lowerSide
-              ? cdf
-              : (modeRight + (modeLeft - left) * (1.0L + left / modeLeft)) /
-                    width;
+      smallTail = lowerSide
+                      ? cdf
+                      : (modeRight + (static_cast<long double>(mode) - x) *
+                                         (1.0L + left / modeLeft)) /
+                            width;
     } else {
       const long double survival = (right / width) * (right / modeRight);
       density = (2.0L / width) * (right / modeRight);
       lowerSide = survival > 0.5L;
-      smallTail =
-          lowerSide
-              ? (modeLeft + (modeRight - right) * (1.0L + right / modeRight)) /
-                    width
-              : survival;
+      smallTail = lowerSide ? (modeLeft + (static_cast<long double>(x) - mode) *
+                                              (1.0L + right / modeRight)) /
+                                  width
+                            : survival;
     }
-    const Scalar logSmall = smallTail == 0.0L
-                                ? negativeInfinity
-                                : static_cast<Scalar>(std::log(smallTail));
+    const auto logRatio = [](long double numerator, long double denominator) {
+      return numerator == 0.0L ? -std::numeric_limits<long double>::infinity()
+                               : std::log(numerator) - std::log(denominator);
+    };
+    Scalar logSmall = negativeInfinity;
+    if (smallTail > 0.0L) {
+      logSmall = static_cast<Scalar>(std::log(smallTail));
+    } else if (lowerSide == lowerBranch) {
+      const long double distance = lowerBranch ? left : right;
+      const long double span = lowerBranch ? modeLeft : modeRight;
+      logSmall = static_cast<Scalar>(logRatio(distance, width) +
+                                     logRatio(distance, span));
+    }
     tails = lowerSide ? lowerTail(logSmall) : upperTail(logSmall);
-    logDensity = density == 0.0L ? negativeInfinity
-                                 : static_cast<Scalar>(std::log(density));
+    if (density > 0.0L) {
+      logDensity = static_cast<Scalar>(std::log(density));
+    } else {
+      logDensity = static_cast<Scalar>(
+          std::numbers::ln2_v<long double> - std::log(width) +
+          logRatio(lowerBranch ? left : right,
+                   lowerBranch ? modeLeft : modeRight));
+    }
     onSupport = true;
     break;
   }

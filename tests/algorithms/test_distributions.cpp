@@ -82,6 +82,24 @@ void discreteLogTailEndpoints() {
                      std::log(reference)) < 2.0e-11);
 }
 
+void triangularSubnormalLogTails() {
+  const Scalar x = std::numeric_limits<Scalar>::denorm_min();
+  for (const Scalar width : {0.25, 1.0, 4.0}) {
+    const auto law = triangular(0.0, 0.0, width);
+    VSS_CHECK(law);
+    const auto result = evaluate(law.value(), x, policy());
+    VSS_CHECK(result);
+    // F(x) = (x / width) * (2 - x / width); evaluate its log
+    // without requiring the tiny probability to be representable.
+    const Scalar expected = std::log(x) - std::log(width) + std::numbers::ln2;
+    VSS_CHECK(std::abs(result.value().log_tails.log_cdf - expected) < 2.0e-12);
+    const auto atZero = evaluate(law.value(), 0.0, policy());
+    VSS_CHECK(atZero);
+    VSS_CHECK(atZero.value().log_tails.log_cdf ==
+              -std::numeric_limits<Scalar>::infinity());
+  }
+}
+
 void boundedLogTails() {
   const Scalar infinity = std::numeric_limits<Scalar>::infinity();
   const auto compare = [infinity](Scalar actual, long double probability) {
@@ -116,11 +134,15 @@ void boundedLogTails() {
         long double density = 0.0L;
         if (x <= mode && ml > 0.0L) {
           cdf = left * left / (width * ml);
-          survival = (mr + (ml - left) * (1.0L + left / ml)) / width;
+          survival =
+              (mr + (static_cast<long double>(mode) - x) * (1.0L + left / ml)) /
+              width;
           density = 2.0L * left / (width * ml);
         } else {
           survival = right * right / (width * mr);
-          cdf = (ml + (mr - right) * (1.0L + right / mr)) / width;
+          cdf = (ml +
+                 (static_cast<long double>(x) - mode) * (1.0L + right / mr)) /
+                width;
           density = 2.0L * right / (width * mr);
         }
         compare(result.value().log_tails.log_cdf, cdf);
@@ -2162,6 +2184,7 @@ int main() {
     positiveNormalTruncationMass();
     discreteLogTailEndpoints();
     boundedLogTails();
+    triangularSubnormalLogTails();
     narrowTruncatedVariance();
     factoriesAcceptNominalFamilies();
     factoriesRejectInvalidParameters();
