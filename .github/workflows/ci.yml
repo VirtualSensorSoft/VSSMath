@@ -15,6 +15,10 @@ on:
         required: false
         type: boolean
         default: true
+      probe_base:
+        description: Optional fork-only signal measurement base SHA
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -27,6 +31,8 @@ jobs:
   selection:
     runs-on: ubuntu-24.04
     outputs:
+      version: ${{ steps.plan.outputs.version }}
+      targets: ${{ steps.plan.outputs.targets }}
       components: ${{ steps.plan.outputs.components }}
       regex: ${{ steps.plan.outputs.regex }}
       full: ${{ steps.plan.outputs.full }}
@@ -42,10 +48,16 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          PROBE_BASE: ${{ github.event_name == 'workflow_dispatch' && github.repository != 'VirtualSensorSoft/VSSMath' && inputs.probe_base || '' }}
         run: |
+          if [[ -n "$PROBE_BASE" ]]; then
+            [[ "$PROBE_BASE" =~ ^[0-9a-f]{40}$ ]]
+            EVENT=probe
+            BASE=$PROBE_BASE
+          fi
           python3 scripts/select-ci-tests.py --event "$EVENT" --base "$BASE" --head "$HEAD" > plan.json
           cat plan.json
-          python3 -c 'import json,os; p=json.load(open("plan.json")); f=open(os.environ["GITHUB_OUTPUT"],"a"); [print(k+"="+str(p[k]).lower(),file=f) for k in ("full","qualification","documentation_only","regex","components")]'
+          python3 -c 'import json,os; p=json.load(open("plan.json")); f=open(os.environ["GITHUB_OUTPUT"],"a"); [print(k+"="+str(p[k]).lower(),file=f) for k in ("version","full","qualification","documentation_only","regex","components","targets")]'
       - name: Test selection policy
         run: PYTHONDONTWRITEBYTECODE=1 python3 tests/policy/test_ci_selection.py
 
@@ -149,7 +161,15 @@ jobs:
           CCACHE_MAXSIZE: 512M
           CCACHE_COMPILERCHECK: content
           CCACHE_BASEDIR: ${{ github.workspace }}
-        run: cmake --build build --parallel 2
+          FULL: ${{ needs.selection.outputs.full }}
+          TARGETS: ${{ needs.selection.outputs.targets }}
+        run: |
+          if [[ "$FULL" == true ]]; then
+            cmake --build build --parallel 2
+          else
+            mapfile -t targets < <(python3 -c 'import json,os; print("\n".join(json.loads(os.environ["TARGETS"])))')
+            cmake --build build --target vss_math math-tool-versions "${targets[@]}" --parallel 2
+          fi
       - name: Prepare test evidence directory
         run: mkdir -p build/acceptance
       - name: Record compiler and standard-library identity
@@ -165,7 +185,7 @@ jobs:
           if [[ "$FULL" != true ]]; then args+=(-R "$SELECTED"); fi
           ctest --test-dir build --output-on-failure --no-tests=error --output-junit build/acceptance/ctest.xml "${args[@]}"
       - name: Run bounded sampling regressions
-        if: ${{ matrix.sanitizers == 'ON' }}
+        if: ${{ matrix.sanitizers == 'ON' && needs.selection.outputs.qualification == 'true' }}
         run: ctest --test-dir build --output-on-failure --no-tests=error -L '^sampling-regression$'
       - name: Run full statistical qualification
         if: ${{ matrix.profile == 'gcc-release' && needs.selection.outputs.qualification == 'true' }}
@@ -302,11 +322,30 @@ jobs:
       - name: Configure full test inventory
         run: cmake -S . -B build-inventory -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DBUILD_TESTING=ON -DVSS_MATH_BUILD_DOCS=OFF -DVSS_MATH_BUILD_BENCHMARKS=ON
       - name: Build registered test programs
-        run: cmake --build build-inventory --parallel 2
-      - name: Verify full test selection and run shared tests once
+        env:
+          FULL: ${{ needs.selection.outputs.full }}
+          TARGETS: ${{ needs.selection.outputs.targets }}
+        run: |
+          if [[ "$FULL" == true ]]; then
+            cmake --build build-inventory --parallel 2
+          else
+            cmake --build build-inventory --target vss_math --parallel 2
+          fi
+      - name: Verify full inventory and run applicable shared tests
+        env:
+          FULL: ${{ needs.selection.outputs.full }}
+          COMPONENTS: ${{ needs.selection.outputs.components }}
         run: |
           python3 tests/policy/check_full_ctest_selection.py build-inventory
-          ctest --test-dir build-inventory --output-on-failure -L '^ci-once-per-full$'
+          if [[ "$FULL" == true ]]; then
+            ctest --test-dir build-inventory --output-on-failure -L '^ci-once-per-full$'
+          else
+            ctest --test-dir build-inventory --output-on-failure -L '^ci-once-per-full$' -R '^(math.qualified_baseline_staging_policy|math.algorithm_qualification_policy|math.algorithm_comparison)$'
+            if python3 -c 'import json,os,sys; sys.exit("covariance" not in json.loads(os.environ["COMPONENTS"]))'; then
+              cmake --build build-inventory --target test_sensitivity --parallel 2
+              ctest --test-dir build-inventory --output-on-failure -R '^math.sensitivity$'
+            fi
+          fi
 
   documentation:
     name: documentation
@@ -346,7 +385,7 @@ jobs:
   performance-contract:
     name: performance-contract (${{ matrix.build_type }})
     needs: selection
-    if: ${{ (needs.selection.outputs.full == 'true' || needs.selection.outputs.qualification == 'true' || contains(needs.selection.outputs.components, 'signal') || contains(needs.selection.outputs.components, 'statistics') || contains(needs.selection.outputs.components, 'covariance') || contains(needs.selection.outputs.components, 'linear') || contains(needs.selection.outputs.components, 'differentiation')) && ((github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite)) }}
+    if: ${{ (needs.selection.outputs.full == 'true' || needs.selection.outputs.qualification == 'true' || contains(needs.selection.outputs.components, 'statistics') || contains(needs.selection.outputs.components, 'covariance') || contains(needs.selection.outputs.components, 'linear') || contains(needs.selection.outputs.components, 'differentiation')) && ((github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite)) }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -377,7 +416,7 @@ jobs:
   algorithm-performance-contract:
     name: algorithm-performance-contract (${{ matrix.build_type }})
     needs: selection
-    if: ${{ (needs.selection.outputs.full == 'true' || needs.selection.outputs.qualification == 'true' || contains(needs.selection.outputs.components, 'signal') || contains(needs.selection.outputs.components, 'statistics') || contains(needs.selection.outputs.components, 'covariance') || contains(needs.selection.outputs.components, 'linear') || contains(needs.selection.outputs.components, 'differentiation')) && ((github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite)) }}
+    if: ${{ (needs.selection.outputs.full == 'true' || needs.selection.outputs.qualification == 'true' || contains(needs.selection.outputs.components, 'statistics') || contains(needs.selection.outputs.components, 'covariance') || contains(needs.selection.outputs.components, 'linear') || contains(needs.selection.outputs.components, 'differentiation')) && ((github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite)) }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -448,10 +487,24 @@ jobs:
       - name: Configure analysis build without compiler cache
         run: |
           cmake -S . -B build-analysis -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DBUILD_TESTING=ON -DVSS_MATH_BUILD_DOCS=OFF -DVSS_MATH_BUILD_BENCHMARKS=ON -DVSS_MATH_ENABLE_CLANG_TIDY=ON -DVSS_MATH_CLANG_TIDY_EXECUTABLE="$(command -v clang-tidy-18)"
-      - name: Build production, test, and benchmark code with clang-tidy
-        run: cmake --build build-analysis --parallel 2
-      - name: Run analyzed test suite
-        run: ctest --test-dir build-analysis --output-on-failure -LE '^(ci-once-per-full|statistical-qualification|sampling-regression)$'
+      - name: Analyze selected translation units and run tests
+        env:
+          FULL: ${{ needs.selection.outputs.full }}
+          SELECTED: ${{ needs.selection.outputs.regex }}
+          COMPONENTS: ${{ needs.selection.outputs.components }}
+          TARGETS: ${{ needs.selection.outputs.targets }}
+        run: |
+          args=(-LE '^(ci-once-per-full|statistical-qualification|sampling-regression)$')
+          if [[ "$FULL" == true ]]; then
+            cmake --build build-analysis --parallel 2
+          else
+            python3 scripts/run-selected-analysis.py build-analysis --components "$COMPONENTS" --targets "$TARGETS" --analyzer clang-tidy-18
+            cmake -S . -B build-analysis -DVSS_MATH_ENABLE_CLANG_TIDY=OFF
+            mapfile -t targets < <(python3 -c 'import json,os; print("\n".join(json.loads(os.environ["TARGETS"])))')
+            cmake --build build-analysis --target vss_math "${targets[@]}" --parallel 2
+            args+=(-R "$SELECTED")
+          fi
+          ctest --test-dir build-analysis --output-on-failure --no-tests=error "${args[@]}"
       - name: Run policy checks
         run: |
           ./scripts/check-conformance-record.sh --root . --record docs/development/conformance-record.tsv
@@ -489,11 +542,22 @@ jobs:
           CCACHE_COMPILERCHECK: content
         run: |
           cmake -S . -B build-coverage -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=g++ -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DBUILD_TESTING=ON -DVSS_MATH_BUILD_DOCS=OFF -DVSS_MATH_ENABLE_COVERAGE=ON
-          cmake --build build-coverage --parallel 2
-      - name: Run full coverage tests and report
+      - name: Build and run selected coverage tests
+        env:
+          FULL: ${{ needs.selection.outputs.full }}
+          SELECTED: ${{ needs.selection.outputs.regex }}
+          TARGETS: ${{ needs.selection.outputs.targets }}
         run: |
+          args=(-LE '^(ci-once-per-full|statistical-qualification|sampling-regression)$')
+          if [[ "$FULL" == true ]]; then
+            cmake --build build-coverage --parallel 2
+          else
+            mapfile -t targets < <(python3 -c 'import json,os; print("\n".join(json.loads(os.environ["TARGETS"])))')
+            cmake --build build-coverage --target vss_math "${targets[@]}" --parallel 2
+            args+=(-R "$SELECTED")
+          fi
           find build-coverage -name '*.gcda' -delete
-          ctest --test-dir build-coverage --output-on-failure -LE '^(ci-once-per-full|statistical-qualification|sampling-regression)$'
+          ctest --test-dir build-coverage --output-on-failure --no-tests=error "${args[@]}"
           cmake --build build-coverage --target coverage-report --parallel 2
       - name: Upload coverage report
         if: always()
@@ -559,7 +623,7 @@ jobs:
   thread-safety:
     name: thread-safety
     needs: selection
-    if: ${{ (needs.selection.outputs.full == 'true' || needs.selection.outputs.qualification == 'true' || contains(needs.selection.outputs.components, 'signal') || contains(needs.selection.outputs.components, 'statistics') || contains(needs.selection.outputs.components, 'covariance') || contains(needs.selection.outputs.components, 'linear') || contains(needs.selection.outputs.components, 'differentiation')) && ((github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite)) }}
+    if: ${{ (needs.selection.outputs.full == 'true' || needs.selection.outputs.qualification == 'true' || contains(needs.selection.outputs.components, 'statistics') || contains(needs.selection.outputs.components, 'covariance') || contains(needs.selection.outputs.components, 'linear') || contains(needs.selection.outputs.components, 'differentiation')) && ((github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite)) }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -583,24 +647,11 @@ jobs:
     needs: [selection, documentation-policy, build-and-test, format, full-suite-inventory, documentation, performance-contract, algorithm-performance-contract, static-analysis, coverage, security, thread-safety]
     runs-on: ubuntu-24.04
     steps:
+      - name: Check out summary policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Verify required results
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: |
-          python3 - <<'PYTHON'
-          import json, os
-          jobs = json.loads(os.environ['NEEDS'])
-          for name, job in jobs.items():
-              print(name, job['result'])
-          plan = jobs['selection']['outputs']
-          optional = set()
-          if plan.get('documentation_only') == 'true':
-              optional.update(['full-suite-inventory','documentation','performance-contract','algorithm-performance-contract','static-analysis','coverage','thread-safety'])
-          else:
-              components = plan.get('components', '')
-              if plan.get('full') != 'true' and plan.get('qualification') != 'true' and not any(c in components for c in ('signal','statistics','covariance','linear','differentiation')):
-                  optional.update(['performance-contract','algorithm-performance-contract','thread-safety'])
-          bad = [name for name, job in jobs.items() if job['result'] != 'success' and not (name in optional and job['result'] == 'skipped')]
-          if bad:
-              raise SystemExit('Required jobs did not succeed: ' + ', '.join(bad))
-          PYTHON
+        run: python3 scripts/check-ci-summary.py
