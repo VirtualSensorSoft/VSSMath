@@ -11,6 +11,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -1352,11 +1353,14 @@ void compositeConstructionBoundaries() {
   constexpr Scalar infinity = std::numeric_limits<Scalar>::infinity();
   constexpr Scalar nan = std::numeric_limits<Scalar>::quiet_NaN();
   const std::array<WeightedLaw, 2> emptyMass{
-      {{gaussian.value(), 0.0}, {coin.value(), 0.0}}};
+      {{.law = gaussian.value(), .weight = 0.0},
+       {.law = coin.value(), .weight = 0.0}}};
   const std::array<WeightedLaw, 2> incompatible{
-      {{gaussian.value(), 1.0}, {coin.value(), 1.0}}};
+      {{.law = gaussian.value(), .weight = 1.0},
+       {.law = coin.value(), .weight = 1.0}}};
   const std::array<WeightedLaw, 2> ignored{
-      {{gaussian.value(), 1.0}, {coin.value(), 0.0}}};
+      {{.law = gaussian.value(), .weight = 1.0},
+       {.law = coin.value(), .weight = 0.0}}};
   VSS_CHECK(mixture(std::span<const WeightedLaw>{}, policy()).status().code() ==
             ErrorCode::InvalidExtent);
   VSS_CHECK(mixture(emptyMass, policy()).status().code() ==
@@ -1365,7 +1369,8 @@ void compositeConstructionBoundaries() {
             ErrorCode::InvalidDomain);
   VSS_CHECK(mixture(ignored, policy()).hasValue());
   for (const Scalar invalid : {-1.0, infinity, nan}) {
-    const std::array<WeightedLaw, 1> terms{{{gaussian.value(), invalid}}};
+    const std::array<WeightedLaw, 1> terms{
+        {{.law = gaussian.value(), .weight = invalid}}};
     VSS_CHECK(mixture(terms, policy()).status().code() ==
               ErrorCode::InvalidDomain);
   }
@@ -1397,7 +1402,8 @@ void compositeConstructionBoundaries() {
     VSS_CHECK(masses.hasValue());
     if (masses) {
       const auto law =
-          empirical(observations.value(), masses.value(), {16U, 1024U, 100U});
+          empirical(observations.value(), masses.value(),
+                    {.elements = 16U, .bytes = 1024U, .evaluations = 100U});
       VSS_CHECK(!law.hasValue());
       VSS_CHECK(law.status().code() == (std::isfinite(invalid)
                                             ? ErrorCode::InvalidDomain
