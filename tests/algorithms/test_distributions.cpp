@@ -1379,12 +1379,13 @@ void independentSumMomentBoundaries() {
   }
   // Student-t components exercise moment existence through the supported
   // mixture API. General Student-t convolution is not a supported factory.
+  const auto gaussian = normal(0.0, 1.0);
   const auto finiteMean = studentT(2.0, 0.0, 1.0);
   const auto noMean = studentT(1.0, 0.0, 1.0);
-  VSS_CHECK(finiteMean.hasValue() && noMean.hasValue());
-  if (finiteMean && noMean) {
+  VSS_CHECK(gaussian.hasValue() && finiteMean.hasValue() && noMean.hasValue());
+  if (gaussian && finiteMean && noMean) {
     const std::array<WeightedLaw, 2> varianceTerms{
-        {{empiricalLaw.value(), 1.0}, {finiteMean.value(), 1.0}}};
+        {{gaussian.value(), 1.0}, {finiteMean.value(), 1.0}}};
     const auto infiniteVariance = mixture(varianceTerms, policy());
     VSS_CHECK(infiniteVariance.hasValue());
     if (infiniteVariance) {
@@ -1394,7 +1395,7 @@ void independentSumMomentBoundaries() {
                     .code() == ErrorCode::InvalidDomain);
     }
     const std::array<WeightedLaw, 2> meanTerms{
-        {{empiricalLaw.value(), 1.0}, {noMean.value(), 1.0}}};
+        {{gaussian.value(), 1.0}, {noMean.value(), 1.0}}};
     const auto undefined = mixture(meanTerms, policy());
     VSS_CHECK(undefined.hasValue());
     if (undefined) {
