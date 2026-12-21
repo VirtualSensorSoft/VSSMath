@@ -1087,6 +1087,70 @@ void c059DiscreteFactoryAcceptance() {
   }
 }
 
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.variance
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.variance
+void mixtureCenteredMoments() {
+  constexpr Limits limits{16U, 1024U, 100U};
+  for (const Scalar shift : {0.0, 1.0e12}) {
+    const auto first = normal(shift - 2.0, 0.5);
+    const auto second = normal(shift + 2.0, 1.5);
+    VSS_CHECK(first.hasValue() && second.hasValue());
+    if (!first || !second) {
+      continue;
+    }
+    const std::array<WeightedLaw, 2> terms{
+        {{.law = first.value(), .weight = 1.0},
+         {.law = second.value(), .weight = 3.0}}};
+    const auto law = mixture(terms, policy(), limits);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    const auto center = mean(law.value(), policy(), limits);
+    const auto spread = variance(law.value(), policy(), limits);
+    VSS_CHECK(center.hasValue() && spread.hasValue());
+    if (center && spread) {
+      VSS_CHECK(std::abs(center.value() - (shift + 1.0)) < 1.0e-12);
+      // Within-component variance plus variance of component means.
+      VSS_CHECK(std::abs(spread.value() - 4.75) < 1.0e-12);
+    }
+  }
+}
+
+void empiricalCenteredVariance() {
+  constexpr std::array<Scalar, 3> masses{1.0, 2.0, 3.0};
+  const auto weights = ConstVectorView::create(masses, masses.size());
+  VSS_CHECK(weights.hasValue());
+  if (!weights) {
+    return;
+  }
+  for (const Scalar offset : {0.0, 1.0e12}) {
+    for (const Scalar scale : {0.25, 2.0}) {
+      const std::array<Scalar, 3> values{offset, offset + scale,
+                                         offset + scale};
+      const auto observations = ConstVectorView::create(values, values.size());
+      VSS_CHECK(observations.hasValue());
+      if (!observations) {
+        continue;
+      }
+      const auto law =
+          empirical(observations.value(), weights.value(), {16U, 1024U, 100U});
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        continue;
+      }
+      const auto actual = variance(law.value(), policy(), {16U, 1024U, 100U});
+      VSS_CHECK(actual.hasValue());
+      // The duplicate upper atom has mass 5/6. Center before squaring.
+      const Scalar expected = scale * scale * (5.0 / 36.0);
+      if (actual) {
+        VSS_CHECK(std::abs(actual.value() - expected) <= 2.0e-12 * expected);
+      }
+    }
+  }
+}
+
 void c059DiscreteFactoryEndpointsAndPoissonGrid() {
   constexpr Scalar tolerance = 2.0e-9;
   for (const Scalar shape : {0.5, 1.0, 2.0, 8.0}) {
@@ -2195,6 +2259,8 @@ int main() {
     c059DiscreteCompositeAcceptance();
     c059DiscreteFactoryAcceptance();
     c059DiscreteFactoryEndpointsAndPoissonGrid();
+    empiricalCenteredVariance();
+    mixtureCenteredMoments();
     c059NormalRawMomentAcceptance();
     c059RawMomentRegimesAcceptance();
     c059QuantileRegimes();

@@ -171,9 +171,10 @@ jobs:
           CCACHE_COMPILERCHECK: content
           CCACHE_BASEDIR: ${{ github.workspace }}
           FULL: ${{ needs.selection.outputs.full }}
+          QUALIFICATION: ${{ needs.selection.outputs.qualification }}
           TARGETS: ${{ needs.selection.outputs.targets }}
         run: |
-          if [[ "$FULL" == true ]]; then
+          if [[ "$FULL" == true || "$QUALIFICATION" == true ]]; then
             cmake --build build --parallel 2
           else
             mapfile -t targets < <(python3 -c 'import json,os; print("\n".join(json.loads(os.environ["TARGETS"])))')
