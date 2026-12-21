@@ -1088,6 +1088,36 @@ void c059DiscreteFactoryAcceptance() {
 }
 
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.variance
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.variance
+void mixtureCenteredMoments() {
+  constexpr Limits limits{16U, 1024U, 100U};
+  for (const Scalar shift : {0.0, 1.0e12}) {
+    const auto first = normal(shift - 2.0, 0.5);
+    const auto second = normal(shift + 2.0, 1.5);
+    VSS_CHECK(first.hasValue() && second.hasValue());
+    if (!first || !second) {
+      continue;
+    }
+    const std::array<WeightedLaw, 2> terms{
+        {{.law = first.value(), .weight = 1.0},
+         {.law = second.value(), .weight = 3.0}}};
+    const auto law = mixture(terms, policy(), limits);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    const auto center = mean(law.value(), policy(), limits);
+    const auto spread = variance(law.value(), policy(), limits);
+    VSS_CHECK(center.hasValue() && spread.hasValue());
+    if (center && spread) {
+      VSS_CHECK(std::abs(center.value() - (shift + 1.0)) < 1.0e-12);
+      // Within-component variance plus variance of component means.
+      VSS_CHECK(std::abs(spread.value() - 4.75) < 1.0e-12);
+    }
+  }
+}
+
 void empiricalCenteredVariance() {
   constexpr std::array<Scalar, 3> masses{1.0, 2.0, 3.0};
   const auto weights = ConstVectorView::create(masses, masses.size());
@@ -2230,6 +2260,7 @@ int main() {
     c059DiscreteFactoryAcceptance();
     c059DiscreteFactoryEndpointsAndPoissonGrid();
     empiricalCenteredVariance();
+    mixtureCenteredMoments();
     c059NormalRawMomentAcceptance();
     c059RawMomentRegimesAcceptance();
     c059QuantileRegimes();
