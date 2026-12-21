@@ -1343,7 +1343,7 @@ void c059RawMomentRegimesAcceptance() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.variance
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.mean
 void independentSumMomentBoundaries() {
-  constexpr Limits limits{16U, 1024U, 100U};
+  constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
   const std::array<Scalar, 3> values{-2.0, 1.0, 1.0};
   const std::array<Scalar, 3> weights{1.0, 2.0, 1.0};
   const auto observations = ConstVectorView::create(values, values.size());
@@ -1385,7 +1385,8 @@ void independentSumMomentBoundaries() {
   VSS_CHECK(gaussian.hasValue() && finiteMean.hasValue() && noMean.hasValue());
   if (gaussian && finiteMean && noMean) {
     const std::array<WeightedLaw, 2> varianceTerms{
-        {{gaussian.value(), 1.0}, {finiteMean.value(), 1.0}}};
+        {{.law = gaussian.value(), .weight = 1.0},
+         {.law = finiteMean.value(), .weight = 1.0}}};
     const auto infiniteVariance = mixture(varianceTerms, policy());
     VSS_CHECK(infiniteVariance.hasValue());
     if (infiniteVariance) {
@@ -1395,7 +1396,8 @@ void independentSumMomentBoundaries() {
                     .code() == ErrorCode::InvalidDomain);
     }
     const std::array<WeightedLaw, 2> meanTerms{
-        {{gaussian.value(), 1.0}, {noMean.value(), 1.0}}};
+        {{.law = gaussian.value(), .weight = 1.0},
+         {.law = noMean.value(), .weight = 1.0}}};
     const auto undefined = mixture(meanTerms, policy());
     VSS_CHECK(undefined.hasValue());
     if (undefined) {
