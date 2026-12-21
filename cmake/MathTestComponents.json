@@ -1,0 +1,153 @@
+{
+  "core": {
+    "paths": [
+      "include/vss/math/",
+      "src/",
+      "tests/",
+      "cmake/",
+      "scripts/",
+      ".github/",
+      "CMakeLists.txt"
+    ],
+    "depends": []
+  },
+  "linear": {
+    "paths": [
+      "src/linear/",
+      "include/vss/math/linear/"
+    ],
+    "depends": [],
+    "tests": [
+      "math.lu",
+      "math.qr",
+      "math.cholesky",
+      "math.svd",
+      "math.symmetric_eigen",
+      "math.generalized_symmetric_eigen",
+      "math.sparse",
+      "math.structured",
+      "math.iterative",
+      "math.rank_aware",
+      "math.pseudoinverse",
+      "math.null_space",
+      "math.full_qr",
+      "math.total_least_squares",
+      "math.ldlt",
+      "math.factorization_options",
+      "math.linear_solve",
+      "math.triangular_solve",
+      "math.structured_products",
+      "math.complex_linear_algebra"
+    ]
+  },
+  "probability": {
+    "paths": [
+      "src/probability/",
+      "include/vss/math/probability/",
+      "tests/algorithms/test_c059_",
+      "tests/sampling-cells."
+    ],
+    "depends": [
+      "linear"
+    ],
+    "tests": [
+      "math.probability"
+    ]
+  },
+  "statistics": {
+    "paths": [
+      "src/statistics/",
+      "include/vss/math/statistics/"
+    ],
+    "depends": [
+      "linear",
+      "probability"
+    ],
+    "tests": [
+      "math.statistics",
+      "math.population",
+      "math.weighted",
+      "math.estimator",
+      "math.empirical",
+      "math.order",
+      "math.robust",
+      "math.missing",
+      "math.bootstrap",
+      "math.inference",
+      "math.cumulants",
+      "math.moments",
+      "math.descriptive_statistics",
+      "math.order_statistics",
+      "math.population_statistics",
+      "math.robust_statistics",
+      "math.missing_statistics",
+      "math.empirical_statistics",
+      "math.dependence_statistics",
+      "math.inference_statistics",
+      "math.ratio_estimate",
+      "math.estimator_diagnostics",
+      "math.bootstrap_statistics",
+      "math.dependent_inference",
+      "math.quantile_state",
+      "math.weighted_population",
+      "math.population_moments",
+      "math.moment_state",
+      "math.fixed_weighted_third_moment",
+      "math.fixed_weighted_fourth_moment"
+    ]
+  },
+  "covariance": {
+    "paths": [
+      "src/covariance/",
+      "include/vss/math/covariance/"
+    ],
+    "depends": [
+      "linear",
+      "statistics"
+    ],
+    "tests": [
+      "math.covariance",
+      "math.error_models",
+      "math.sensitivity",
+      "math.propagation",
+      "math.conditioning",
+      "math.uncertainty_summary",
+      "math.diagnostics"
+    ]
+  },
+  "signal": {
+    "paths": [
+      "src/signal/",
+      "include/vss/math/signal/"
+    ],
+    "depends": [
+      "linear",
+      "probability",
+      "statistics",
+      "covariance"
+    ],
+    "tests": [
+      "math.signal"
+    ]
+  },
+  "differentiation": {
+    "paths": [
+      "src/differentiation/",
+      "include/vss/math/differentiation/"
+    ],
+    "depends": [
+      "linear"
+    ],
+    "tests": [
+      "math.differentiation"
+    ]
+  },
+  "documentation": {
+    "paths": [
+      "docs/",
+      "README.md",
+      "CHANGELOG.md"
+    ],
+    "depends": []
+  }
+}

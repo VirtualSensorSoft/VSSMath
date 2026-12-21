@@ -24,6 +24,30 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.full_suite) || (github.event_name == 'push' && github.repository != 'VirtualSensorSoft/VSSMath') }}
 
 jobs:
+  selection:
+    runs-on: ubuntu-24.04
+    outputs:
+      regex: ${{ steps.plan.outputs.regex }}
+      full: ${{ steps.plan.outputs.full }}
+      qualification: ${{ steps.plan.outputs.qualification }}
+      documentation_only: ${{ steps.plan.outputs.documentation_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python3 scripts/select-ci-tests.py --event "$EVENT" --base "$BASE" --head "$HEAD" > plan.json
+          cat plan.json
+          python3 -c 'import json,os; p=json.load(open("plan.json")); f=open(os.environ["GITHUB_OUTPUT"],"a"); [print(k+"="+str(p[k]).lower(),file=f) for k in ("full","qualification","documentation_only","regex")]'
+      - name: Test selection policy
+        run: PYTHONDONTWRITEBYTECODE=1 python3 tests/policy/test_ci_selection.py
+
   documentation-policy:
     name: documentation-policy
     if: ${{ github.event_name != 'schedule' || github.repository == 'VirtualSensorSoft/VSSMath' }}
@@ -44,6 +68,7 @@ jobs:
           ./tests/policy/test_workflow_policy.sh
 
   build-and-test:
+    needs: selection
     name: ${{ matrix.name }}
     if: ${{ (github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite) }}
     runs-on: ubuntu-24.04
@@ -131,12 +156,18 @@ jobs:
       - name: Test compiler and standard-library evidence capture
         run: bash tests/policy/test_standard_library_evidence.sh '${{ matrix.compiler }}'
       - name: Run full compiler tests
-        run: ctest --test-dir build --output-on-failure --output-junit build/acceptance/ctest.xml -LE '^(ci-once-per-full|statistical-qualification|sampling-regression)$'
+        env:
+          FULL: ${{ needs.selection.outputs.full }}
+          SELECTED: ${{ needs.selection.outputs.regex }}
+        run: |
+          args=(-LE '^(ci-once-per-full|statistical-qualification|sampling-regression)$')
+          if [[ "$FULL" != true ]]; then args+=(-R "$SELECTED"); fi
+          ctest --test-dir build --output-on-failure --no-tests=error --output-junit build/acceptance/ctest.xml "${args[@]}"
       - name: Run bounded sampling regressions
         if: ${{ matrix.sanitizers == 'ON' }}
         run: ctest --test-dir build --output-on-failure --no-tests=error -L '^sampling-regression$'
       - name: Run full statistical qualification
-        if: ${{ matrix.profile == 'gcc-release' }}
+        if: ${{ matrix.profile == 'gcc-release' && needs.selection.outputs.qualification == 'true' }}
         run: |
           python3 tests/policy/check_full_ctest_selection.py build
           ctest --test-dir build --output-on-failure --no-tests=error -L '^statistical-qualification$' --output-junit build/acceptance/statistical.xml
@@ -537,3 +568,23 @@ jobs:
           cmake --build build-tsan --target test_algorithm_lifecycle --parallel 2
       - name: Run thread-safety test
         run: ctest --test-dir build-tsan --output-on-failure -R '^math.algorithm_lifecycle$'
+
+  ci-summary:
+    name: ci-summary
+    if: ${{ always() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite)) }}
+    needs: [selection, documentation-policy, build-and-test, format, full-suite-inventory, documentation, performance-contract, algorithm-performance-contract, static-analysis, coverage, security, thread-safety]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify required results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, os
+          jobs = json.loads(os.environ['NEEDS'])
+          for name, job in jobs.items():
+              print(name, job['result'])
+          bad = [name for name, job in jobs.items() if job['result'] != 'success']
+          if bad:
+              raise SystemExit('Required jobs did not succeed: ' + ', '.join(bad))
+          PYTHON
