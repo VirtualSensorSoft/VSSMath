@@ -1350,7 +1350,9 @@ void mixtureEvaluationGrid() {
       continue;
     }
     const std::array<WeightedLaw, 3> terms{
-        {{left.value(), 1.0}, {right.value(), 3.0}, {left.value(), 0.0}}};
+        {{.law = left.value(), .weight = 1.0},
+         {.law = right.value(), .weight = 3.0},
+         {.law = left.value(), .weight = 0.0}}};
     const auto law = mixture(terms, policy());
     VSS_CHECK(law.hasValue());
     if (!law) {
@@ -1367,10 +1369,10 @@ void mixtureEvaluationGrid() {
       };
       const Scalar expectedDensity =
           (0.25 * density(z + 2.0) + 0.75 * density(z - 2.0)) / scale;
-      const Scalar cdf = 0.125 * std::erfc(-(z + 2.0) / rootTwo) +
-                         0.375 * std::erfc(-(z - 2.0) / rootTwo);
-      const Scalar survival = 0.125 * std::erfc((z + 2.0) / rootTwo) +
-                              0.375 * std::erfc((z - 2.0) / rootTwo);
+      const Scalar cdf = (0.125 * std::erfc(-(z + 2.0) / rootTwo)) +
+                         (0.375 * std::erfc(-(z - 2.0) / rootTwo));
+      const Scalar survival = (0.125 * std::erfc((z + 2.0) / rootTwo)) +
+                              (0.375 * std::erfc((z - 2.0) / rootTwo));
       const auto close = [](Scalar observed, Scalar expected) {
         return std::abs(observed - expected) <= 2.0e-12 * expected;
       };
@@ -1403,8 +1405,8 @@ void convolutionEvaluationGrid() {
       if (!law) {
         continue;
       }
-      const std::array<Scalar, 3> masses{(1.0 - p) * (1.0 - q),
-                                         p * (1.0 - q) + q * (1.0 - p), p * q};
+      const std::array<Scalar, 3> masses{
+          (1.0 - p) * (1.0 - q), (p * (1.0 - q)) + (q * (1.0 - p)), p * q};
       for (const Scalar x : {-1.0, 0.0, 0.5, 1.0, 1.5, 2.0, 3.0}) {
         const auto actual = evaluate(law.value(), x, policy());
         VSS_CHECK(actual.hasValue());
