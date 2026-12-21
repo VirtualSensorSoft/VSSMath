@@ -9,49 +9,153 @@
       ".github/",
       "CMakeLists.txt"
     ],
-    "depends": []
+    "depends": [],
+    "targets": []
   },
   "linear": {
     "paths": [
       "src/linear/",
       "include/vss/math/linear/"
     ],
-    "depends": [],
+    "depends": [
+      "covariance"
+    ],
+    "test_paths": [
+      "tests/algorithms/test_cholesky.cpp",
+      "tests/algorithms/test_complex_linear_algebra.cpp",
+      "tests/algorithms/test_full_qr.cpp",
+      "tests/algorithms/test_generalized_symmetric_eigen.cpp",
+      "tests/algorithms/test_iterative.cpp",
+      "tests/algorithms/test_ldlt.cpp",
+      "tests/algorithms/test_lu.cpp",
+      "tests/algorithms/test_null_space.cpp",
+      "tests/algorithms/test_pseudoinverse_solve.cpp",
+      "tests/algorithms/test_qr.cpp",
+      "tests/algorithms/test_rank_aware_least_squares.cpp",
+      "tests/algorithms/test_sparse.cpp",
+      "tests/algorithms/test_structured.cpp",
+      "tests/algorithms/test_svd.cpp",
+      "tests/algorithms/test_symmetric_eigen.cpp",
+      "tests/algorithms/test_total_least_squares.cpp",
+      "tests/algorithms/test_triangular_solve.cpp",
+      "tests/unit/test_factorization_options.cpp",
+      "tests/unit/test_linear_solve.cpp",
+      "tests/unit/test_structured_products.cpp"
+    ],
     "tests": [
-      "math.lu",
-      "math.qr",
       "math.cholesky",
-      "math.svd",
-      "math.symmetric_eigen",
+      "math.complex_linear_algebra",
+      "math.factorization_options",
+      "math.full_qr",
       "math.generalized_symmetric_eigen",
+      "math.iterative",
+      "math.ldlt",
+      "math.linear_solve",
+      "math.lu",
+      "math.null_space",
+      "math.pseudoinverse_solve",
+      "math.qr",
+      "math.rank_aware_least_squares",
       "math.sparse",
       "math.structured",
-      "math.iterative",
-      "math.rank_aware",
-      "math.pseudoinverse",
-      "math.null_space",
-      "math.full_qr",
-      "math.total_least_squares",
-      "math.ldlt",
-      "math.factorization_options",
-      "math.linear_solve",
-      "math.triangular_solve",
       "math.structured_products",
-      "math.complex_linear_algebra"
+      "math.svd",
+      "math.symmetric_eigen",
+      "math.total_least_squares",
+      "math.triangular_solve"
+    ],
+    "targets": [
+      "test_cholesky",
+      "test_complex_linear_algebra",
+      "test_factorization_options",
+      "test_full_qr",
+      "test_generalized_symmetric_eigen",
+      "test_iterative",
+      "test_ldlt",
+      "test_linear_solve",
+      "test_lu",
+      "test_null_space",
+      "test_pseudoinverse_solve",
+      "test_qr",
+      "test_rank_aware_least_squares",
+      "test_sparse",
+      "test_structured",
+      "test_structured_products",
+      "test_svd",
+      "test_symmetric_eigen",
+      "test_total_least_squares",
+      "test_triangular_solve"
     ]
   },
   "probability": {
     "paths": [
       "src/probability/",
-      "include/vss/math/probability/",
-      "tests/algorithms/test_c059_",
-      "tests/sampling-cells."
+      "include/vss/math/probability/"
     ],
     "depends": [
-      "linear"
+      "linear",
+      "covariance",
+      "statistics"
+    ],
+    "test_paths": [
+      "tests/algorithms/test_chi_square.cpp",
+      "tests/algorithms/test_composite.cpp",
+      "tests/algorithms/test_convolution_boundaries.cpp",
+      "tests/algorithms/test_count_grids.cpp",
+      "tests/algorithms/test_discrete_grids.cpp",
+      "tests/algorithms/test_distributions.cpp",
+      "tests/algorithms/test_empirical_joint.cpp",
+      "tests/algorithms/test_gaussian.cpp",
+      "tests/algorithms/test_joint_support.cpp",
+      "tests/algorithms/test_likelihood.cpp",
+      "tests/algorithms/test_moment_bounds.cpp",
+      "tests/algorithms/test_nonideal_observations.cpp",
+      "tests/algorithms/test_probability_grids.cpp",
+      "tests/algorithms/test_reflected_kde.cpp",
+      "tests/algorithms/test_sampling_design.cpp",
+      "tests/algorithms/test_skew_normal.cpp",
+      "tests/algorithms/test_special_functions.cpp",
+      "tests/algorithms/test_truncated_normal.cpp"
     ],
     "tests": [
-      "math.probability"
+      "math.probability",
+      "math.probability.composite",
+      "math.probability.convolution_boundaries",
+      "math.probability.count_grids",
+      "math.probability.discrete_grids",
+      "math.probability.distribution_grids",
+      "math.probability.distributions",
+      "math.probability.empirical_joint",
+      "math.probability.gaussian",
+      "math.probability.joint_support",
+      "math.probability.likelihood",
+      "math.probability.moment_bounds",
+      "math.probability.nonideal_observations",
+      "math.probability.reflected_kde",
+      "math.probability.sampling_design",
+      "math.probability.skew_normal",
+      "math.probability.special_functions",
+      "math.probability.truncated_normal"
+    ],
+    "targets": [
+      "test_chi_square",
+      "test_composite",
+      "test_convolution_boundaries",
+      "test_count_grids",
+      "test_discrete_grids",
+      "test_distributions",
+      "test_empirical_joint",
+      "test_gaussian",
+      "test_joint_support",
+      "test_likelihood",
+      "test_moment_bounds",
+      "test_nonideal_observations",
+      "test_probability_grids",
+      "test_reflected_kde",
+      "test_sampling_design",
+      "test_skew_normal",
+      "test_special_functions",
+      "test_truncated_normal"
     ]
   },
   "statistics": {
@@ -61,39 +165,84 @@
     ],
     "depends": [
       "linear",
-      "probability"
+      "probability",
+      "covariance",
+      "differentiation"
+    ],
+    "test_paths": [
+      "tests/algorithms/test_bootstrap_statistics.cpp",
+      "tests/algorithms/test_cumulants.cpp",
+      "tests/algorithms/test_dependence.cpp",
+      "tests/algorithms/test_dependence_statistics.cpp",
+      "tests/algorithms/test_dependent_inference.cpp",
+      "tests/algorithms/test_descriptive_statistics.cpp",
+      "tests/algorithms/test_empirical_statistics.cpp",
+      "tests/algorithms/test_estimator_diagnostics.cpp",
+      "tests/algorithms/test_fixed_weighted_fourth_moment.cpp",
+      "tests/algorithms/test_fixed_weighted_third_moment.cpp",
+      "tests/algorithms/test_inference_statistics.cpp",
+      "tests/algorithms/test_missing_statistics.cpp",
+      "tests/algorithms/test_moment_diagnostics.cpp",
+      "tests/algorithms/test_moment_state.cpp",
+      "tests/algorithms/test_moments.cpp",
+      "tests/algorithms/test_order_statistics.cpp",
+      "tests/algorithms/test_population_statistics.cpp",
+      "tests/algorithms/test_quantile_state.cpp",
+      "tests/algorithms/test_ratio_estimate.cpp",
+      "tests/algorithms/test_robust_statistics.cpp",
+      "tests/algorithms/test_weighted_population.cpp",
+      "tests/unit/test_moments.cpp",
+      "tests/unit/test_moments_aggregate.cpp"
     ],
     "tests": [
-      "math.statistics",
-      "math.population",
-      "math.weighted",
-      "math.estimator",
-      "math.empirical",
-      "math.order",
-      "math.robust",
-      "math.missing",
-      "math.bootstrap",
-      "math.inference",
-      "math.cumulants",
-      "math.moments",
-      "math.descriptive_statistics",
-      "math.order_statistics",
-      "math.population_statistics",
-      "math.robust_statistics",
-      "math.missing_statistics",
-      "math.empirical_statistics",
-      "math.dependence_statistics",
-      "math.inference_statistics",
-      "math.ratio_estimate",
-      "math.estimator_diagnostics",
       "math.bootstrap_statistics",
+      "math.cumulants",
+      "math.dependence",
+      "math.dependence_statistics",
       "math.dependent_inference",
-      "math.quantile_state",
-      "math.weighted_population",
-      "math.population_moments",
-      "math.moment_state",
+      "math.descriptive_statistics",
+      "math.empirical_statistics",
+      "math.estimator_diagnostics",
+      "math.fixed_weighted_fourth_moment",
       "math.fixed_weighted_third_moment",
-      "math.fixed_weighted_fourth_moment"
+      "math.inference_statistics",
+      "math.missing_statistics",
+      "math.moment_diagnostics",
+      "math.moment_state",
+      "math.moments_aggregate",
+      "math.moments_wrappers",
+      "math.order_statistics",
+      "math.population_moments",
+      "math.population_statistics",
+      "math.quantile_state",
+      "math.ratio_estimate",
+      "math.robust_statistics",
+      "math.weighted_population"
+    ],
+    "targets": [
+      "test_bootstrap_statistics",
+      "test_cumulants",
+      "test_dependence",
+      "test_dependence_statistics",
+      "test_dependent_inference",
+      "test_descriptive_statistics",
+      "test_empirical_statistics",
+      "test_estimator_diagnostics",
+      "test_fixed_weighted_fourth_moment",
+      "test_fixed_weighted_third_moment",
+      "test_inference_statistics",
+      "test_missing_statistics",
+      "test_moment_diagnostics",
+      "test_moment_state",
+      "test_moments",
+      "test_moments_aggregate",
+      "test_order_statistics",
+      "test_population_moments",
+      "test_population_statistics",
+      "test_quantile_state",
+      "test_ratio_estimate",
+      "test_robust_statistics",
+      "test_weighted_population"
     ]
   },
   "covariance": {
@@ -103,16 +252,42 @@
     ],
     "depends": [
       "linear",
-      "statistics"
+      "statistics",
+      "probability",
+      "differentiation"
+    ],
+    "test_paths": [
+      "tests/algorithms/test_conditioning.cpp",
+      "tests/algorithms/test_covariance.cpp",
+      "tests/algorithms/test_diagnostics.cpp",
+      "tests/algorithms/test_error_models.cpp",
+      "tests/algorithms/test_propagation.cpp",
+      "tests/algorithms/test_sensitivity.cpp",
+      "tests/algorithms/test_structured_covariance.cpp",
+      "tests/algorithms/test_uncertainty_summary.cpp",
+      "tests/algorithms/test_implicit_sensitivity.cpp"
     ],
     "tests": [
-      "math.covariance",
-      "math.error_models",
-      "math.sensitivity",
-      "math.propagation",
       "math.conditioning",
+      "math.covariance",
+      "math.diagnostics",
+      "math.error_models",
+      "math.propagation",
+      "math.sensitivity",
+      "math.structured_covariance",
       "math.uncertainty_summary",
-      "math.diagnostics"
+      "math.implicit_sensitivity"
+    ],
+    "targets": [
+      "test_conditioning",
+      "test_covariance",
+      "test_diagnostics",
+      "test_error_models",
+      "test_implicit_sensitivity",
+      "test_propagation",
+      "test_sensitivity",
+      "test_structured_covariance",
+      "test_uncertainty_summary"
     ]
   },
   "signal": {
@@ -126,8 +301,68 @@
       "statistics",
       "covariance"
     ],
+    "test_paths": [
+      "tests/algorithms/test_autoregression.cpp",
+      "tests/algorithms/test_change_point.cpp",
+      "tests/algorithms/test_convolution.cpp",
+      "tests/algorithms/test_exact_integer.cpp",
+      "tests/algorithms/test_filter_design.cpp",
+      "tests/algorithms/test_filtering.cpp",
+      "tests/algorithms/test_fourier.cpp",
+      "tests/algorithms/test_lagged_moments.cpp",
+      "tests/algorithms/test_resampling.cpp",
+      "tests/algorithms/test_smoothing.cpp",
+      "tests/algorithms/test_spectral.cpp",
+      "tests/algorithms/test_stability.cpp",
+      "tests/algorithms/test_state_certificate.cpp",
+      "tests/algorithms/test_state_space.cpp",
+      "tests/algorithms/test_time_frequency.cpp",
+      "tests/algorithms/test_timing.cpp",
+      "tests/algorithms/test_wavelet.cpp"
+    ],
     "tests": [
-      "math.signal"
+      "math.signal.autoregression",
+      "math.signal.change_point",
+      "math.signal.convolution",
+      "math.signal.exact_integer",
+      "math.signal.filter_design",
+      "math.signal.filtering",
+      "math.signal.fourier",
+      "math.signal.lagged_moments",
+      "math.signal.resampling",
+      "math.signal.smoothing",
+      "math.signal.spectral",
+      "math.signal.stability",
+      "math.signal.state_certificate",
+      "math.signal.state_space",
+      "math.signal.time_frequency",
+      "math.signal.timing",
+      "math.signal.wavelet"
+    ],
+    "targets": [
+      "test_autoregression",
+      "test_change_point",
+      "test_convolution",
+      "test_exact_integer",
+      "test_filter_design",
+      "test_filtering",
+      "test_fourier",
+      "test_lagged_moments",
+      "test_resampling",
+      "test_smoothing",
+      "test_spectral",
+      "test_stability",
+      "test_state_certificate",
+      "test_state_space",
+      "test_time_frequency",
+      "test_timing",
+      "test_wavelet"
+    ],
+    "additional_tests": [
+      "math.dependence"
+    ],
+    "additional_targets": [
+      "test_dependence"
     ]
   },
   "differentiation": {
@@ -135,11 +370,18 @@
       "src/differentiation/",
       "include/vss/math/differentiation/"
     ],
-    "depends": [
-      "linear"
+    "depends": [],
+    "test_paths": [
+      "tests/algorithms/test_differentiation_extensions.cpp",
+      "tests/algorithms/test_finite_difference.cpp"
     ],
     "tests": [
-      "math.differentiation"
+      "math.differentiation_extensions",
+      "math.finite_difference"
+    ],
+    "targets": [
+      "test_differentiation_extensions",
+      "test_finite_difference"
     ]
   },
   "documentation": {
@@ -148,6 +390,7 @@
       "README.md",
       "CHANGELOG.md"
     ],
-    "depends": []
+    "depends": [],
+    "targets": []
   }
 }
