@@ -1349,8 +1349,8 @@ void mixtureEvaluationGrid() {
     if (!left || !right) {
       continue;
     }
-    const std::array<WeightedLaw, 3> terms{{
-        {left.value(), 1.0}, {right.value(), 3.0}, {left.value(), 0.0}}};
+    const std::array<WeightedLaw, 3> terms{
+        {{left.value(), 1.0}, {right.value(), 3.0}, {left.value(), 0.0}}};
     const auto law = mixture(terms, policy());
     VSS_CHECK(law.hasValue());
     if (!law) {
@@ -1363,8 +1363,7 @@ void mixtureEvaluationGrid() {
         continue;
       }
       const auto density = [](Scalar x) {
-        return std::exp(-0.5 * x * x) /
-               std::sqrt(2.0 * std::numbers::pi);
+        return std::exp(-0.5 * x * x) / std::sqrt(2.0 * std::numbers::pi);
       };
       const Scalar expectedDensity =
           (0.25 * density(z + 2.0) + 0.75 * density(z - 2.0)) / scale;
@@ -1428,10 +1427,11 @@ void convolutionEvaluationGrid() {
         VSS_CHECK(actual.value().density_or_mass == mass);
         VSS_CHECK(actual.value().cdf == cdf);
         VSS_CHECK(actual.value().survival == 1.0 - cdf);
-        VSS_CHECK(logMatchesProbability(actual.value().log_density_or_mass, mass));
+        VSS_CHECK(
+            logMatchesProbability(actual.value().log_density_or_mass, mass));
         VSS_CHECK(logMatchesProbability(actual.value().log_tails.log_cdf, cdf));
         VSS_CHECK(logMatchesProbability(actual.value().log_tails.log_survival,
-                                       1.0 - cdf));
+                                        1.0 - cdf));
       }
     }
   }
