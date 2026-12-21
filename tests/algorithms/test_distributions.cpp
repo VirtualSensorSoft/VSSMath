@@ -1130,15 +1130,16 @@ void empiricalQuantileGrid() {
   for (const Scalar offset : {0.0, 1.0e12}) {
     for (const Scalar scale : {0.25, 2.0}) {
       // Unsorted duplicate atoms and a zero-mass extreme are intentional.
-      const std::array<Scalar, 4> values{offset + scale, offset - 10.0 * scale,
-                                         offset, offset + scale};
+      const std::array<Scalar, 4> values{
+          offset + scale, offset - (10.0 * scale), offset, offset + scale};
       const auto observations = ConstVectorView::create(values, values.size());
       VSS_CHECK(observations.hasValue());
       if (!observations) {
         continue;
       }
       const auto law =
-          empirical(observations.value(), weights.value(), {16U, 1024U, 100U});
+          empirical(observations.value(), weights.value(),
+                    {.elements = 16U, .bytes = 1024U, .evaluations = 100U});
       VSS_CHECK(law.hasValue());
       if (!law) {
         continue;
@@ -1146,7 +1147,7 @@ void empiricalQuantileGrid() {
       // The lower atom has mass 1/2, as does the coalesced upper atom.
       for (const Scalar coordinate : {-1.0, 0.0, 0.5, 1.0, 2.0}) {
         const auto value =
-            evaluate(law.value(), offset + coordinate * scale, policy());
+            evaluate(law.value(), offset + (coordinate * scale), policy());
         VSS_CHECK(value.hasValue());
         if (!value) {
           continue;
@@ -1203,7 +1204,8 @@ void empiricalCenteredVariance() {
         continue;
       }
       const auto law =
-          empirical(observations.value(), weights.value(), {16U, 1024U, 100U});
+          empirical(observations.value(), weights.value(),
+                    {.elements = 16U, .bytes = 1024U, .evaluations = 100U});
       VSS_CHECK(law.hasValue());
       if (!law) {
         continue;
@@ -1411,7 +1413,7 @@ void c059RawMomentRegimesAcceptance() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.mean
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.variance
 void convolutionMomentGrid() {
-  constexpr Limits limits{16U, 1024U, 100U};
+  constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
   for (const Scalar p : {0.25, 0.5, 0.75}) {
     const auto left = bernoulli(p);
     const auto right = bernoulli(0.5);
