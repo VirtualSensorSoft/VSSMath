@@ -2005,6 +2005,49 @@ void c059QuantileRegimes() {
   VSS_CHECK(exhausted.status().code() == ErrorCode::NoConvergence);
 }
 
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.quantile-regimes
+void quantilePolicyAndTailBoundaries() {
+  const auto law = normal(0.0, 1.0);
+  VSS_CHECK(law.hasValue());
+  if (!law) {
+    return;
+  }
+  constexpr Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  constexpr Scalar nan = std::numeric_limits<Scalar>::quiet_NaN();
+  for (const Scalar invalid : {-0.01, 1.01, -infinity, infinity, nan}) {
+    const auto result = quantile(law.value(), invalid, policy());
+    VSS_CHECK(!result.hasValue());
+    const auto expected = std::isfinite(invalid) ? ErrorCode::InvalidDomain
+                                                 : ErrorCode::NonFiniteInput;
+    VSS_CHECK(result.status().code() == expected);
+  }
+  auto invalidPolicy = policy();
+  invalidPolicy.iteration.abs = 0.0;
+  VSS_CHECK(quantile(law.value(), 0.5, invalidPolicy).status().code() ==
+            ErrorCode::InvalidTolerance);
+  auto noWork = policy();
+  noWork.iteration.max_evaluations = 0U;
+  VSS_CHECK(quantile(law.value(), 0.5, noWork).status().code() ==
+            ErrorCode::InvalidDomain);
+  for (const Scalar p : {0x1p-12, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0 - 0x1p-12}) {
+    const auto result = quantile(law.value(), p, policy());
+    VSS_CHECK(result.hasValue());
+    if (!result) {
+      continue;
+    }
+    const Scalar tail =
+        0.5 * std::erfc(std::abs(result.value()) / std::numbers::sqrt2);
+    const Scalar target = std::min(p, 1.0 - p);
+    VSS_CHECK(std::abs(std::log(tail) - std::log(target)) < 2.0e-9);
+    const Scalar lower = std::abs(result.value()) - 1.0e-8;
+    const Scalar upper = std::abs(result.value()) + 1.0e-8;
+    if (lower >= 0.0) {
+      VSS_CHECK(0.5 * std::erfc(lower / std::numbers::sqrt2) >= target);
+      VSS_CHECK(0.5 * std::erfc(upper / std::numbers::sqrt2) <= target);
+    }
+  }
+}
+
 void c059SupportEndpointRegimes() {
   const auto infinity = std::numeric_limits<Scalar>::infinity();
   struct EndpointCase final {
@@ -2264,6 +2307,7 @@ int main() {
     c059NormalRawMomentAcceptance();
     c059RawMomentRegimesAcceptance();
     c059QuantileRegimes();
+    quantilePolicyAndTailBoundaries();
     c059SupportEndpointRegimes();
     convolutionRegimes();
     familyQuantileMomentAndReplayGrid();
