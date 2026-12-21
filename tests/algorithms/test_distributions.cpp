@@ -1118,6 +1118,70 @@ void mixtureCenteredMoments() {
   }
 }
 
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.evaluate
+void empiricalQuantileGrid() {
+  constexpr std::array<Scalar, 4> masses{1.0, 0.0, 2.0, 1.0};
+  const auto weights = ConstVectorView::create(masses, masses.size());
+  VSS_CHECK(weights.hasValue());
+  if (!weights) {
+    return;
+  }
+  for (const Scalar offset : {0.0, 1.0e12}) {
+    for (const Scalar scale : {0.25, 2.0}) {
+      // Unsorted duplicate atoms and a zero-mass extreme are intentional.
+      const std::array<Scalar, 4> values{offset + scale, offset - 10.0 * scale,
+                                         offset, offset + scale};
+      const auto observations = ConstVectorView::create(values, values.size());
+      VSS_CHECK(observations.hasValue());
+      if (!observations) {
+        continue;
+      }
+      const auto law =
+          empirical(observations.value(), weights.value(), {16U, 1024U, 100U});
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        continue;
+      }
+      // The lower atom has mass 1/2, as does the coalesced upper atom.
+      for (const Scalar coordinate : {-1.0, 0.0, 0.5, 1.0, 2.0}) {
+        const auto value =
+            evaluate(law.value(), offset + coordinate * scale, policy());
+        VSS_CHECK(value.hasValue());
+        if (!value) {
+          continue;
+        }
+        const Scalar expectedMass =
+            (coordinate == 0.0 || coordinate == 1.0) ? 0.5 : 0.0;
+        const Scalar expectedCdf =
+            coordinate < 0.0 ? 0.0 : (coordinate < 1.0 ? 0.5 : 1.0);
+        VSS_CHECK(value.value().density_or_mass == expectedMass);
+        VSS_CHECK(value.value().cdf == expectedCdf);
+        VSS_CHECK(value.value().survival == 1.0 - expectedCdf);
+        const auto logProbability = [](Scalar probability) {
+          return probability == 0.0 ? -std::numeric_limits<Scalar>::infinity()
+                                    : std::log(probability);
+        };
+        VSS_CHECK(value.value().log_density_or_mass ==
+                  logProbability(expectedMass));
+        VSS_CHECK(value.value().log_tails.log_cdf ==
+                  logProbability(expectedCdf));
+        VSS_CHECK(value.value().log_tails.log_survival ==
+                  logProbability(1.0 - expectedCdf));
+      }
+      for (const Scalar p :
+           {0.0, 0x1p-12, 0.01, 0.25, 0.5, std::nextafter(0.5, 1.0), 0.75, 0.99,
+            1.0 - 0x1p-12, 1.0}) {
+        const auto q = quantile(law.value(), p, policy());
+        VSS_CHECK(q.hasValue());
+        if (q) {
+          VSS_CHECK(q.value() == (p <= 0.5 ? offset : offset + scale));
+        }
+      }
+    }
+  }
+}
+
 void empiricalCenteredVariance() {
   constexpr std::array<Scalar, 3> masses{1.0, 2.0, 3.0};
   const auto weights = ConstVectorView::create(masses, masses.size());
@@ -2316,6 +2380,7 @@ int main() {
     c059DiscreteFactoryAcceptance();
     c059DiscreteFactoryEndpointsAndPoissonGrid();
     empiricalCenteredVariance();
+    empiricalQuantileGrid();
     mixtureCenteredMoments();
     c059NormalRawMomentAcceptance();
     c059RawMomentRegimesAcceptance();
