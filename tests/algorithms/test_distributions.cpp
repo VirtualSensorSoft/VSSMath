@@ -1097,15 +1097,15 @@ void empiricalCenteredVariance() {
   }
   for (const Scalar offset : {0.0, 1.0e12}) {
     for (const Scalar scale : {0.25, 2.0}) {
-      const std::array<Scalar, 3> values{
-          offset, offset + scale, offset + scale};
+      const std::array<Scalar, 3> values{offset, offset + scale,
+                                         offset + scale};
       const auto observations = ConstVectorView::create(values, values.size());
       VSS_CHECK(observations.hasValue());
       if (!observations) {
         continue;
       }
-      const auto law = empirical(observations.value(), weights.value(),
-                                 {16U, 1024U, 100U});
+      const auto law =
+          empirical(observations.value(), weights.value(), {16U, 1024U, 100U});
       VSS_CHECK(law.hasValue());
       if (!law) {
         continue;
@@ -1115,8 +1115,7 @@ void empiricalCenteredVariance() {
       // The duplicate upper atom has mass 5/6. Center before squaring.
       const Scalar expected = scale * scale * (5.0 / 36.0);
       if (actual) {
-        VSS_CHECK(std::abs(actual.value() - expected) <=
-                  2.0e-12 * expected);
+        VSS_CHECK(std::abs(actual.value() - expected) <= 2.0e-12 * expected);
       }
     }
   }
