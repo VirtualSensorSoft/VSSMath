@@ -1340,6 +1340,33 @@ void c059RawMomentRegimesAcceptance() {
 }
 
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.variance
+void convolutionMomentGrid() {
+  constexpr Limits limits{16U, 1024U, 100U};
+  for (const Scalar p : {0.25, 0.5, 0.75}) {
+    const auto left = bernoulli(p);
+    const auto right = bernoulli(0.5);
+    VSS_CHECK(left.hasValue() && right.hasValue());
+    if (!left || !right) {
+      continue;
+    }
+    const std::array<Distribution, 2> terms{left.value(), right.value()};
+    const auto law = finiteConvolution(terms, policy());
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    const auto center = mean(law.value(), policy(), limits);
+    const auto spread = variance(law.value(), policy(), limits);
+    VSS_CHECK(center.hasValue() && spread.hasValue());
+    if (center && spread) {
+      VSS_CHECK(std::abs(center.value() - (p + 0.5)) < 1.0e-12);
+      VSS_CHECK(std::abs(spread.value() - (p * (1.0 - p) + 0.25)) < 1.0e-12);
+    }
+  }
+}
+
 void convolutionQuantileGrid() {
   for (const Scalar probability : {0.25, 0.5, 0.75}) {
     const auto left = bernoulli(probability);
@@ -2296,6 +2323,7 @@ int main() {
     c059SupportEndpointRegimes();
     convolutionRegimes();
     convolutionQuantileGrid();
+    convolutionMomentGrid();
     familyQuantileMomentAndReplayGrid();
   } catch (const std::exception& error) {
     std::cerr << "Unexpected exception in distribution tests: " << error.what()
