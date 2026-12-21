@@ -1411,14 +1411,22 @@ void convolutionEvaluationGrid() {
         if (!actual) {
           continue;
         }
-        const Scalar mass = x == 0.0   ? masses[0]
-                            : x == 1.0 ? masses[1]
-                            : x == 2.0 ? masses[2]
-                                       : 0.0;
-        const Scalar cdf = x < 0.0   ? 0.0
-                           : x < 1.0 ? masses[0]
-                           : x < 2.0 ? masses[0] + masses[1]
-                                     : 1.0;
+        Scalar mass = 0.0;
+        if (x == 0.0) {
+          mass = masses[0];
+        } else if (x == 1.0) {
+          mass = masses[1];
+        } else if (x == 2.0) {
+          mass = masses[2];
+        }
+        Scalar cdf = 0.0;
+        if (x >= 2.0) {
+          cdf = 1.0;
+        } else if (x >= 1.0) {
+          cdf = masses[0] + masses[1];
+        } else if (x >= 0.0) {
+          cdf = masses[0];
+        }
         const auto logMatchesProbability = [](Scalar observed, Scalar value) {
           return value == 0.0
                      ? observed == -std::numeric_limits<Scalar>::infinity()
