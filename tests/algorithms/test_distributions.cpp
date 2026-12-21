@@ -1339,6 +1339,104 @@ void c059RawMomentRegimesAcceptance() {
   }
 }
 
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.evaluate
+void mixtureEvaluationGrid() {
+  constexpr Scalar rootTwo = std::numbers::sqrt2;
+  for (const Scalar scale : {0.25, 1.0, 4.0}) {
+    const auto left = normal(-2.0 * scale, scale);
+    const auto right = normal(2.0 * scale, scale);
+    VSS_CHECK(left.hasValue() && right.hasValue());
+    if (!left || !right) {
+      continue;
+    }
+    const std::array<WeightedLaw, 3> terms{{
+        {left.value(), 1.0}, {right.value(), 3.0}, {left.value(), 0.0}}};
+    const auto law = mixture(terms, policy());
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    for (const Scalar z : {-8.0, -2.0, 0.0, 2.0, 8.0}) {
+      const auto actual = evaluate(law.value(), z * scale, policy());
+      VSS_CHECK(actual.hasValue());
+      if (!actual) {
+        continue;
+      }
+      const auto density = [](Scalar x) {
+        return std::exp(-0.5 * x * x) /
+               std::sqrt(2.0 * std::numbers::pi);
+      };
+      const Scalar expectedDensity =
+          (0.25 * density(z + 2.0) + 0.75 * density(z - 2.0)) / scale;
+      const Scalar cdf = 0.125 * std::erfc(-(z + 2.0) / rootTwo) +
+                         0.375 * std::erfc(-(z - 2.0) / rootTwo);
+      const Scalar survival = 0.125 * std::erfc((z + 2.0) / rootTwo) +
+                              0.375 * std::erfc((z - 2.0) / rootTwo);
+      const auto close = [](Scalar observed, Scalar expected) {
+        return std::abs(observed - expected) <= 2.0e-12 * expected;
+      };
+      VSS_CHECK(close(actual.value().density_or_mass, expectedDensity));
+      VSS_CHECK(close(actual.value().cdf, cdf));
+      VSS_CHECK(close(actual.value().survival, survival));
+      VSS_CHECK(std::abs(actual.value().log_density_or_mass -
+                         std::log(expectedDensity)) < 2.0e-12);
+      VSS_CHECK(std::abs(actual.value().log_tails.log_cdf - std::log(cdf)) <
+                2.0e-12);
+      VSS_CHECK(std::abs(actual.value().log_tails.log_survival -
+                         std::log(survival)) < 2.0e-12);
+    }
+  }
+}
+
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.evaluate
+void convolutionEvaluationGrid() {
+  for (const Scalar p : {0.25, 0.5, 0.75}) {
+    for (const Scalar q : {0.25, 0.5, 0.75}) {
+      const auto left = bernoulli(p);
+      const auto right = bernoulli(q);
+      VSS_CHECK(left.hasValue() && right.hasValue());
+      if (!left || !right) {
+        continue;
+      }
+      const std::array<Distribution, 2> terms{left.value(), right.value()};
+      const auto law = finiteConvolution(terms, policy());
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        continue;
+      }
+      const std::array<Scalar, 3> masses{(1.0 - p) * (1.0 - q),
+                                         p * (1.0 - q) + q * (1.0 - p), p * q};
+      for (const Scalar x : {-1.0, 0.0, 0.5, 1.0, 1.5, 2.0, 3.0}) {
+        const auto actual = evaluate(law.value(), x, policy());
+        VSS_CHECK(actual.hasValue());
+        if (!actual) {
+          continue;
+        }
+        const Scalar mass = x == 0.0   ? masses[0]
+                            : x == 1.0 ? masses[1]
+                            : x == 2.0 ? masses[2]
+                                       : 0.0;
+        const Scalar cdf = x < 0.0   ? 0.0
+                           : x < 1.0 ? masses[0]
+                           : x < 2.0 ? masses[0] + masses[1]
+                                     : 1.0;
+        const auto logMatchesProbability = [](Scalar observed, Scalar value) {
+          return value == 0.0
+                     ? observed == -std::numeric_limits<Scalar>::infinity()
+                     : std::abs(observed - std::log(value)) < 2.0e-14;
+        };
+        VSS_CHECK(actual.value().density_or_mass == mass);
+        VSS_CHECK(actual.value().cdf == cdf);
+        VSS_CHECK(actual.value().survival == 1.0 - cdf);
+        VSS_CHECK(logMatchesProbability(actual.value().log_density_or_mass, mass));
+        VSS_CHECK(logMatchesProbability(actual.value().log_tails.log_cdf, cdf));
+        VSS_CHECK(logMatchesProbability(actual.value().log_tails.log_survival,
+                                       1.0 - cdf));
+      }
+    }
+  }
+}
+
 void convolutionRegimes() {
   const std::array<Distribution, 0> noTerms{};
   const auto empty = finiteConvolution(noTerms, policy());
@@ -2265,6 +2363,8 @@ int main() {
     c059RawMomentRegimesAcceptance();
     c059QuantileRegimes();
     c059SupportEndpointRegimes();
+    mixtureEvaluationGrid();
+    convolutionEvaluationGrid();
     convolutionRegimes();
     familyQuantileMomentAndReplayGrid();
   } catch (const std::exception& error) {
