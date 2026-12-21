@@ -57,7 +57,16 @@ jobs:
           fi
           python3 scripts/select-ci-tests.py --event "$EVENT" --base "$BASE" --head "$HEAD" > plan.json
           cat plan.json
-          python3 -c 'import json,os; p=json.load(open("plan.json")); f=open(os.environ["GITHUB_OUTPUT"],"a"); [print(k+"="+str(p[k]).lower(),file=f) for k in ("version","full","qualification","documentation_only","regex","components","targets")]'
+          python3 - <<'PYTHON'
+          import json, os
+          plan = json.load(open("plan.json"))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              for key in ("version", "full", "qualification", "documentation_only", "regex", "components", "targets"):
+                  value = plan[key]
+                  if isinstance(value, (list, bool)):
+                      value = json.dumps(value, separators=(",", ":"))
+                  print(f"{key}={value}", file=output)
+          PYTHON
       - name: Test selection policy
         run: PYTHONDONTWRITEBYTECODE=1 python3 tests/policy/test_ci_selection.py
 
