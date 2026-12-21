@@ -1153,8 +1153,12 @@ void empiricalQuantileGrid() {
         }
         const Scalar expectedMass =
             (coordinate == 0.0 || coordinate == 1.0) ? 0.5 : 0.0;
-        const Scalar expectedCdf =
-            coordinate < 0.0 ? 0.0 : (coordinate < 1.0 ? 0.5 : 1.0);
+        Scalar expectedCdf = 0.0;
+        if (coordinate >= 1.0) {
+          expectedCdf = 1.0;
+        } else if (coordinate >= 0.0) {
+          expectedCdf = 0.5;
+        }
         VSS_CHECK(value.value().density_or_mass == expectedMass);
         VSS_CHECK(value.value().cdf == expectedCdf);
         VSS_CHECK(value.value().survival == 1.0 - expectedCdf);
@@ -1452,7 +1456,12 @@ void convolutionQuantileGrid() {
       const auto q = quantile(law.value(), p, policy());
       VSS_CHECK(q.hasValue());
       if (q) {
-        const Scalar expected = p <= first ? 0.0 : (p <= second ? 1.0 : 2.0);
+        Scalar expected = 0.0;
+        if (p > second) {
+          expected = 2.0;
+        } else if (p > first) {
+          expected = 1.0;
+        }
         VSS_CHECK(q.value() == expected);
       }
     }
