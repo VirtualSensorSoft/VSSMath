@@ -27,6 +27,7 @@ jobs:
   selection:
     runs-on: ubuntu-24.04
     outputs:
+      components: ${{ steps.plan.outputs.components }}
       regex: ${{ steps.plan.outputs.regex }}
       full: ${{ steps.plan.outputs.full }}
       qualification: ${{ steps.plan.outputs.qualification }}
@@ -44,7 +45,7 @@ jobs:
         run: |
           python3 scripts/select-ci-tests.py --event "$EVENT" --base "$BASE" --head "$HEAD" > plan.json
           cat plan.json
-          python3 -c 'import json,os; p=json.load(open("plan.json")); f=open(os.environ["GITHUB_OUTPUT"],"a"); [print(k+"="+str(p[k]).lower(),file=f) for k in ("full","qualification","documentation_only","regex")]'
+          python3 -c 'import json,os; p=json.load(open("plan.json")); f=open(os.environ["GITHUB_OUTPUT"],"a"); [print(k+"="+str(p[k]).lower(),file=f) for k in ("full","qualification","documentation_only","regex","components")]'
       - name: Test selection policy
         run: PYTHONDONTWRITEBYTECODE=1 python3 tests/policy/test_ci_selection.py
 
@@ -286,7 +287,8 @@ jobs:
 
   full-suite-inventory:
     name: extended-policy
-    if: ${{ (github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite) }}
+    needs: selection
+    if: ${{ (needs.selection.outputs.full == 'true' || needs.selection.outputs.documentation_only != 'true') && ((github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite)) }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -308,7 +310,8 @@ jobs:
 
   documentation:
     name: documentation
-    if: ${{ (github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite) }}
+    needs: selection
+    if: ${{ (needs.selection.outputs.full == 'true' || needs.selection.outputs.documentation_only != 'true') && ((github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite)) }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -342,7 +345,8 @@ jobs:
 
   performance-contract:
     name: performance-contract (${{ matrix.build_type }})
-    if: ${{ (github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite) }}
+    needs: selection
+    if: ${{ (needs.selection.outputs.full == 'true' || needs.selection.outputs.qualification == 'true' || contains(needs.selection.outputs.components, 'signal') || contains(needs.selection.outputs.components, 'statistics') || contains(needs.selection.outputs.components, 'covariance') || contains(needs.selection.outputs.components, 'linear') || contains(needs.selection.outputs.components, 'differentiation')) && ((github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite)) }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -372,7 +376,8 @@ jobs:
 
   algorithm-performance-contract:
     name: algorithm-performance-contract (${{ matrix.build_type }})
-    if: ${{ (github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite) }}
+    needs: selection
+    if: ${{ (needs.selection.outputs.full == 'true' || needs.selection.outputs.qualification == 'true' || contains(needs.selection.outputs.components, 'signal') || contains(needs.selection.outputs.components, 'statistics') || contains(needs.selection.outputs.components, 'covariance') || contains(needs.selection.outputs.components, 'linear') || contains(needs.selection.outputs.components, 'differentiation')) && ((github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite)) }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -423,7 +428,8 @@ jobs:
 
   static-analysis:
     name: static-analysis
-    if: ${{ (github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite) }}
+    needs: selection
+    if: ${{ (needs.selection.outputs.full == 'true' || needs.selection.outputs.documentation_only != 'true') && ((github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite)) }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -454,7 +460,8 @@ jobs:
 
   coverage:
     name: coverage
-    if: ${{ (github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite) }}
+    needs: selection
+    if: ${{ (needs.selection.outputs.full == 'true' || needs.selection.outputs.documentation_only != 'true') && ((github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite)) }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -551,7 +558,8 @@ jobs:
 
   thread-safety:
     name: thread-safety
-    if: ${{ (github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite) }}
+    needs: selection
+    if: ${{ (needs.selection.outputs.full == 'true' || needs.selection.outputs.qualification == 'true' || contains(needs.selection.outputs.components, 'signal') || contains(needs.selection.outputs.components, 'statistics') || contains(needs.selection.outputs.components, 'covariance') || contains(needs.selection.outputs.components, 'linear') || contains(needs.selection.outputs.components, 'differentiation')) && ((github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'schedule' && github.repository == 'VirtualSensorSoft/VSSMath') || (github.event_name == 'workflow_dispatch' && inputs.full_suite)) }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -584,7 +592,15 @@ jobs:
           jobs = json.loads(os.environ['NEEDS'])
           for name, job in jobs.items():
               print(name, job['result'])
-          bad = [name for name, job in jobs.items() if job['result'] != 'success']
+          plan = jobs['selection']['outputs']
+          optional = set()
+          if plan.get('documentation_only') == 'true':
+              optional.update(['full-suite-inventory','documentation','performance-contract','algorithm-performance-contract','static-analysis','coverage','thread-safety'])
+          else:
+              components = plan.get('components', '')
+              if plan.get('full') != 'true' and plan.get('qualification') != 'true' and not any(c in components for c in ('signal','statistics','covariance','linear','differentiation')):
+                  optional.update(['performance-contract','algorithm-performance-contract','thread-safety'])
+          bad = [name for name, job in jobs.items() if job['result'] != 'success' and not (name in optional and job['result'] == 'skipped')]
           if bad:
               raise SystemExit('Required jobs did not succeed: ' + ', '.join(bad))
           PYTHON
