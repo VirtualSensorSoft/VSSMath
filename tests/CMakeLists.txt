@@ -291,6 +291,9 @@ vss_math_add_algorithm_test(test_joint_support
 vss_math_add_algorithm_test(test_empirical_joint
                              algorithms/test_empirical_joint.cpp
                              math.probability.empirical_joint)
+vss_math_add_algorithm_test(test_convolution_moment_grid
+                             algorithms/test_convolution_moment_grid.cpp
+                             math.probability.convolution_moment_grid)
 vss_math_add_test(test_error_precedence unit/test_error_precedence.cpp
                   math.error_precedence)
 vss_math_add_test(test_numerical_boundaries unit/test_numerical_boundaries.cpp
