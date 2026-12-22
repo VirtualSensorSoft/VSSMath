@@ -2719,8 +2719,8 @@ void scalarMomentAnchors() {
   const auto infinity = std::numeric_limits<Scalar>::infinity();
   struct Fixture {
     Result<Distribution> law;
-    Scalar center;
-    Scalar variance;
+    Scalar center{};
+    Scalar variance{};
   };
   const std::array<Fixture, 10> fixtures{{
       {skewNormal(0.0, 1.0, 1.0), 1.0 / std::sqrt(std::numbers::pi),
