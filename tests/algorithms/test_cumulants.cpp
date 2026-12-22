@@ -11,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <utility>
+#include <vss/math/AffineMaps.hpp>
 #include <vss/math/Array.hpp>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
@@ -242,6 +243,91 @@ void rectangularCumulantProjectionRoundTrip() {
       close(actual.at(i), expected.at(i));
     }
   }
+}
+
+// VSS-MATH-TRACEABILITY: C034 CASE-C034.affine.pipeline.central
+// VSS-MATH-TRACEABILITY: C034 CASE-C034.affine.pipeline.cumulant
+void affineCumulantPipelineOracle() {
+  const Matrix source = matrix({{0, 0, 0}, {1, 0, 1}, {0, 2, -1}, {1, 1, 2}});
+  const auto dense = request(0x0fU, MomentRepresentation::dense);
+  const auto original = centralMomentsToCumulants(
+      central(source, 0x0fU, MomentRepresentation::dense), dense, ample());
+  VSS_CHECK(original);
+  if (!original)
+    return;
+  const auto recovered =
+      cumulantsToCentralMoments(original.value(), dense, ample());
+  VSS_CHECK(recovered);
+  if (!recovered)
+    return;
+  const Matrix map = matrix({{1, 2, 0}, {0, 1, -1}});
+  const auto verify = [&](const Vector& offset) {
+    const auto transformed = transformMoments(recovered.value(), map.view(),
+                                              offset.view(), dense, ample());
+    VSS_CHECK(transformed);
+    if (!transformed)
+      return;
+    const auto cumulants =
+        centralMomentsToCumulants(transformed.value(), dense, ample());
+    VSS_CHECK(cumulants);
+    if (!cumulants)
+      return;
+    std::array<std::array<Scalar, 2>, 4> y{};
+    std::array<Scalar, 2> mean{};
+    for (Index row = 0; row < 4U; ++row) {
+      for (Index col = 0; col < 2U; ++col) {
+        y[row][col] = offset.at(col);
+        for (Index k = 0; k < 3U; ++k)
+          y[row][col] += map.at(col, k) * source.at(row, k);
+        mean[col] += y[row][col] / 4.0;
+      }
+    }
+    const auto centralReference = [&](unsigned tuple, unsigned order) {
+      Scalar total = 0.0;
+      for (const auto& observation : y) {
+        Scalar product = 1.0;
+        for (unsigned k = 0; k < order; ++k) {
+          const unsigned col = (tuple >> (order - 1U - k)) & 1U;
+          product *= observation[col] - mean[col];
+        }
+        total += product / 4.0;
+      }
+      return total;
+    };
+    const auto ct = transformed.value().terms.view();
+    const auto kt = cumulants.value().terms.view();
+    VSS_CHECK(ct.size() == 4U && kt.size() == 4U);
+    if (ct.size() != 4U || kt.size() != 4U)
+      return;
+    for (unsigned order = 1; order <= 4; ++order) {
+      for (unsigned tuple = 0; tuple < (1U << order); ++tuple) {
+        const Scalar expectedCentral =
+            order == 1U ? 0.0 : centralReference(tuple, order);
+        Scalar expectedCumulant = order == 1U ? mean[tuple] : expectedCentral;
+        if (order == 4U) {
+          const unsigned a = (tuple >> 3U) & 1U, b = (tuple >> 2U) & 1U;
+          const unsigned c = (tuple >> 1U) & 1U, d = tuple & 1U;
+          const auto cov = [&](unsigned i, unsigned j) {
+            return centralReference(2U * i + j, 2U);
+          };
+          expectedCumulant -= cov(a, b) * cov(c, d) + cov(a, c) * cov(b, d) +
+                              cov(a, d) * cov(b, c);
+        }
+        close(ct[order - 1U].values.at(tuple), expectedCentral);
+        close(kt[order - 1U].values.at(tuple), expectedCumulant);
+      }
+    }
+    if (offset.at(0U) == 3.0 && offset.at(1U) == -2.0) {
+      close(mean[0], 5.0);
+      close(mean[1], -7.0 / 4.0);
+      close(kt[2U].values.at(1U), 15.0 / 8.0);
+      close(kt[3U].values.at(3U), -45.0 / 16.0);
+    }
+  };
+  const Vector offset(std::array<Scalar, 2>{3.0, -2.0});
+  const Vector shifted(std::array<Scalar, 2>{-4.0, 7.0});
+  verify(offset);
+  verify(shifted);
 }
 
 void missingMeanDependencyAndValidation() {
@@ -498,6 +584,7 @@ int main() try {
   symmetricTwoPointRoundTrip();
   asymmetricMixedFourthPairingsAndPackedSource();
   rectangularCumulantProjectionRoundTrip();
+  affineCumulantPipelineOracle();
   missingMeanDependencyAndValidation();
   exactFallbackResolvesLargeCancellation();
   independentCumulantAndCentralMomentSums();
