@@ -302,8 +302,9 @@ void affineCumulantPipelineOracle() {
     const auto ct = transformed.value().terms.view();
     const auto kt = cumulants.value().terms.view();
     VSS_CHECK(ct.size() == 4U && kt.size() == 4U);
-    if (ct.size() != 4U || kt.size() != 4U)
+    if (ct.size() != 4U || kt.size() != 4U) {
       return;
+    }
     for (unsigned order = 1; order <= 4; ++order) {
       for (unsigned tuple = 0; tuple < (1U << order); ++tuple) {
         const Scalar expectedCentral =
