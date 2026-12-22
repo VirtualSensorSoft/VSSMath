@@ -3,8 +3,12 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
+#include <span>
+#include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
+#include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/VectorView.hpp>
 #include <vss/math/probability/Distribution.hpp>
 
