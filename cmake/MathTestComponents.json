@@ -99,6 +99,7 @@
     ],
     "test_paths": [
       "tests/algorithms/test_chi_square.cpp",
+      "tests/algorithms/test_discrete_convolution_crossings.cpp",
       "tests/algorithms/test_composite.cpp",
       "tests/algorithms/test_continuous_convolution_quantiles.cpp",
       "tests/algorithms/test_convolution_boundaries.cpp",
@@ -121,6 +122,7 @@
     ],
     "tests": [
       "math.probability",
+      "math.probability.discrete_convolution_crossings",
       "math.probability.composite",
       "math.probability.continuous_convolution_quantiles",
       "math.probability.convolution_boundaries",
@@ -143,6 +145,7 @@
     ],
     "targets": [
       "test_chi_square",
+      "test_discrete_convolution_crossings",
       "test_composite",
       "test_continuous_convolution_quantiles",
       "test_convolution_boundaries",

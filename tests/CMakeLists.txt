@@ -40,6 +40,9 @@ vss_math_add_algorithm_test(test_convolution_boundaries
                              math.probability.convolution_boundaries)
 vss_math_add_algorithm_test(test_linear_solve unit/test_linear_solve.cpp
                              math.linear_solve PRIVATE_DETAIL)
+vss_math_add_algorithm_test(test_discrete_convolution_crossings
+                             algorithms/test_discrete_convolution_crossings.cpp
+                             math.probability.discrete_convolution_crossings)
 vss_math_add_algorithm_test(test_triangular_solve
                              algorithms/test_triangular_solve.cpp
                              math.triangular_solve)
