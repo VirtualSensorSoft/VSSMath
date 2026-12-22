@@ -9,6 +9,9 @@ import sys
 from pathlib import Path
 
 SUPPLEMENTAL_QUALIFICATIONS = {
+    "math.probability.fisher_f.canonical_streams",
+    "math.probability.bounded.canonical_streams",
+    "math.probability.location_scale.canonical_streams",
     "math.probability.continuous.canonical_streams",
 }
 
