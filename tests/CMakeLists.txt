@@ -260,6 +260,9 @@ vss_math_add_algorithm_test(test_composite
 vss_math_add_algorithm_test(test_nonideal_observations
                              algorithms/test_nonideal_observations.cpp
                              math.probability.nonideal_observations)
+vss_math_add_algorithm_test(test_convolution_moment_grid
+                             algorithms/test_convolution_moment_grid.cpp
+                             math.probability.convolution_moment_grid)
 vss_math_add_algorithm_test(test_moment_bounds
                              algorithms/test_moment_bounds.cpp
                              math.probability.moment_bounds)
