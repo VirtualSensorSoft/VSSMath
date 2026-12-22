@@ -10,13 +10,12 @@ using namespace vss::math;
 using namespace vss::math::probability;
 
 Scalar logSigmoid(Scalar z) {
-  return z >= 0.0 ? -std::log1p(std::exp(-z))
-                  : z - std::log1p(std::exp(z));
+  return z >= 0.0 ? -std::log1p(std::exp(-z)) : z - std::log1p(std::exp(z));
 }
 
 void logisticEvaluationGrid() {
-  const ProbabilityPolicy policy{{1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt},
-                                 10000U, 2.0e-9};
+  const ProbabilityPolicy policy{
+      {1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt}, 10000U, 2.0e-9};
   for (const Scalar scale : {0.25, 1.0, 4.0}) {
     const auto law = logistic(0.0, scale);
     VSS_CHECK(law.hasValue());
@@ -34,7 +33,8 @@ void logisticEvaluationGrid() {
       const Scalar logSurvival = logSigmoid(-z);
       const Scalar logDensity = logCdf + logSurvival - std::log(scale);
       VSS_CHECK(std::abs(value.log_tails.log_cdf - logCdf) <= 1.0e-12);
-      VSS_CHECK(std::abs(value.log_tails.log_survival - logSurvival) <= 1.0e-12);
+      VSS_CHECK(std::abs(value.log_tails.log_survival - logSurvival) <=
+                1.0e-12);
       VSS_CHECK(std::abs(value.log_density_or_mass - logDensity) <= 1.0e-12);
       const Scalar cdf = std::exp(logCdf);
       const Scalar survival = std::exp(logSurvival);
