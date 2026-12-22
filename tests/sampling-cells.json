@@ -1,4 +1,15 @@
 {
+  "empirical": {
+    "300": "empirical.duplicate_atoms.scale_quarter.offset_negative_two",
+    "301": "empirical.duplicate_atoms.scale_quarter.offset_zero",
+    "302": "empirical.duplicate_atoms.scale_quarter.offset_large",
+    "303": "empirical.duplicate_atoms.scale_one.offset_negative_two",
+    "304": "empirical.duplicate_atoms.scale_one.offset_zero",
+    "305": "empirical.duplicate_atoms.scale_one.offset_large",
+    "306": "empirical.duplicate_atoms.scale_four.offset_negative_two",
+    "307": "empirical.duplicate_atoms.scale_four.offset_zero",
+    "308": "empirical.duplicate_atoms.scale_four.offset_large"
+  },
   "beta": {
     "145": "beta.alpha0p25.beta0p25",
     "146": "beta.alpha0p25.beta1",
