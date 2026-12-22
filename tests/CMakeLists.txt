@@ -245,21 +245,36 @@ vss_math_add_algorithm_test(test_special_functions
 vss_math_add_algorithm_test(test_distributions
                              algorithms/test_distributions.cpp
                              math.probability.distributions)
+vss_math_add_algorithm_test(test_mixture_quantiles
+                             algorithms/test_mixture_quantiles.cpp
+                             math.probability.mixture_quantiles)
 vss_math_add_algorithm_test(test_discrete_grids
                              algorithms/test_discrete_grids.cpp
                              math.probability.discrete_grids)
+vss_math_add_algorithm_test(test_composite_sampling_screen
+                             algorithms/test_composite_sampling_screen.cpp
+                             math.probability.composite_sampling_screen)
 vss_math_add_algorithm_test(test_probability_grids
                              algorithms/test_probability_grids.cpp
                              math.probability.distribution_grids)
+vss_math_add_algorithm_test(test_empirical_quantiles
+                             algorithms/test_empirical_quantiles.cpp
+                             math.probability.empirical_quantiles)
 vss_math_add_algorithm_test(test_truncated_normal
                              algorithms/test_truncated_normal.cpp
                              math.probability.truncated_normal)
 vss_math_add_algorithm_test(test_composite
                              algorithms/test_composite.cpp
                              math.probability.composite)
+vss_math_add_algorithm_test(test_composite_construction_grid
+                             algorithms/test_composite_construction_grid.cpp
+                             math.probability.composite_construction_grid)
 vss_math_add_algorithm_test(test_nonideal_observations
                              algorithms/test_nonideal_observations.cpp
                              math.probability.nonideal_observations)
+vss_math_add_algorithm_test(test_empirical_mean_grid
+                             algorithms/test_empirical_mean_grid.cpp
+                             math.probability.empirical_mean_grid)
 vss_math_add_algorithm_test(test_moment_bounds
                              algorithms/test_moment_bounds.cpp
                              math.probability.moment_bounds)
@@ -273,9 +288,15 @@ vss_math_add_algorithm_test(test_gaussian algorithms/test_gaussian.cpp
 vss_math_add_algorithm_test(test_joint_support
                              algorithms/test_joint_support.cpp
                              math.probability.joint_support)
+vss_math_add_algorithm_test(test_empirical_construction
+                             algorithms/test_empirical_construction.cpp
+                             math.probability.empirical_construction)
 vss_math_add_algorithm_test(test_empirical_joint
                              algorithms/test_empirical_joint.cpp
                              math.probability.empirical_joint)
+vss_math_add_algorithm_test(test_convolution_moment_grid
+                             algorithms/test_convolution_moment_grid.cpp
+                             math.probability.convolution_moment_grid)
 vss_math_add_test(test_error_precedence unit/test_error_precedence.cpp
                   math.error_precedence)
 vss_math_add_test(test_numerical_boundaries unit/test_numerical_boundaries.cpp
@@ -428,5 +449,53 @@ set_property(TEST
 vss_math_add_algorithm_test(test_count_grids
                              algorithms/test_count_grids.cpp
                              math.probability.count_grids)
+
+vss_math_add_algorithm_test(test_normal_student_streams
+                             algorithms/test_normal_student_streams.cpp
+                             math.probability.normal_student.canonical_streams)
+set_tests_properties(math.probability.normal_student.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_positive_streams
+                             algorithms/test_positive_streams.cpp
+                             math.probability.positive.canonical_streams)
+set_tests_properties(math.probability.positive.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_skew_streams
+                             algorithms/test_skew_streams.cpp
+                             math.probability.skew_normal.canonical_streams)
+set_tests_properties(math.probability.skew_normal.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_continuous_streams
+                             algorithms/test_continuous_streams.cpp
+                             math.probability.continuous.canonical_streams)
+set_tests_properties(math.probability.continuous.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_fisher_streams
+                             algorithms/test_fisher_streams.cpp
+                             math.probability.fisher_f.canonical_streams)
+set_tests_properties(math.probability.fisher_f.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_bounded_streams
+                             algorithms/test_bounded_streams.cpp
+                             math.probability.bounded.canonical_streams)
+set_tests_properties(math.probability.bounded.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_location_scale_streams
+                             algorithms/test_location_scale_streams.cpp
+                             math.probability.location_scale.canonical_streams)
+set_tests_properties(math.probability.location_scale.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_truncated_streams
+                             algorithms/test_truncated_streams.cpp
+                             math.probability.truncated_normal.canonical_streams)
+set_tests_properties(math.probability.truncated_normal.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/sampling-cells.cmake")

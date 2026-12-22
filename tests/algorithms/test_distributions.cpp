@@ -2714,6 +2714,82 @@ void fisherGrid() {
 } // namespace
 
 namespace {
+// Negative-binomial CDF from the independent mass recurrence.
+long double negativeBinomialCdfReference(Scalar shape, Scalar p, Index k) {
+  if (p == 1.0) {
+    return 1.0L;
+  }
+  long double term = std::pow(static_cast<long double>(p), shape);
+  long double total = term;
+  for (Index i = 0U; i < k; ++i) {
+    term *= (static_cast<long double>(i) + shape) /
+            static_cast<long double>(i + 1U) * (1.0L - p);
+    total += term;
+  }
+  return total;
+}
+
+void discreteQuantileBoundaries() {
+  constexpr std::array<Scalar, 9> targets{
+      0.0, 0x1p-12, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0 - 0x1p-12, 1.0};
+  for (const Scalar shape : {0.5, 1.0, 2.0, 8.0}) {
+    for (const Scalar p : {0.1, 0.25, 0.5, 1.0}) {
+      const auto law = negativeBinomial(shape, p);
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        continue;
+      }
+      for (const Scalar target : targets) {
+        const auto result = quantile(law.value(), target, policy());
+        VSS_CHECK(result.hasValue());
+        if (!result) {
+          continue;
+        }
+        if (target == 0.0 || p == 1.0) {
+          VSS_CHECK(result.value() == 0.0);
+        } else if (target == 1.0) {
+          VSS_CHECK(result.value() == std::numeric_limits<Scalar>::infinity());
+        } else {
+          Index expected = 0U;
+          while (expected < 4096U &&
+                 negativeBinomialCdfReference(shape, p, expected) < target) {
+            ++expected;
+          }
+          VSS_CHECK(expected < 4096U);
+          VSS_CHECK(result.value() == static_cast<Scalar>(expected));
+        }
+      }
+    }
+  }
+
+  for (const auto& degrees : std::array<std::pair<unsigned, unsigned>, 4>{
+           {{2U, 2U}, {2U, 4U}, {4U, 2U}, {8U, 16U}}}) {
+    const auto [d1, d2] = degrees;
+    const auto law = fisherF(d1, d2);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    for (const Scalar target : targets) {
+      const auto result = quantile(law.value(), target, policy());
+      VSS_CHECK(result.hasValue());
+      if (!result) {
+        continue;
+      }
+      if (target == 0.0) {
+        VSS_CHECK(result.value() == 0.0);
+      } else if (target == 1.0) {
+        VSS_CHECK(result.value() == std::numeric_limits<Scalar>::infinity());
+      } else {
+        const Scalar cdf = fisherReferenceCdf(result.value(), d1, d2);
+        VSS_CHECK(std::abs(cdf - target) <= 2.0e-10);
+      }
+    }
+  }
+}
+} // namespace
+
+namespace {
 void scalarMomentAnchors() {
   constexpr Limits limits{16U, 1024U, 1000U};
   const auto infinity = std::numeric_limits<Scalar>::infinity();
@@ -2796,6 +2872,7 @@ void scalarMomentAnchors() {
 
 int main() {
   scalarMomentAnchors();
+  discreteQuantileBoundaries();
   fisherGrid();
   try {
     positiveNormalTruncationMass();

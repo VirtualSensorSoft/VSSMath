@@ -302,7 +302,7 @@ bool completeRow(const SampleView& sample, Index row) {
 } // namespace
 
 Result<EstimatorDiagnostics>
-validateEstimatorDiagnostics(const EstimatorDiagnostics& diagnostics) {
+validateDiagnosticsImpl(const EstimatorDiagnostics& diagnostics, bool legacy) {
   if (!knownEnum(diagnostics.estimand) || !knownEnum(diagnostics.weight) ||
       !knownEnum(diagnostics.center) || !knownEnum(diagnostics.approximation)) {
     return failure<EstimatorDiagnostics>(
@@ -368,7 +368,7 @@ validateEstimatorDiagnostics(const EstimatorDiagnostics& diagnostics) {
         ErrorCode::InvalidDomain,
         "algorithm and estimator premises must be named");
   }
-  if (diagnostics.sampling_error.has_value() &&
+  if (legacy && diagnostics.sampling_error.has_value() &&
       diagnostics.premises.find("model") == std::string::npos &&
       diagnostics.premises.find("IID") == std::string::npos &&
       diagnostics.premises.find("iid") == std::string::npos) {
@@ -392,6 +392,53 @@ validateEstimatorDiagnostics(const EstimatorDiagnostics& diagnostics) {
     }
   }
   return Result<EstimatorDiagnostics>::success(diagnostics);
+}
+
+Result<EstimatorDiagnostics>
+validateEstimatorDiagnostics(const EstimatorDiagnostics& diagnostics) {
+  return validateDiagnosticsImpl(diagnostics, true);
+}
+
+Result<EstimatorDiagnostics>
+validateEstimatorDiagnostics(const EstimatorDiagnostics& diagnostics,
+                             const DiagnosticErrorEvidence& evidence) {
+  auto hasIdentifier = [](const std::string& value) {
+    return value.find_first_not_of(" \t\n\r\f\v") != std::string::npos;
+  };
+  switch (evidence.norm) {
+  case DiagnosticNorm::absolute_scalar:
+  case DiagnosticNorm::euclidean:
+  case DiagnosticNorm::frobenius:
+  case DiagnosticNorm::maximum:
+    break;
+  default:
+    return failure<EstimatorDiagnostics>(ErrorCode::InvalidDomain,
+                                         "unknown diagnostic norm");
+  }
+  switch (evidence.calibration) {
+  case SamplingCalibration::unavailable:
+  case SamplingCalibration::analytic:
+  case SamplingCalibration::resampling:
+  case SamplingCalibration::simulation:
+    break;
+  default:
+    return failure<EstimatorDiagnostics>(ErrorCode::InvalidDomain,
+                                         "unknown calibration");
+  }
+  if ((diagnostics.numerical_error || diagnostics.sampling_error) &&
+      !hasIdentifier(evidence.result_units)) {
+    return failure<EstimatorDiagnostics>(ErrorCode::InvalidDomain,
+                                         "error requires result units");
+  }
+  if (diagnostics.sampling_error &&
+      (evidence.calibration == SamplingCalibration::unavailable ||
+       !hasIdentifier(evidence.model) ||
+       !hasIdentifier(evidence.calibration_method))) {
+    return failure<EstimatorDiagnostics>(
+        ErrorCode::InvalidDomain,
+        "sampling error requires calibration and model");
+  }
+  return validateDiagnosticsImpl(diagnostics, false);
 }
 
 Result<Estimate<Vector>> groupedStatistics(const SampleView& sample,
