@@ -494,6 +494,13 @@ void groupedStatisticsCountsCandidatesAndFailsEmptySupport() {
 
 } // namespace
 
+template <class Enum> Enum invalidEvidenceEnum() {
+  volatile const std::uint8_t rawValue = 255U;
+  // Deliberately test validation of an unknown enumerator.
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+  return static_cast<Enum>(rawValue);
+}
+
 void strictCalibrationEvidence() {
   auto d = diagnosticsWith(unweightedSupport(4U));
   d.premises = "independent normal observations";
@@ -531,10 +538,14 @@ void strictCalibrationEvidence() {
   const auto scaled = produce(8.0);
   VSS_CHECK(original.hasValue() && scaled.hasValue());
   if (original && scaled) {
-    VSS_CHECK(*scaled.value().numerical_error ==
-              8.0 * *original.value().numerical_error);
-    VSS_CHECK(*scaled.value().sampling_error ==
-              8.0 * *original.value().sampling_error);
+    const auto& a = original.value();
+    const auto& b = scaled.value();
+    VSS_CHECK(a.numerical_error.has_value() && b.numerical_error.has_value());
+    VSS_CHECK(a.sampling_error.has_value() && b.sampling_error.has_value());
+    VSS_CHECK(b.numerical_error.value_or(-1.0) ==
+              8.0 * a.numerical_error.value_or(-1.0));
+    VSS_CHECK(b.sampling_error.value_or(-1.0) ==
+              8.0 * a.sampling_error.value_or(-1.0));
   }
   evidence.calibration = SamplingCalibration::unavailable;
   for (const auto* premise :
@@ -560,11 +571,11 @@ void strictCalibrationEvidence() {
   evidence.result_units = "";
   evidence.calibration = SamplingCalibration::unavailable;
   VSS_CHECK(validateEstimatorDiagnostics(d, evidence).hasValue());
-  evidence.norm = static_cast<DiagnosticNorm>(255);
+  evidence.norm = invalidEvidenceEnum<DiagnosticNorm>();
   VSS_CHECK(validateEstimatorDiagnostics(d, evidence).status().code() ==
             ErrorCode::InvalidDomain);
   evidence.norm = DiagnosticNorm::absolute_scalar;
-  evidence.calibration = static_cast<SamplingCalibration>(255);
+  evidence.calibration = invalidEvidenceEnum<SamplingCalibration>();
   VSS_CHECK(validateEstimatorDiagnostics(d, evidence).status().code() ==
             ErrorCode::InvalidDomain);
   evidence.calibration = SamplingCalibration::analytic;
