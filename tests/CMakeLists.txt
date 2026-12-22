@@ -435,4 +435,10 @@ vss_math_add_algorithm_test(test_normal_student_streams
 set_tests_properties(math.probability.normal_student.canonical_streams
                      PROPERTIES LABELS "statistical-qualification;ci-extended")
 
+vss_math_add_algorithm_test(test_positive_streams
+                             algorithms/test_positive_streams.cpp
+                             math.probability.positive.canonical_streams)
+set_tests_properties(math.probability.positive.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
 include("${CMAKE_CURRENT_SOURCE_DIR}/sampling-cells.cmake")
