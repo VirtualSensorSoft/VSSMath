@@ -46,6 +46,50 @@ long double xDensity(long double x) {
   return std::isfinite(x) ? x * density(x) : 0.0L;
 }
 
+void truncatedLogTails() {
+  constexpr Scalar inf = std::numeric_limits<Scalar>::infinity();
+  constexpr std::array<std::array<Scalar, 2>, 5> intervals{{{{-1.0, 1.0}},
+                                                            {{0.0, inf}},
+                                                            {{8.0, 9.0}},
+                                                            {{-9.0, -8.0}},
+                                                            {{8.0, 8.001}}}};
+  for (const auto& bounds : intervals) {
+    const auto [a, b] = bounds;
+    const auto law = truncatedNormal(0.0, 1.0, a, b);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    const long double normalizer = intervalMass(a, b);
+    const Scalar end = std::isfinite(b) ? b : a + 8.0;
+    for (const Scalar fraction : {0.0, 0.125, 0.5, 0.875, 1.0}) {
+      const Scalar x = a + (end - a) * fraction;
+      const auto result = evaluate(law.value(), x, policy());
+      VSS_CHECK(result.hasValue());
+      if (!result) {
+        continue;
+      }
+      const long double lower = intervalMass(a, x) / normalizer;
+      const long double upper = intervalMass(x, b) / normalizer;
+      const long double logDensity =
+          -0.5L * x * x -
+          0.5L * std::log(2.0L * std::numbers::pi_v<long double>) -
+          std::log(normalizer);
+      const auto checkLog = [](Scalar actual, long double probability) {
+        if (probability == 0.0L) {
+          VSS_CHECK(actual == -std::numeric_limits<Scalar>::infinity());
+        } else {
+          VSS_CHECK(std::abs(actual - std::log(probability)) <= 2.0e-9L);
+        }
+      };
+      checkLog(result.value().log_tails.log_cdf, lower);
+      checkLog(result.value().log_tails.log_survival, upper);
+      VSS_CHECK(std::abs(result.value().log_density_or_mass - logDensity) <=
+                2.0e-9L);
+    }
+  }
+}
+
 void truncatedGrid() {
   const Scalar infinity = std::numeric_limits<Scalar>::infinity();
   constexpr Limits limits{16U, 4096U, 10000U};
@@ -132,6 +176,7 @@ void truncatedGrid() {
 int main() {
   try {
     truncatedGrid();
+    truncatedLogTails();
   } catch (...) {
     return EXIT_FAILURE;
   }
