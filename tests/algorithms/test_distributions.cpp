@@ -11,6 +11,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -284,6 +285,78 @@ void factoriesAcceptNominalFamilies() {
   VSS_CHECK(negativeBinomial(1.0, 0.5).hasValue());
   VSS_CHECK(chiSquare(2.0).hasValue());
   VSS_CHECK(fisherF(2.0, 4.0).hasValue());
+}
+
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.construct
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.construct
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.construct
+void compositeConstructionBoundaries() {
+  const auto gaussian = normal(0.0, 1.0);
+  const auto coin = bernoulli(0.25);
+  VSS_CHECK(gaussian.hasValue() && coin.hasValue());
+  if (!gaussian || !coin) {
+    return;
+  }
+  constexpr Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  constexpr Scalar nan = std::numeric_limits<Scalar>::quiet_NaN();
+  const std::array<WeightedLaw, 2> emptyMass{
+      {{.law = gaussian.value(), .weight = 0.0},
+       {.law = coin.value(), .weight = 0.0}}};
+  const std::array<WeightedLaw, 2> incompatible{
+      {{.law = gaussian.value(), .weight = 1.0},
+       {.law = coin.value(), .weight = 1.0}}};
+  const std::array<WeightedLaw, 2> ignored{
+      {{.law = gaussian.value(), .weight = 1.0},
+       {.law = coin.value(), .weight = 0.0}}};
+  VSS_CHECK(mixture(std::span<const WeightedLaw>{}, policy()).status().code() ==
+            ErrorCode::InvalidExtent);
+  VSS_CHECK(mixture(emptyMass, policy()).status().code() ==
+            ErrorCode::InvalidDomain);
+  VSS_CHECK(mixture(incompatible, policy()).status().code() ==
+            ErrorCode::InvalidDomain);
+  VSS_CHECK(mixture(ignored, policy()).hasValue());
+  for (const Scalar invalid : {-1.0, infinity, nan}) {
+    const std::array<WeightedLaw, 1> terms{
+        {{.law = gaussian.value(), .weight = invalid}}};
+    VSS_CHECK(mixture(terms, policy()).status().code() ==
+              ErrorCode::InvalidDomain);
+  }
+  const auto emptySum =
+      finiteConvolution(std::span<const Distribution>{}, policy());
+  VSS_CHECK(emptySum.hasValue());
+  if (emptySum) {
+    const auto atZero = evaluate(emptySum.value(), 0.0, policy());
+    VSS_CHECK(atZero.hasValue());
+    if (atZero) {
+      VSS_CHECK(atZero.value().density_or_mass == 1.0);
+    }
+  }
+  const std::array<Distribution, 2> mixedSum{gaussian.value(), coin.value()};
+  VSS_CHECK(finiteConvolution(mixedSum, policy()).hasValue());
+  VSS_CHECK(
+      finiteConvolution(mixedSum, policy(), {8U, 1024U, 0U}).status().code() ==
+      ErrorCode::InvalidDomain);
+
+  const std::array<Scalar, 2> values{0.0, 1.0};
+  const auto observations = ConstVectorView::create(values, values.size());
+  VSS_CHECK(observations.hasValue());
+  if (!observations) {
+    return;
+  }
+  for (const Scalar invalid : {-1.0, infinity, nan}) {
+    const std::array<Scalar, 2> weights{1.0, invalid};
+    const auto masses = ConstVectorView::create(weights, weights.size());
+    VSS_CHECK(masses.hasValue());
+    if (masses) {
+      const auto law =
+          empirical(observations.value(), masses.value(),
+                    {.elements = 16U, .bytes = 1024U, .evaluations = 100U});
+      VSS_CHECK(!law.hasValue());
+      VSS_CHECK(law.status().code() == (std::isfinite(invalid)
+                                            ? ErrorCode::InvalidDomain
+                                            : ErrorCode::NonFiniteInput));
+    }
+  }
 }
 
 void factoriesRejectInvalidParameters() {
@@ -2491,6 +2564,7 @@ int main() {
     narrowTruncatedVariance();
     factoriesAcceptNominalFamilies();
     factoriesRejectInvalidParameters();
+    compositeConstructionBoundaries();
     evaluateNominalLawAnchors();
     acceptedFactoryFixturesAndEndpoints();
     quantilesMomentsSamplingAndComposites();
