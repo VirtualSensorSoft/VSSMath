@@ -98,6 +98,7 @@
       "statistics"
     ],
     "test_paths": [
+      "tests/algorithms/test_discrete_mixture_crossings.cpp",
       "tests/algorithms/test_chi_square.cpp",
       "tests/algorithms/test_discrete_convolution_crossings.cpp",
       "tests/algorithms/test_composite.cpp",
@@ -121,6 +122,7 @@
       "tests/algorithms/test_truncated_normal.cpp"
     ],
     "tests": [
+      "math.probability.discrete_mixture_crossings",
       "math.probability",
       "math.probability.discrete_convolution_crossings",
       "math.probability.composite",
@@ -144,6 +146,7 @@
       "math.probability.truncated_normal"
     ],
     "targets": [
+      "test_discrete_mixture_crossings",
       "test_chi_square",
       "test_discrete_convolution_crossings",
       "test_composite",
