@@ -429,4 +429,10 @@ vss_math_add_algorithm_test(test_count_grids
                              algorithms/test_count_grids.cpp
                              math.probability.count_grids)
 
+vss_math_add_algorithm_test(test_truncated_streams
+                             algorithms/test_truncated_streams.cpp
+                             math.probability.truncated_normal.canonical_streams)
+set_tests_properties(math.probability.truncated_normal.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
 include("${CMAKE_CURRENT_SOURCE_DIR}/sampling-cells.cmake")
