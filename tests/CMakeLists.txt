@@ -447,4 +447,28 @@ vss_math_add_algorithm_test(test_skew_streams
 set_tests_properties(math.probability.skew_normal.canonical_streams
                      PROPERTIES LABELS "statistical-qualification;ci-extended")
 
+vss_math_add_algorithm_test(test_continuous_streams
+                             algorithms/test_continuous_streams.cpp
+                             math.probability.continuous.canonical_streams)
+set_tests_properties(math.probability.continuous.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_fisher_streams
+                             algorithms/test_fisher_streams.cpp
+                             math.probability.fisher_f.canonical_streams)
+set_tests_properties(math.probability.fisher_f.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_bounded_streams
+                             algorithms/test_bounded_streams.cpp
+                             math.probability.bounded.canonical_streams)
+set_tests_properties(math.probability.bounded.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_location_scale_streams
+                             algorithms/test_location_scale_streams.cpp
+                             math.probability.location_scale.canonical_streams)
+set_tests_properties(math.probability.location_scale.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
 include("${CMAKE_CURRENT_SOURCE_DIR}/sampling-cells.cmake")
