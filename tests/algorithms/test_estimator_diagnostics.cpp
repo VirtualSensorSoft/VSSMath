@@ -497,25 +497,87 @@ void groupedStatisticsCountsCandidatesAndFailsEmptySupport() {
 void strictCalibrationEvidence() {
   auto d = diagnosticsWith(unweightedSupport(4U));
   d.premises = "independent normal observations";
+  const Scalar sigma = 4.0;
   d.numerical_error = 0.0;
-  d.sampling_error = 2.0;
+  d.sampling_error = sigma / std::sqrt(4.0);
   DiagnosticErrorEvidence evidence{.norm = DiagnosticNorm::absolute_scalar,
                                    .result_units = "m",
                                    .calibration = SamplingCalibration::analytic,
-                                   .model = "independent normal, sigma=4",
+                                   .model = "independent normal",
                                    .calibration_method = "sigma/sqrt(n)"};
-  VSS_CHECK(validateEstimatorDiagnostics(d, evidence).hasValue());
+  auto result = validateEstimatorDiagnostics(d, evidence);
+  VSS_CHECK(result.hasValue());
+  if (result) {
+    VSS_CHECK(result.value().sampling_error == 2.0);
+    d.algorithm = "modified after validation";
+    VSS_CHECK(result.value().algorithm != d.algorithm);
+  }
+  // Independent analytic producer: a mean of four identical observations
+  // is exactly representable; known independent sigma gives sigma/sqrt(n).
+  const auto produce = [&](Scalar scale) {
+    auto output = diagnosticsWith(unweightedSupport(4U));
+    const std::array<Scalar, 4> observations{2.0 * scale, 2.0 * scale,
+                                             2.0 * scale, 2.0 * scale};
+    Scalar mean = 0.0;
+    for (const Scalar x : observations) {
+      mean += x / 4.0;
+    }
+    VSS_CHECK(mean == 2.0 * scale);
+    output.numerical_error = 0.0;
+    output.sampling_error = (sigma * scale) / std::sqrt(4.0);
+    return validateEstimatorDiagnostics(output, evidence);
+  };
+  const auto original = produce(1.0);
+  const auto scaled = produce(8.0);
+  VSS_CHECK(original.hasValue() && scaled.hasValue());
+  if (original && scaled) {
+    VSS_CHECK(*scaled.value().numerical_error ==
+              8.0 * *original.value().numerical_error);
+    VSS_CHECK(*scaled.value().sampling_error ==
+              8.0 * *original.value().sampling_error);
+  }
   evidence.calibration = SamplingCalibration::unavailable;
-  d.premises = "no calibrated model or IID assumption";
-  VSS_CHECK(!validateEstimatorDiagnostics(d, evidence).hasValue());
+  for (const auto* premise :
+       {"model", "IID", "no calibrated model or IID assumption",
+        "arbitrary prose"}) {
+    d.premises = premise;
+    VSS_CHECK(!validateEstimatorDiagnostics(d, evidence).hasValue());
+  }
   evidence.calibration = SamplingCalibration::analytic;
-  evidence.result_units = " ";
+  d.premises = "independent observations";
+  evidence.result_units = " \t";
   VSS_CHECK(!validateEstimatorDiagnostics(d, evidence).hasValue());
   evidence.result_units = "m";
   evidence.model = "";
   VSS_CHECK(!validateEstimatorDiagnostics(d, evidence).hasValue());
+  evidence.model = "independent normal";
+  evidence.calibration_method = " ";
+  VSS_CHECK(!validateEstimatorDiagnostics(d, evidence).hasValue());
+  evidence.calibration_method = "sigma/sqrt(n)";
   d.sampling_error.reset();
   VSS_CHECK(validateEstimatorDiagnostics(d, evidence).hasValue());
+  d.numerical_error.reset();
+  evidence.result_units = "";
+  evidence.calibration = SamplingCalibration::unavailable;
+  VSS_CHECK(validateEstimatorDiagnostics(d, evidence).hasValue());
+  evidence.norm = static_cast<DiagnosticNorm>(255);
+  VSS_CHECK(validateEstimatorDiagnostics(d, evidence).status().code() ==
+            ErrorCode::InvalidDomain);
+  evidence.norm = DiagnosticNorm::absolute_scalar;
+  evidence.calibration = static_cast<SamplingCalibration>(255);
+  VSS_CHECK(validateEstimatorDiagnostics(d, evidence).status().code() ==
+            ErrorCode::InvalidDomain);
+  evidence.calibration = SamplingCalibration::analytic;
+  evidence.result_units = "1";
+  for (const auto value : {-1.0, std::numeric_limits<Scalar>::infinity(),
+                           std::numeric_limits<Scalar>::quiet_NaN()}) {
+    d.sampling_error = value;
+    VSS_CHECK(!validateEstimatorDiagnostics(d, evidence).hasValue());
+    d.sampling_error.reset();
+    d.numerical_error = value;
+    VSS_CHECK(!validateEstimatorDiagnostics(d, evidence).hasValue());
+    d.numerical_error.reset();
+  }
 }
 
 // NOLINTNEXTLINE(bugprone-exception-escape)

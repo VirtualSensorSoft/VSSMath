@@ -73,6 +73,7 @@
 #include <vss/math/statistics/DependentInference.hpp>
 #include <vss/math/statistics/Descriptive.hpp>
 #include <vss/math/statistics/Empirical.hpp>
+#include <vss/math/statistics/EstimatorDiagnostics.hpp>
 #include <vss/math/statistics/Missing.hpp>
 #include <vss/math/statistics/MomentDiagnostics.hpp>
 #include <vss/math/statistics/MomentState.hpp>
@@ -1017,6 +1018,19 @@ bool verifyInstalledFilteringContracts() {
 
 int main() {
   using namespace vss::math;
+
+  {
+    using namespace statistics;
+    using Validator = Result<EstimatorDiagnostics> (*)(
+        const EstimatorDiagnostics&, const DiagnosticErrorEvidence&);
+    const Validator validate = &validateEstimatorDiagnostics;
+    EstimatorDiagnostics diagnostics{};
+    DiagnosticErrorEvidence evidence{};
+    if (!require(!validate(diagnostics, evidence).hasValue(),
+                 "installed diagnostic validator accepted empty diagnostics")) {
+      return 1;
+    }
+  }
 
   {
     const Vector times{std::array<Scalar, 2U>{0.0, 2.0}};
