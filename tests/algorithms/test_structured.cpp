@@ -753,9 +753,54 @@ void c113ProjectionSatisfiesSubspaceInvariants() {
   VSS_CHECK(empty_projection.hasValue() && empty_projection.value().empty());
 }
 
+void structuredActionResourceBoundaries() {
+  const auto rows = array(std::array<Index, 1U>{1U});
+  const auto columns = array(std::array<Index, 1U>{2U});
+  const auto blocks = array(std::array{linear::MatrixBlock{
+      .block_row = 0U, .block_column = 0U, .value = matrix({{2.0, 3.0}})}});
+  const linear::BlockMatrix block{
+      .row_extents = rows, .column_extents = columns, .blocks = blocks};
+  const Vector input(std::array<Scalar, 2U>{4.0, 5.0});
+  constexpr std::size_t bytes = (6U * sizeof(Index)) + (5U * sizeof(Scalar));
+  const auto exact =
+      linear::apply(block, input.view(),
+                    Limits{.elements = 11U, .bytes = bytes, .evaluations = 0U});
+  VSS_CHECK(exact && exact.value().at(0U) == 23.0);
+  for (const Limits cap :
+       {Limits{.elements = 10U, .bytes = bytes, .evaluations = 0U},
+        Limits{.elements = 11U, .bytes = bytes - 1U, .evaluations = 0U}}) {
+    const auto limited = linear::apply(block, input.view(), cap);
+    VSS_CHECK(!limited && limited.status().code() == ErrorCode::ResourceLimit);
+  }
+  const linear::BlockMatrix empty{.row_extents =
+                                      array(std::array<Index, 1U>{2U}),
+                                  .column_extents = {},
+                                  .blocks = {}};
+  const auto zero = linear::apply(empty, Vector{}.view(), limits());
+  VSS_CHECK(zero && zero.value().size() == 2U && zero.value().at(0U) == 0.0 &&
+            zero.value().at(1U) == 0.0);
+
+  const Scalar tiny = std::numeric_limits<Scalar>::denorm_min();
+  const linear::DiagonalMatrix diagonal{Vector(1U, -tiny)};
+  const Vector half(1U, 0.5);
+  const auto tie = linear::apply(
+      diagonal, half.view(),
+      Limits{.elements = 1U, .bytes = sizeof(Scalar), .evaluations = 0U});
+  VSS_CHECK(tie && tie.value().at(0U) == 0.0 &&
+            std::signbit(tie.value().at(0U)));
+  for (const Limits cap :
+       {Limits{.elements = 0U, .bytes = sizeof(Scalar), .evaluations = 0U},
+        Limits{
+            .elements = 1U, .bytes = sizeof(Scalar) - 1U, .evaluations = 0U}}) {
+    const auto limited = linear::apply(diagonal, half.view(), cap);
+    VSS_CHECK(!limited && limited.status().code() == ErrorCode::ResourceLimit);
+  }
+}
+
 } // namespace
 
 int main() try {
+  structuredActionResourceBoundaries();
   diagonalActionAndValidation();
   blockGridActionPreservesRectangularLayoutAndEmptyBlocks();
   projectionUsesRetainedColumnSpan();
