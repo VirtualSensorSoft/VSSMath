@@ -242,6 +242,9 @@ vss_math_add_algorithm_test(test_skew_normal
 vss_math_add_algorithm_test(test_special_functions
                              algorithms/test_special_functions.cpp
                              math.probability.special_functions)
+vss_math_add_algorithm_test(test_discrete_convolution_crossings
+                             algorithms/test_discrete_convolution_crossings.cpp
+                             math.probability.discrete_convolution_crossings)
 vss_math_add_algorithm_test(test_distributions
                              algorithms/test_distributions.cpp
                              math.probability.distributions)
