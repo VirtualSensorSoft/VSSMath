@@ -100,6 +100,7 @@ void triangularSubnormalLogTails() {
   }
 }
 
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.evaluate-endpoints
 void normalEndpointLogTails() {
   const auto law = normal(0.0, 1.0);
   VSS_CHECK(law.hasValue());
@@ -2052,7 +2053,6 @@ void c059QuantileRegimes() {
   VSS_CHECK(exhausted.status().code() == ErrorCode::NoConvergence);
 }
 
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.evaluate-endpoints
 void c059SupportEndpointRegimes() {
   const auto infinity = std::numeric_limits<Scalar>::infinity();
   struct EndpointCase final {
