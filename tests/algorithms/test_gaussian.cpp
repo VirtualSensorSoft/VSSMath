@@ -239,6 +239,104 @@ void acceptedMultivariateStudentTFactoryFixtures() {
   VSS_CHECK(rejected.status().code() == ErrorCode::NotPositiveSemidefinite);
 }
 
+// Known eigensystems provide independent density and moment references.
+void multivariateNormalScaleGrid() {
+  constexpr Limits limits{128U, 4096U, 1000U};
+  constexpr Scalar tolerance = 3.0e-9;
+  for (const Index dimension : {1U, 2U, 4U}) {
+    for (const bool rotated : {false, true}) {
+      if (dimension == 1U && rotated) {
+        continue;
+      }
+      for (const bool singular : {false, true}) {
+        const Index rank = singular ? dimension - 1U : dimension;
+        Matrix scale(dimension, dimension, 0.0);
+        Matrix basis(dimension, dimension, 0.0);
+        for (Index i = 0U; i < dimension; ++i) {
+          basis.at(i, i) = 1.0;
+        }
+        if (rotated) {
+          constexpr Scalar halfRoot = std::numbers::sqrt2 / 2.0;
+          basis.at(0U, 0U) = halfRoot;
+          basis.at(1U, 0U) = halfRoot;
+          basis.at(0U, 1U) = -halfRoot;
+          basis.at(1U, 1U) = halfRoot;
+        }
+        Scalar logDet = 0.0;
+        for (Index k = 0U; k < rank; ++k) {
+          const Scalar eigenvalue = static_cast<Scalar>(k + 1U);
+          logDet += std::log(eigenvalue);
+          for (Index i = 0U; i < dimension; ++i) {
+            for (Index j = 0U; j < dimension; ++j) {
+              scale.at(i, j) += eigenvalue * basis.at(i, k) * basis.at(j, k);
+            }
+          }
+        }
+        Vector location(dimension, 0.0);
+        for (Index i = 0U; i < dimension; ++i) {
+          location.at(i) = static_cast<Scalar>(i) - 2.0;
+        }
+        const auto law = multivariateNormal(location.view(), scale.view(),
+                                            solvePolicy(), limits);
+        VSS_CHECK(law.hasValue());
+        if (!law) {
+          continue;
+        }
+        VSS_CHECK(law.value().supportRank() == rank);
+        const auto m = mean(law.value(), probabilityPolicy(), limits);
+        const auto c =
+            probability::covariance(law.value(), probabilityPolicy(), limits);
+        VSS_CHECK(m.hasValue() && c.hasValue());
+        if (m && c) {
+          for (Index i = 0U; i < dimension; ++i) {
+            VSS_CHECK(m.value().at(i) == location.at(i));
+            for (Index j = 0U; j < dimension; ++j) {
+              VSS_CHECK(std::abs(c.value().at(i, j) - scale.at(i, j)) <
+                        tolerance);
+            }
+          }
+        }
+        for (const Scalar radius : {0.0, 1.0, 4.0}) {
+          Vector point(dimension, 0.0);
+          Scalar q = 0.0;
+          for (Index i = 0U; i < dimension; ++i) {
+            point.at(i) = location.at(i);
+            for (Index k = 0U; k < rank; ++k) {
+              const Scalar coordinate = radius * static_cast<Scalar>(k + 1U);
+              point.at(i) += basis.at(i, k) * coordinate;
+              if (i == 0U) {
+                q += coordinate * coordinate / static_cast<Scalar>(k + 1U);
+              }
+            }
+          }
+          const auto actual =
+              logLikelihood(law.value(), point.view(), probabilityPolicy());
+          VSS_CHECK(actual.hasValue());
+          const Scalar expected = -0.5 * (static_cast<Scalar>(rank) *
+                                              std::log(2.0 * std::numbers::pi) +
+                                          logDet + q);
+          if (actual) {
+            VSS_CHECK(std::abs(actual.value() - expected) < tolerance);
+          }
+        }
+        if (singular) {
+          Vector outside(dimension, 0.0);
+          for (Index i = 0U; i < dimension; ++i) {
+            outside.at(i) = location.at(i) + basis.at(i, rank);
+          }
+          const auto actual =
+              logLikelihood(law.value(), outside.view(), probabilityPolicy());
+          VSS_CHECK(actual.hasValue());
+          if (actual) {
+            VSS_CHECK(actual.value() ==
+                      -std::numeric_limits<Scalar>::infinity());
+          }
+        }
+      }
+    }
+  }
+}
+
 void gaussianConditioningAndReplay() {
   const std::array<Scalar, 2> locationValues{0.0, 0.0};
   const auto location = ConstVectorView::create(locationValues, 2U);
@@ -619,6 +717,7 @@ int main() {
   conditionalMomentContract();
   likelihoodAtGaussianCenter();
   acceptedMultivariateNormalFactoryFixtures();
+  multivariateNormalScaleGrid();
   acceptedMultivariateStudentTFactoryFixtures();
   gaussianConditioningAndReplay();
   singularSupportIsPreserved();
