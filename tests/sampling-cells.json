@@ -353,6 +353,11 @@
     "233": "skew_normal.shape8.scale1",
     "234": "skew_normal.shape8.scale2"
   },
+  "continuous_composite": {
+    "400": "mixture.separated_normals",
+    "401": "convolution.normal_bernoulli",
+    "402": "convolution.uniforms"
+  },
   "joint_normal": {
     "250": "joint_normal.dimension1.diagonal",
     "251": "joint_normal.dimension1.positive_definite",
