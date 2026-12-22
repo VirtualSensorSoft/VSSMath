@@ -85,12 +85,14 @@ void checkWindowConventions() {
   // the periodic interior has cos(2*pi/3)=-1/2.
   for (const auto kind :
        {WindowKind::hann, WindowKind::hamming, WindowKind::blackman}) {
-    const Scalar a = kind == WindowKind::hann      ? 0.5
-                     : kind == WindowKind::hamming ? 0.54
-                                                   : 0.42;
-    const Scalar b = kind == WindowKind::hann      ? 0.5
-                     : kind == WindowKind::hamming ? 0.46
-                                                   : 0.5;
+    Scalar a = 0.42;
+    Scalar b = 0.5;
+    if (kind == WindowKind::hann) {
+      a = 0.5;
+    } else if (kind == WindowKind::hamming) {
+      a = 0.54;
+      b = 0.46;
+    }
     const Scalar c = kind == WindowKind::blackman ? 0.08 : 0.0;
     for (const auto convention :
          {WindowConvention::symmetric, WindowConvention::periodic}) {
