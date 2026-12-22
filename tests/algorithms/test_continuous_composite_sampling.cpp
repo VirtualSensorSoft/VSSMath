@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <numbers>
 #include <optional>
-#include <ranges>
 #include <vss/math/Core.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/probability/Distribution.hpp>
@@ -117,9 +116,11 @@ void qualify(Index cell) {
     if (!std::isfinite(value.value())) {
       return;
     }
-    const auto* const boundary =
-        std::ranges::lower_bound(boundaries, value.value());
-    ++counts.at(static_cast<Index>(boundary - boundaries.begin()));
+    Index bin = 0U;
+    while (bin < boundaries.size() && value.value() > boundaries.at(bin)) {
+      ++bin;
+    }
+    ++counts.at(bin);
     static_cast<void>(expected.next());
     if (cell != 400U) {
       static_cast<void>(expected.next());
