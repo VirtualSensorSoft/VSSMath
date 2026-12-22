@@ -337,6 +337,48 @@ void multivariateNormalScaleGrid() {
   }
 }
 
+void jointMomentOutputLimitsAndOrder() {
+  const std::array<Scalar, 4> coordinates{4.0, -3.0, 2.0, 1.0};
+  const auto location =
+      ConstVectorView::create(coordinates, coordinates.size());
+  VSS_CHECK(location.hasValue());
+  if (!location) {
+    return;
+  }
+  Matrix scale(4U, 4U, 0.0);
+  for (Index i = 0U; i < 4U; ++i) {
+    scale.at(i, i) = 1.0;
+  }
+  constexpr Limits ample{128U, 4096U, 1000U};
+  const auto law =
+      multivariateNormal(location.value(), scale.view(), solvePolicy(), ample);
+  VSS_CHECK(law.hasValue());
+  if (!law) {
+    return;
+  }
+  const auto ordered = mean(law.value(), probabilityPolicy(), ample);
+  VSS_CHECK(ordered.hasValue());
+  if (ordered) {
+    VSS_CHECK(ordered.value().size() == coordinates.size());
+    for (Index i = 0U; i < coordinates.size(); ++i) {
+      VSS_CHECK(ordered.value().at(i) == coordinates.at(i));
+    }
+  }
+  const auto smallMean =
+      mean(law.value(), probabilityPolicy(), {3U, 4096U, 1000U});
+  const auto smallCov = probability::covariance(
+      law.value(), probabilityPolicy(), {15U, 4096U, 1000U});
+  VSS_CHECK(!smallMean &&
+            smallMean.status().code() == ErrorCode::ResourceLimit);
+  VSS_CHECK(!smallCov && smallCov.status().code() == ErrorCode::ResourceLimit);
+  const auto byteMean =
+      mean(law.value(), probabilityPolicy(), {4U, 31U, 1000U});
+  const auto byteCov = probability::covariance(law.value(), probabilityPolicy(),
+                                               {16U, 127U, 1000U});
+  VSS_CHECK(!byteMean && byteMean.status().code() == ErrorCode::ResourceLimit);
+  VSS_CHECK(!byteCov && byteCov.status().code() == ErrorCode::ResourceLimit);
+}
+
 void gaussianConditioningAndReplay() {
   const std::array<Scalar, 2> locationValues{0.0, 0.0};
   const auto location = ConstVectorView::create(locationValues, 2U);
@@ -718,6 +760,7 @@ int main() {
   likelihoodAtGaussianCenter();
   acceptedMultivariateNormalFactoryFixtures();
   multivariateNormalScaleGrid();
+  jointMomentOutputLimitsAndOrder();
   acceptedMultivariateStudentTFactoryFixtures();
   gaussianConditioningAndReplay();
   singularSupportIsPreserved();
