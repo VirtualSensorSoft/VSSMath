@@ -32,6 +32,49 @@ constexpr std::array<std::array<Scalar, 5>, 5> reference{{
       0.68268949213708585, 0.95449973610364158}},
 
 }};
+// Independent composite Simpson integral of the standardized skew density.
+long double skewIntegral(long double alpha, long double z) {
+  constexpr int steps = 8192;
+  constexpr long double lower = -14.0L;
+  const long double h = (z - lower) / steps;
+  const auto pdf = [alpha](long double x) {
+    return std::exp(-x * x / 2.0L) *
+           std::erfc(-alpha * x / std::numbers::sqrt2_v<long double>) /
+           std::sqrt(2.0L * std::numbers::pi_v<long double>);
+  };
+  long double sum = pdf(lower) + pdf(z);
+  for (int i = 1; i < steps; ++i) {
+    sum += (i % 2 == 0 ? 2.0L : 4.0L) * pdf(lower + i * h);
+  }
+  return sum * h / 3.0L;
+}
+
+void independentQuantiles() {
+  constexpr Limits limits{16U, 1024U, 100U};
+  static_cast<void>(limits);
+  for (const Scalar alpha : {-8.0, -1.0, 0.0, 1.0, 8.0}) {
+    for (const Scalar scale : {0.5, 1.0, 2.0}) {
+      const auto law = skewNormal(0.0, scale, alpha);
+      const auto reflected = skewNormal(0.0, scale, -alpha);
+      VSS_CHECK(law && reflected);
+      if (!law || !reflected) {
+        continue;
+      }
+      for (const Scalar p : {0.01, 0.25, 0.5, 0.75, 0.99}) {
+        const auto q = quantile(law.value(), p, policy());
+        const auto mirror = quantile(reflected.value(), 1.0 - p, policy());
+        VSS_CHECK(q && mirror);
+        if (!q || !mirror) {
+          continue;
+        }
+        const long double z = q.value() / scale;
+        VSS_CHECK(std::abs(skewIntegral(alpha, z) - p) <= 3.0e-10L);
+        VSS_CHECK(std::abs(q.value() + mirror.value()) <= 2.0e-9 * scale);
+      }
+    }
+  }
+}
+
 void skewGrid() {
   constexpr Limits limits{16U, 1024U, 100U};
   constexpr std::array<Scalar, 5> shapes{-8.0, -1.0, 0.0, 1.0, 8.0};
@@ -105,6 +148,7 @@ void skewGrid() {
 int main() {
   try {
     skewGrid();
+    independentQuantiles();
   } catch (...) {
     return EXIT_FAILURE;
   }
