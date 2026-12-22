@@ -369,6 +369,12 @@
     "257": "joint_normal.dimension4.positive_definite",
     "258": "joint_normal.dimension4.rank_one"
   },
+  "continuous_mixture_weight": {
+    "420": "continuous_mixture_weight.zero",
+    "421": "continuous_mixture_weight.quarter",
+    "422": "continuous_mixture_weight.three_quarters",
+    "423": "continuous_mixture_weight.one"
+  },
   "composite": {
     "0": "mixture.bernoulli",
     "1": "convolution.bernoulli",

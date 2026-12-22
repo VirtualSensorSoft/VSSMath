@@ -1,0 +1,121 @@
+#include "SamplingQualification.hpp"
+#include "Test.hpp"
+
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <numbers>
+#include <optional>
+#include <vss/math/Core.hpp>
+#include <vss/math/ProbabilityPolicy.hpp>
+#include <vss/math/probability/Distribution.hpp>
+
+namespace {
+using namespace vss::math;
+using namespace vss::math::probability;
+
+constexpr ProbabilityPolicy policy{.iteration = {.abs = 1e-13,
+                                                 .rel = 1e-13,
+                                                 .max_iterations = 1000U,
+                                                 .max_evaluations = 10000U,
+                                                 .bracket = std::nullopt},
+                                   .max_draws = 10000U,
+                                   .abs_log_error = 2e-9};
+constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
+constexpr Scalar delta = 0.008444020861;
+constexpr Scalar referenceError = 1e-8;
+// Supplemental fixtures for positive/zero weights and well-separated
+// components.
+constexpr std::array<Scalar, 4> weights{0.0, 0.25, 0.75, 1.0};
+
+Scalar normalCdf(Scalar x) { return 0.5 * std::erfc(-x / std::numbers::sqrt2); }
+
+Scalar referenceCdf(Scalar x, Scalar weight) {
+  return (weight * normalCdf((x + 8.0) / 0.5)) +
+         ((1.0 - weight) * normalCdf(x - 8.0));
+}
+
+void qualify(Index cell) {
+  const Scalar weight = weights.at(cell - 420U);
+  const auto left = normal(-8.0, 0.5);
+  const auto right = normal(8.0, 1.0);
+  VSS_CHECK(left && right);
+  if (!left || !right) {
+    return;
+  }
+  const std::array<WeightedLaw, 2> terms{
+      {{.law = left.value(), .weight = weight},
+       {.law = right.value(), .weight = 1.0 - weight}}};
+  const auto law = mixture(terms, policy);
+  VSS_CHECK(law);
+  if (!law) {
+    return;
+  }
+  std::array<Scalar, 15> boundaries{};
+  for (Index j = 0U; j < boundaries.size(); ++j) {
+    const Scalar p = static_cast<Scalar>(j + 1U) / 16.0;
+    Scalar lo = -20.0;
+    Scalar hi = 20.0;
+    for (Index k = 0U; k < 100U; ++k) {
+      const Scalar mid = (lo + hi) / 2.0;
+      if (referenceCdf(mid, weight) < p) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    boundaries.at(j) = (lo + hi) / 2.0;
+    VSS_CHECK(std::abs(referenceCdf(boundaries.at(j), weight) - p) < 1e-14);
+  }
+  Rng rng(rootSeed + cell);
+  Rng replay = rng;
+  Rng expected = rng;
+  std::array<Index, 16> counts{};
+  const Index draws = sampling_qualification::settings().draws;
+  for (Index i = 0U; i < draws; ++i) {
+    const auto a = sample(law.value(), rng, policy);
+    const auto b = sample(law.value(), replay, policy);
+    VSS_CHECK(a && b);
+    if (!a || !b) {
+      return;
+    }
+    const Scalar x = a.value();
+    VSS_CHECK(std::isfinite(x) && std::bit_cast<std::uint64_t>(x) ==
+                                      std::bit_cast<std::uint64_t>(b.value()));
+    if (!std::isfinite(x)) {
+      return;
+    }
+    Index bin = 0U;
+    while (bin < boundaries.size() && boundaries.at(bin) < x) {
+      ++bin;
+    }
+    ++counts.at(bin);
+    static_cast<void>(expected.next());
+  }
+  if (sampling_qualification::full()) {
+    for (Index j = 0U; j < counts.size(); ++j) {
+      const Scalar lo =
+          j == 0U ? 0.0 : referenceCdf(boundaries.at(j - 1U), weight);
+      const Scalar hi = j == 15U ? 1.0 : referenceCdf(boundaries.at(j), weight);
+      const Scalar observed =
+          static_cast<Scalar>(counts.at(j)) / static_cast<Scalar>(draws);
+      VSS_CHECK(std::abs(observed - (hi - lo)) <= delta + referenceError);
+    }
+  }
+  const auto next = expected.next();
+  VSS_CHECK(rng.next() == next && replay.next() == next);
+}
+} // namespace
+
+int main(int argc, char** argv) {
+  const auto& settings = sampling_qualification::settings(argc, argv);
+  if (!settings.valid || settings.selected < 420U || settings.selected > 423U) {
+    return 1;
+  }
+  try {
+    qualify(settings.selected);
+  } catch (...) {
+    VSS_CHECK(false);
+  }
+}
