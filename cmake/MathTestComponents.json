@@ -99,8 +99,8 @@
     ],
     "test_paths": [
       "tests/algorithms/test_chi_square.cpp",
-      "tests/algorithms/test_composite.cpp",
       "tests/algorithms/test_discrete_convolution_crossings.cpp",
+      "tests/algorithms/test_composite.cpp",
       "tests/algorithms/test_convolution_boundaries.cpp",
       "tests/algorithms/test_count_grids.cpp",
       "tests/algorithms/test_discrete_grids.cpp",
@@ -120,8 +120,8 @@
     ],
     "tests": [
       "math.probability",
-      "math.probability.composite",
       "math.probability.discrete_convolution_crossings",
+      "math.probability.composite",
       "math.probability.convolution_boundaries",
       "math.probability.count_grids",
       "math.probability.discrete_grids",
@@ -141,8 +141,8 @@
     ],
     "targets": [
       "test_chi_square",
-      "test_composite",
       "test_discrete_convolution_crossings",
+      "test_composite",
       "test_convolution_boundaries",
       "test_count_grids",
       "test_discrete_grids",
