@@ -8,6 +8,27 @@ import subprocess
 import sys
 from pathlib import Path
 
+SUPPLEMENTAL_QUALIFICATIONS = {
+    "math.probability.truncated_normal.canonical_streams",
+    "math.probability.continuous.canonical_streams",
+    "math.probability.fisher_f.canonical_streams",
+    "math.probability.bounded.canonical_streams",
+    "math.probability.location_scale.canonical_streams",
+    "math.probability.skew_normal.canonical_streams",
+    "math.probability.skew_normal.canonical_streams",
+}
+
+SUPPLEMENTAL_QUALIFICATIONS = {
+    "math.probability.truncated_normal.canonical_streams",
+    "math.probability.continuous.canonical_streams",
+    "math.probability.fisher_f.canonical_streams",
+    "math.probability.bounded.canonical_streams",
+    "math.probability.location_scale.canonical_streams",
+    "math.probability.skew_normal.canonical_streams",
+    "math.probability.normal_student.canonical_streams",
+    "math.probability.positive.canonical_streams",
+}
+
 EXPECTED_SHARED = {
     "math.qualified_baseline_staging_policy",
     "math.algorithm_qualification_policy",
@@ -51,6 +72,10 @@ def main() -> int:
         raise SystemExit("empty or duplicate sampling cell inventory")
     for mode, tests in (("full", qualification), ("regression", regression)):
         wanted = {f"{name}.{mode}" for name in expected}
+        if mode == "full":
+            wanted |= SUPPLEMENTAL_QUALIFICATIONS
+        if mode == "full":
+            wanted |= SUPPLEMENTAL_QUALIFICATIONS
         if set(tests) != wanted:
             raise SystemExit(f"{mode} selection mismatch: missing={sorted(wanted-set(tests))}, extra={sorted(set(tests)-wanted)}")
         for family, cells in manifest.items():
