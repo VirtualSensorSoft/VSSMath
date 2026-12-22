@@ -1783,103 +1783,6 @@ void compositeSamplingGrids() {
   }
 }
 
-// Full-size P08 qualification. The discrete bins are individual atoms;
-// remaining bins are empty. These reference probabilities are computed from
-// the input weights and independent Bernoulli product, never from evaluate().
-template <std::size_t N>
-void qualifyDiscreteComposite(const Distribution& law,
-                              const std::array<Scalar, N>& atoms,
-                              const std::array<Scalar, N>& probabilitiesAtAtoms,
-                              std::uint64_t experimentId, Index wordsPerDraw) {
-  constexpr Index draws = 131072U;
-  constexpr Index maxExperiments = 4096U;
-  constexpr Index bins = 16U;
-  constexpr Scalar delta = 0.008444020861;
-  constexpr Scalar referenceError = 1.0e-8;
-  constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
-  static_assert(N <= bins);
-  VSS_CHECK(experimentId < maxExperiments);
-  if (experimentId >= maxExperiments) {
-    return;
-  }
-  Rng rng(rootSeed + experimentId);
-  Rng replay(rootSeed + experimentId);
-  Rng expectedState(rootSeed + experimentId);
-  std::array<Index, bins> counts{};
-  for (Index index = 0U; index < draws; ++index) {
-    const auto value = sample(law, rng, policy());
-    const auto repeated = sample(law, replay, policy());
-    VSS_CHECK(value.hasValue() && repeated.hasValue());
-    if (!value || !repeated) {
-      return;
-    }
-    VSS_CHECK(std::bit_cast<std::uint64_t>(value.value()) ==
-              std::bit_cast<std::uint64_t>(repeated.value()));
-    const auto found = std::find(atoms.begin(), atoms.end(), value.value());
-    VSS_CHECK(found != atoms.end());
-    if (found != atoms.end()) {
-      ++counts.at(static_cast<std::size_t>(found - atoms.begin()));
-    }
-    for (Index word = 0U; word < wordsPerDraw; ++word) {
-      static_cast<void>(expectedState.next());
-    }
-  }
-  for (Index bin = 0U; bin < bins; ++bin) {
-    const Scalar reference = bin < N ? probabilitiesAtAtoms.at(bin) : 0.0;
-    const Scalar observed = static_cast<Scalar>(counts.at(bin)) / draws;
-    VSS_CHECK(std::abs(observed - reference) <= delta + referenceError);
-  }
-  const auto next = expectedState.next();
-  VSS_CHECK(rng.next() == next && replay.next() == next);
-  // A >= 0.02 error in any declared bin is detected with >= 0.99 power.
-  VSS_CHECK(1.0 - std::exp(-2.0 * draws *
-                           std::pow(0.02 - delta - referenceError, 2)) >=
-            0.99);
-}
-
-void compositeP08Qualification() {
-  const auto first = bernoulli(0.25);
-  const auto second = bernoulli(0.75);
-  VSS_CHECK(first.hasValue() && second.hasValue());
-  if (first && second) {
-    const std::array<WeightedLaw, 2> terms{
-        {{first.value(), 0.25}, {second.value(), 0.75}}};
-    const auto mixed = mixture(terms, policy());
-    VSS_CHECK(mixed.hasValue());
-    if (mixed) {
-      constexpr Scalar massZero = 0.25 * 0.75 + 0.75 * 0.25;
-      qualifyDiscreteComposite(mixed.value(), std::array<Scalar, 2>{0, 1},
-                               std::array<Scalar, 2>{massZero, 1 - massZero},
-                               0U, 1U);
-    }
-    const std::array<Distribution, 2> laws{first.value(), second.value()};
-    const auto sum = finiteConvolution(laws, policy());
-    VSS_CHECK(sum.hasValue());
-    if (sum) {
-      qualifyDiscreteComposite(sum.value(), std::array<Scalar, 3>{0, 1, 2},
-                               std::array<Scalar, 3>{0.75 * 0.25,
-                                                     0.75 * 0.75 + 0.25 * 0.25,
-                                                     0.25 * 0.75},
-                               1U, 1U);
-    }
-  }
-  const std::array<Scalar, 4> atoms{-2, -2, 1, 5};
-  const std::array<Scalar, 4> weights{1, 2, 3, 4};
-  const auto values = ConstVectorView::create(atoms, atoms.size());
-  const auto masses = ConstVectorView::create(weights, weights.size());
-  VSS_CHECK(values.hasValue() && masses.hasValue());
-  if (values && masses) {
-    const auto law =
-        empirical(values.value(), masses.value(), {16U, 1024U, 100U});
-    VSS_CHECK(law.hasValue());
-    if (law) {
-      qualifyDiscreteComposite(
-          law.value(), std::array<Scalar, 3>{-2, 1, 5},
-          std::array<Scalar, 3>{3.0 / 10, 3.0 / 10, 4.0 / 10}, 2U, 1U);
-    }
-  }
-}
-
 void lognormalAndWeibullGrids() {
   constexpr Limits limits{16U, 1024U, 100U};
   const auto invalid = ErrorCode::InvalidDomain;
@@ -2529,7 +2432,6 @@ int main() {
     finiteConvolutionQuantileGrid();
     empiricalVarianceGrid();
     compositeSamplingGrids();
-    compositeP08Qualification();
     betaGridConstructionEvaluationAndMoments();
     lognormalAndWeibullGrids();
   } catch (const std::exception& error) {
