@@ -1,9 +1,4 @@
 {
-  "continuous_composite": {
-    "400": "mixture.separated_normals",
-    "401": "convolution.normal_bernoulli",
-    "402": "convolution.uniforms"
-  },
   "beta": {
     "145": "beta.alpha0p25.beta0p25",
     "146": "beta.alpha0p25.beta1",
@@ -262,6 +257,11 @@
     "232": "skew_normal.shape8.scale0p5",
     "233": "skew_normal.shape8.scale1",
     "234": "skew_normal.shape8.scale2"
+  },
+  "continuous_composite": {
+    "400": "mixture.separated_normals",
+    "401": "convolution.normal_bernoulli",
+    "402": "convolution.uniforms"
   },
   "joint_normal": {
     "250": "joint_normal.dimension1.diagonal",
