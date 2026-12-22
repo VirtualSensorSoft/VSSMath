@@ -5,10 +5,13 @@
 #include <cstdlib>
 #include <limits>
 #include <optional>
+#include <vss/math/Core.hpp>
+#include <vss/math/Limits.hpp>
 #include <vss/math/Matrix.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/SampleView.hpp>
 #include <vss/math/Vector.hpp>
+#include <vss/math/covariance/PropagationResult.hpp>
 #include <vss/math/probability/DistributionMoments.hpp>
 #include <vss/math/probability/Gaussian.hpp>
 #include <vss/math/probability/Likelihood.hpp>
@@ -19,8 +22,13 @@ using namespace vss::math;
 using namespace vss::math::probability;
 
 void empiricalJointGrid() {
-  const ProbabilityPolicy policy{
-      {1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt}, 10000U, 2.0e-9};
+  const ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
+                                               .rel = 1.0e-13,
+                                               .max_iterations = 1000U,
+                                               .max_evaluations = 10000U,
+                                               .bracket = std::nullopt},
+                                 .max_draws = 10000U,
+                                 .abs_log_error = 2.0e-9};
   constexpr Limits limits{
       .elements = 256U, .bytes = 16384U, .evaluations = 1000U};
   for (const Index dimension : {1U, 2U, 4U}) {
@@ -42,8 +50,8 @@ void empiricalJointGrid() {
           if (rotated) {
             const Scalar a = rows.at(i, 0U);
             const Scalar b = rows.at(i, 1U);
-            rows.at(i, 0U) = 0.6 * a - 0.8 * b;
-            rows.at(i, 1U) = 0.8 * a + 0.6 * b;
+            rows.at(i, 0U) = (0.6 * a) - (0.8 * b);
+            rows.at(i, 1U) = (0.8 * a) + (0.6 * b);
           }
           masses.at(i) = static_cast<Scalar>(i + 1U);
           total += masses.at(i);
