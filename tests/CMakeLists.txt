@@ -257,6 +257,9 @@ vss_math_add_algorithm_test(test_composite_sampling_screen
 vss_math_add_algorithm_test(test_probability_grids
                              algorithms/test_probability_grids.cpp
                              math.probability.distribution_grids)
+vss_math_add_algorithm_test(test_empirical_quantiles
+                             algorithms/test_empirical_quantiles.cpp
+                             math.probability.empirical_quantiles)
 vss_math_add_algorithm_test(test_truncated_normal
                              algorithms/test_truncated_normal.cpp
                              math.probability.truncated_normal)
