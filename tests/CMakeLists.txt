@@ -38,6 +38,9 @@ vss_math_add_algorithm_test(test_factorization_options
 vss_math_add_algorithm_test(test_convolution_boundaries
                              algorithms/test_convolution_boundaries.cpp
                              math.probability.convolution_boundaries)
+vss_math_add_algorithm_test(test_discrete_mixture_crossings
+                             algorithms/test_discrete_mixture_crossings.cpp
+                             math.probability.discrete_mixture_crossings)
 vss_math_add_algorithm_test(test_linear_solve unit/test_linear_solve.cpp
                              math.linear_solve PRIVATE_DETAIL)
 vss_math_add_algorithm_test(test_triangular_solve
@@ -242,9 +245,6 @@ vss_math_add_algorithm_test(test_skew_normal
 vss_math_add_algorithm_test(test_special_functions
                              algorithms/test_special_functions.cpp
                              math.probability.special_functions)
-vss_math_add_algorithm_test(test_discrete_mixture_crossings
-                             algorithms/test_discrete_mixture_crossings.cpp
-                             math.probability.discrete_mixture_crossings)
 vss_math_add_algorithm_test(test_distributions
                              algorithms/test_distributions.cpp
                              math.probability.distributions)
