@@ -32,6 +32,124 @@ ProbabilityPolicy policy() {
   return {{1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt}, 10000U, 2.0e-9};
 }
 
+// Closed-form references use standardized coordinates and stable log tails.
+void locationScaleProbabilityGrid() {
+  constexpr std::array<Scalar, 3> locations{-2.0, 0.0, 3.0};
+  constexpr std::array<Scalar, 3> scales{0.25, 1.0, 4.0};
+  constexpr std::array<Scalar, 5> points{-1000.0, -8.0, 0.0, 8.0, 1000.0};
+  constexpr std::array<Scalar, 9> probabilities{
+      0.0,  (1.0 / 4096.0),       0.01, 0.25, 0.5, 0.75,
+      0.99, 1.0 - (1.0 / 4096.0), 1.0};
+  constexpr Limits limits{
+      .elements = 128U, .bytes = 4096U, .evaluations = 10000U};
+  const auto close = [](Scalar actual, Scalar expected, Scalar tolerance) {
+    return std::abs(actual - expected) <=
+           tolerance * std::max(1.0, std::abs(expected));
+  };
+  for (const bool logisticLaw : {false, true}) {
+    const auto extreme =
+        logisticLaw ? logistic(0.0, 1.0e200) : laplace(0.0, 1.0e200);
+    VSS_CHECK(extreme);
+    if (extreme) {
+      const auto overflow = variance(extreme.value(), policy(), limits);
+      VSS_CHECK(!overflow &&
+                overflow.status().code() == ErrorCode::NonFiniteResult);
+    }
+    for (const Scalar scale : scales) {
+      const auto invalid =
+          logisticLaw ? logistic(0.0, -scale) : laplace(0.0, -scale);
+      const auto zero = logisticLaw ? logistic(0.0, 0.0) : laplace(0.0, 0.0);
+      VSS_CHECK(!invalid &&
+                invalid.status().code() == ErrorCode::InvalidDomain);
+      VSS_CHECK(!zero && zero.status().code() == ErrorCode::InvalidDomain);
+      for (const Scalar location : locations) {
+        const auto law =
+            logisticLaw ? logistic(location, scale) : laplace(location, scale);
+        VSS_CHECK(law);
+        if (!law) {
+          continue;
+        }
+        const auto m = mean(law.value(), policy(), limits);
+        const auto v = variance(law.value(), policy(), limits);
+        VSS_CHECK(m && v);
+        if (m && v) {
+          const Scalar factor = logisticLaw
+                                    ? std::numbers::pi_v<Scalar> *
+                                          std::numbers::pi_v<Scalar> / 3.0
+                                    : 2.0;
+          VSS_CHECK(close(m.value(), location, 1.0e-13));
+          VSS_CHECK(close(v.value(), factor * scale * scale, 1.0e-12));
+        }
+        for (const Scalar z : points) {
+          const auto result =
+              evaluate(law.value(), location + (scale * z), policy());
+          VSS_CHECK(result);
+          if (!result) {
+            continue;
+          }
+          const Scalar magnitude = std::abs(z);
+          const Scalar logSmall =
+              logisticLaw ? -magnitude - std::log1p(std::exp(-magnitude))
+                          : -std::numbers::ln2_v<Scalar> - magnitude;
+          const Scalar logLarge = std::log1p(-std::exp(logSmall));
+          const Scalar logDensity =
+              logisticLaw ? -std::log(scale) - magnitude -
+                                (2.0 * std::log1p(std::exp(-magnitude)))
+                          : -std::log(2.0 * scale) - magnitude;
+          const auto& t = result.value();
+          VSS_CHECK(close(t.log_density_or_mass, logDensity, 2.0e-12));
+          VSS_CHECK(close(t.log_tails.log_cdf, z <= 0.0 ? logSmall : logLarge,
+                          2.0e-12));
+          VSS_CHECK(close(t.log_tails.log_survival,
+                          z <= 0.0 ? logLarge : logSmall, 2.0e-12));
+          VSS_CHECK(close(t.density_or_mass, std::exp(logDensity), 2.0e-13));
+          VSS_CHECK(
+              close(t.cdf, std::exp(z <= 0.0 ? logSmall : logLarge), 2.0e-13));
+          VSS_CHECK(close(t.survival, std::exp(z <= 0.0 ? logLarge : logSmall),
+                          2.0e-13));
+        }
+        for (const Scalar p : probabilities) {
+          const auto q = quantile(law.value(), p, policy());
+          VSS_CHECK(q);
+          if (!q) {
+            continue;
+          }
+          if (p == 0.0 || p == 1.0) {
+            VSS_CHECK(std::isinf(q.value()) &&
+                      std::signbit(q.value()) == (p == 0.0));
+            continue;
+          }
+          Scalar z = 0.0;
+          if (logisticLaw) {
+            z = std::log(p) - std::log1p(-p);
+          } else if (p <= 0.5) {
+            z = std::log(2.0 * p);
+          } else {
+            z = -std::log(2.0 * (1.0 - p));
+          }
+          VSS_CHECK(close((q.value() - location) / scale, z, 2.0e-11));
+          const auto evaluated = evaluate(law.value(), q.value(), policy());
+          VSS_CHECK(evaluated);
+          if (evaluated) {
+            const Scalar small =
+                p <= 0.5 ? evaluated.value().cdf : evaluated.value().survival;
+            VSS_CHECK(std::abs((small / std::min(p, 1.0 - p)) - 1.0) < 2.0e-10);
+          }
+        }
+        const auto low = evaluate(
+            law.value(), -std::numeric_limits<Scalar>::infinity(), policy());
+        const auto high = evaluate(
+            law.value(), std::numeric_limits<Scalar>::infinity(), policy());
+        VSS_CHECK(low && high);
+        if (low && high) {
+          VSS_CHECK(low.value().cdf == 0.0 && low.value().survival == 1.0);
+          VSS_CHECK(high.value().cdf == 1.0 && high.value().survival == 0.0);
+        }
+      }
+    }
+  }
+}
+
 void positiveNormalTruncationMass() {
   const auto base = normal(0.0, 1.0);
   VSS_CHECK(base);
@@ -2245,6 +2363,7 @@ void fisherGrid() {
 int main() {
   fisherGrid();
   try {
+    locationScaleProbabilityGrid();
     positiveNormalTruncationMass();
     discreteLogTailEndpoints();
     boundedLogTails();
