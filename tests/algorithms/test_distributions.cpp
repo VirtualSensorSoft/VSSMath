@@ -1118,75 +1118,6 @@ void mixtureCenteredMoments() {
   }
 }
 
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.quantile
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.evaluate
-void empiricalQuantileGrid() {
-  constexpr std::array<Scalar, 4> masses{1.0, 0.0, 2.0, 1.0};
-  const auto weights = ConstVectorView::create(masses, masses.size());
-  VSS_CHECK(weights.hasValue());
-  if (!weights) {
-    return;
-  }
-  for (const Scalar offset : {0.0, 1.0e12}) {
-    for (const Scalar scale : {0.25, 2.0}) {
-      // Unsorted duplicate atoms and a zero-mass extreme are intentional.
-      const std::array<Scalar, 4> values{
-          offset + scale, offset - (10.0 * scale), offset, offset + scale};
-      const auto observations = ConstVectorView::create(values, values.size());
-      VSS_CHECK(observations.hasValue());
-      if (!observations) {
-        continue;
-      }
-      const auto law =
-          empirical(observations.value(), weights.value(),
-                    {.elements = 16U, .bytes = 1024U, .evaluations = 100U});
-      VSS_CHECK(law.hasValue());
-      if (!law) {
-        continue;
-      }
-      // The lower atom has mass 1/2, as does the coalesced upper atom.
-      for (const Scalar coordinate : {-1.0, 0.0, 0.5, 1.0, 2.0}) {
-        const auto value =
-            evaluate(law.value(), offset + (coordinate * scale), policy());
-        VSS_CHECK(value.hasValue());
-        if (!value) {
-          continue;
-        }
-        const Scalar expectedMass =
-            (coordinate == 0.0 || coordinate == 1.0) ? 0.5 : 0.0;
-        Scalar expectedCdf = 0.0;
-        if (coordinate >= 1.0) {
-          expectedCdf = 1.0;
-        } else if (coordinate >= 0.0) {
-          expectedCdf = 0.5;
-        }
-        VSS_CHECK(value.value().density_or_mass == expectedMass);
-        VSS_CHECK(value.value().cdf == expectedCdf);
-        VSS_CHECK(value.value().survival == 1.0 - expectedCdf);
-        const auto logProbability = [](Scalar probability) {
-          return probability == 0.0 ? -std::numeric_limits<Scalar>::infinity()
-                                    : std::log(probability);
-        };
-        VSS_CHECK(value.value().log_density_or_mass ==
-                  logProbability(expectedMass));
-        VSS_CHECK(value.value().log_tails.log_cdf ==
-                  logProbability(expectedCdf));
-        VSS_CHECK(value.value().log_tails.log_survival ==
-                  logProbability(1.0 - expectedCdf));
-      }
-      for (const Scalar p :
-           {0.0, 0x1p-12, 0.01, 0.25, 0.5, std::nextafter(0.5, 1.0), 0.75, 0.99,
-            1.0 - 0x1p-12, 1.0}) {
-        const auto q = quantile(law.value(), p, policy());
-        VSS_CHECK(q.hasValue());
-        if (q) {
-          VSS_CHECK(q.value() == (p <= 0.5 ? offset : offset + scale));
-        }
-      }
-    }
-  }
-}
-
 void empiricalCenteredVariance() {
   constexpr std::array<Scalar, 3> masses{1.0, 2.0, 3.0};
   const auto weights = ConstVectorView::create(masses, masses.size());
@@ -1364,6 +1295,75 @@ void c059DiscreteFactoryEndpointsAndPoissonGrid() {
   }
 }
 
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.evaluate
+void empiricalQuantileGrid() {
+  constexpr std::array<Scalar, 4> masses{1.0, 0.0, 2.0, 1.0};
+  const auto weights = ConstVectorView::create(masses, masses.size());
+  VSS_CHECK(weights.hasValue());
+  if (!weights) {
+    return;
+  }
+  for (const Scalar offset : {0.0, 1.0e12}) {
+    for (const Scalar scale : {0.25, 2.0}) {
+      // Unsorted duplicate atoms and a zero-mass extreme are intentional.
+      const std::array<Scalar, 4> values{
+          offset + scale, offset - (10.0 * scale), offset, offset + scale};
+      const auto observations = ConstVectorView::create(values, values.size());
+      VSS_CHECK(observations.hasValue());
+      if (!observations) {
+        continue;
+      }
+      const auto law =
+          empirical(observations.value(), weights.value(),
+                    {.elements = 16U, .bytes = 1024U, .evaluations = 100U});
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        continue;
+      }
+      // The lower atom has mass 1/2, as does the coalesced upper atom.
+      for (const Scalar coordinate : {-1.0, 0.0, 0.5, 1.0, 2.0}) {
+        const auto value =
+            evaluate(law.value(), offset + (coordinate * scale), policy());
+        VSS_CHECK(value.hasValue());
+        if (!value) {
+          continue;
+        }
+        const Scalar expectedMass =
+            (coordinate == 0.0 || coordinate == 1.0) ? 0.5 : 0.0;
+        Scalar expectedCdf = 0.0;
+        if (coordinate >= 1.0) {
+          expectedCdf = 1.0;
+        } else if (coordinate >= 0.0) {
+          expectedCdf = 0.5;
+        }
+        VSS_CHECK(value.value().density_or_mass == expectedMass);
+        VSS_CHECK(value.value().cdf == expectedCdf);
+        VSS_CHECK(value.value().survival == 1.0 - expectedCdf);
+        const auto logProbability = [](Scalar probability) {
+          return probability == 0.0 ? -std::numeric_limits<Scalar>::infinity()
+                                    : std::log(probability);
+        };
+        VSS_CHECK(value.value().log_density_or_mass ==
+                  logProbability(expectedMass));
+        VSS_CHECK(value.value().log_tails.log_cdf ==
+                  logProbability(expectedCdf));
+        VSS_CHECK(value.value().log_tails.log_survival ==
+                  logProbability(1.0 - expectedCdf));
+      }
+      for (const Scalar p :
+           {0.0, 0x1p-12, 0.01, 0.25, 0.5, std::nextafter(0.5, 1.0), 0.75, 0.99,
+            1.0 - 0x1p-12, 1.0}) {
+        const auto q = quantile(law.value(), p, policy());
+        VSS_CHECK(q.hasValue());
+        if (q) {
+          VSS_CHECK(q.value() == (p <= 0.5 ? offset : offset + scale));
+        }
+      }
+    }
+  }
+}
+
 void c059NormalRawMomentAcceptance() {
   const auto law = normal(0.0, 1.0);
   VSS_CHECK(law.hasValue());
@@ -1406,67 +1406,6 @@ void c059RawMomentRegimesAcceptance() {
     const auto secondMoment = rawMoment(wideLognormal.value(), 2U, policy());
     VSS_CHECK(!secondMoment.hasValue());
     VSS_CHECK(secondMoment.status().code() == ErrorCode::NonFiniteResult);
-  }
-}
-
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.quantile
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.mean
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.variance
-void convolutionMomentGrid() {
-  constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
-  for (const Scalar p : {0.25, 0.5, 0.75}) {
-    const auto left = bernoulli(p);
-    const auto right = bernoulli(0.5);
-    VSS_CHECK(left.hasValue() && right.hasValue());
-    if (!left || !right) {
-      continue;
-    }
-    const std::array<Distribution, 2> terms{left.value(), right.value()};
-    const auto law = finiteConvolution(terms, policy());
-    VSS_CHECK(law.hasValue());
-    if (!law) {
-      continue;
-    }
-    const auto center = mean(law.value(), policy(), limits);
-    const auto spread = variance(law.value(), policy(), limits);
-    VSS_CHECK(center.hasValue() && spread.hasValue());
-    if (center && spread) {
-      VSS_CHECK(std::abs(center.value() - (p + 0.5)) < 1.0e-12);
-      VSS_CHECK(std::abs(spread.value() - (p * (1.0 - p) + 0.25)) < 1.0e-12);
-    }
-  }
-}
-
-void convolutionQuantileGrid() {
-  for (const Scalar probability : {0.25, 0.5, 0.75}) {
-    const auto left = bernoulli(probability);
-    const auto right = bernoulli(0.5);
-    VSS_CHECK(left.hasValue() && right.hasValue());
-    if (!left || !right) {
-      continue;
-    }
-    const std::array<Distribution, 2> terms{left.value(), right.value()};
-    const auto law = finiteConvolution(terms, policy());
-    VSS_CHECK(law.hasValue());
-    if (!law) {
-      continue;
-    }
-    const Scalar first = (1.0 - probability) * 0.5;
-    const Scalar second = first + 0.5;
-    for (const Scalar p :
-         {0.0, 0x1p-12, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0 - 0x1p-12, 1.0}) {
-      const auto q = quantile(law.value(), p, policy());
-      VSS_CHECK(q.hasValue());
-      if (q) {
-        Scalar expected = 0.0;
-        if (p > second) {
-          expected = 2.0;
-        } else if (p > first) {
-          expected = 1.0;
-        }
-        VSS_CHECK(q.value() == expected);
-      }
-    }
   }
 }
 
@@ -2274,6 +2213,67 @@ Scalar fisherReferenceCdf(Scalar x, unsigned d1, unsigned d2) {
   return static_cast<Scalar>(sum);
 }
 
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.quantile
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.variance
+void convolutionMomentGrid() {
+  constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
+  for (const Scalar p : {0.25, 0.5, 0.75}) {
+    const auto left = bernoulli(p);
+    const auto right = bernoulli(0.5);
+    VSS_CHECK(left.hasValue() && right.hasValue());
+    if (!left || !right) {
+      continue;
+    }
+    const std::array<Distribution, 2> terms{left.value(), right.value()};
+    const auto law = finiteConvolution(terms, policy());
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    const auto center = mean(law.value(), policy(), limits);
+    const auto spread = variance(law.value(), policy(), limits);
+    VSS_CHECK(center.hasValue() && spread.hasValue());
+    if (center && spread) {
+      VSS_CHECK(std::abs(center.value() - (p + 0.5)) < 1.0e-12);
+      VSS_CHECK(std::abs(spread.value() - (p * (1.0 - p) + 0.25)) < 1.0e-12);
+    }
+  }
+}
+
+void convolutionQuantileGrid() {
+  for (const Scalar probability : {0.25, 0.5, 0.75}) {
+    const auto left = bernoulli(probability);
+    const auto right = bernoulli(0.5);
+    VSS_CHECK(left.hasValue() && right.hasValue());
+    if (!left || !right) {
+      continue;
+    }
+    const std::array<Distribution, 2> terms{left.value(), right.value()};
+    const auto law = finiteConvolution(terms, policy());
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    const Scalar first = (1.0 - probability) * 0.5;
+    const Scalar second = first + 0.5;
+    for (const Scalar p :
+         {0.0, 0x1p-12, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0 - 0x1p-12, 1.0}) {
+      const auto q = quantile(law.value(), p, policy());
+      VSS_CHECK(q.hasValue());
+      if (q) {
+        Scalar expected = 0.0;
+        if (p > second) {
+          expected = 2.0;
+        } else if (p > first) {
+          expected = 1.0;
+        }
+        VSS_CHECK(q.value() == expected);
+      }
+    }
+  }
+}
+
 void fisherGrid() {
   constexpr Limits limits{16U, 1024U, 100U};
   const std::array<std::pair<unsigned, unsigned>, 4> degrees{
@@ -2391,15 +2391,15 @@ int main() {
     c059DiscreteFactoryAcceptance();
     c059DiscreteFactoryEndpointsAndPoissonGrid();
     empiricalCenteredVariance();
-    empiricalQuantileGrid();
     mixtureCenteredMoments();
     c059NormalRawMomentAcceptance();
+    empiricalQuantileGrid();
     c059RawMomentRegimesAcceptance();
     c059QuantileRegimes();
     c059SupportEndpointRegimes();
     convolutionRegimes();
-    convolutionQuantileGrid();
     convolutionMomentGrid();
+    convolutionQuantileGrid();
     familyQuantileMomentAndReplayGrid();
   } catch (const std::exception& error) {
     std::cerr << "Unexpected exception in distribution tests: " << error.what()
