@@ -2031,7 +2031,7 @@ void normalEndpointLogTails() {
       continue;
     }
     const Scalar logDensity =
-        -0.5 * (x * x) - 0.5 * std::log(2.0 * std::numbers::pi);
+        (-0.5 * (x * x)) - (0.5 * std::log(2.0 * std::numbers::pi));
     VSS_CHECK(std::abs(value.value().log_density_or_mass - logDensity) <
               2.0e-12);
     if (x == 0.0) {
