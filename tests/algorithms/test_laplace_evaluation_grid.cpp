@@ -1,0 +1,78 @@
+#include "Test.hpp"
+
+#include <cmath>
+#include <cstdlib>
+#include <limits>
+#include <numbers>
+#include <optional>
+#include <vss/math/ProbabilityPolicy.hpp>
+#include <vss/math/probability/Distribution.hpp>
+
+namespace {
+using namespace vss::math;
+using namespace vss::math::probability;
+
+void laplaceEvaluationGrid() {
+  const ProbabilityPolicy policy{
+      {1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt}, 10000U, 2.0e-9};
+  for (const Scalar location : {-2.0, 0.0, 3.0}) {
+    for (const Scalar scale : {0.25, 1.0, 4.0}) {
+      const auto law = laplace(location, scale);
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        continue;
+      }
+      for (const Scalar z : {-1000.0, -8.0, 0.0, 8.0, 1000.0}) {
+        const auto result = evaluate(law.value(), location + scale * z, policy);
+        VSS_CHECK(result.hasValue());
+        if (!result) {
+          continue;
+        }
+        const auto& value = result.value();
+        const Scalar smallLogTail = -std::numbers::ln2 - std::abs(z);
+        const Scalar smallTail = std::exp(smallLogTail);
+        const Scalar largeLogTail = std::log1p(-smallTail);
+        const Scalar logCdf = z <= 0.0 ? smallLogTail : largeLogTail;
+        const Scalar logSurvival = z <= 0.0 ? largeLogTail : smallLogTail;
+        const Scalar logDensity = -std::abs(z) - std::log(2.0 * scale);
+        const Scalar cdf = std::exp(logCdf);
+        const Scalar survival = std::exp(logSurvival);
+        const Scalar density = std::exp(logDensity);
+        VSS_CHECK(std::abs(value.log_tails.log_cdf - logCdf) <= 1.0e-12);
+        VSS_CHECK(std::abs(value.log_tails.log_survival - logSurvival) <=
+                  1.0e-12);
+        VSS_CHECK(std::abs(value.log_density_or_mass - logDensity) <= 1.0e-12);
+        VSS_CHECK(std::abs(value.cdf - cdf) <= 1.0e-14 * cdf);
+        VSS_CHECK(std::abs(value.survival - survival) <= 1.0e-14 * survival);
+        VSS_CHECK(std::abs(value.density_or_mass - density) <=
+                  1.0e-14 * density);
+        if (std::abs(z) == 1000.0) {
+          VSS_CHECK(value.density_or_mass == 0.0);
+          VSS_CHECK(std::isfinite(value.log_density_or_mass));
+        }
+      }
+      for (const Scalar x : {-std::numeric_limits<Scalar>::infinity(),
+                             std::numeric_limits<Scalar>::infinity()}) {
+        const auto result = evaluate(law.value(), x, policy);
+        VSS_CHECK(result.hasValue());
+        if (result) {
+          VSS_CHECK(result.value().density_or_mass == 0.0);
+          VSS_CHECK(result.value().cdf == (x < 0.0 ? 0.0 : 1.0));
+          VSS_CHECK(result.value().survival == (x < 0.0 ? 1.0 : 0.0));
+        }
+      }
+    }
+  }
+  VSS_CHECK(laplace(0.0, 0.0).status().code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(laplace(0.0, -1.0).status().code() == ErrorCode::InvalidDomain);
+}
+} // namespace
+
+int main() {
+  try {
+    laplaceEvaluationGrid();
+  } catch (...) {
+    return EXIT_FAILURE;
+  }
+  return EXIT_SUCCESS;
+}
