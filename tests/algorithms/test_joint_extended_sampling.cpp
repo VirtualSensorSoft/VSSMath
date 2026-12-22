@@ -1,5 +1,8 @@
 #include "SamplingQualification.hpp"
 #include "Test.hpp"
+#include "vss/math/Core.hpp"
+#include "vss/math/Limits.hpp"
+#include "vss/math/covariance/PropagationResult.hpp"
 
 #include <array>
 #include <cmath>
@@ -18,21 +21,31 @@
 namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
-constexpr Limits limits{128U, 4096U, 10000U};
-constexpr ProbabilityPolicy policy{
-    {1e-13, 1e-13, 1000U, 10000U, std::nullopt}, 10000U, 2e-9};
-constexpr SolvePolicy solve{{1e-12, 1e-12, 100U, 1000U, std::nullopt},
-                            1e-14,
-                            1e-12,
-                            0.0,
-                            RankPolicy::supported_subspace,
-                            0U};
+constexpr Limits limits{
+    .elements = 128U, .bytes = 4096U, .evaluations = 10000U};
+constexpr ProbabilityPolicy policy{.iteration = {.abs = 1e-13,
+                                                 .rel = 1e-13,
+                                                 .max_iterations = 1000U,
+                                                 .max_evaluations = 10000U,
+                                                 .bracket = std::nullopt},
+                                   .max_draws = 10000U,
+                                   .abs_log_error = 2e-9};
+constexpr SolvePolicy solve{.iteration = {.abs = 1e-12,
+                                          .rel = 1e-12,
+                                          .max_iterations = 100U,
+                                          .max_evaluations = 1000U,
+                                          .bracket = std::nullopt},
+                            .rank_abs = 1e-14,
+                            .rank_rel = 1e-12,
+                            .reciprocal_condition_floor = 0.0,
+                            .rank = RankPolicy::supported_subspace,
+                            .restart = 0U};
 constexpr Scalar delta = 0.008444020861;
 
 Scalar studentCdf(Scalar x) {
-  return 0.5 +
-         (std::atan(x / std::sqrt(3.0)) + x * std::sqrt(3.0) / (x * x + 3.0)) /
-             std::numbers::pi;
+  return 0.5 + ((std::atan(x / std::numbers::sqrt3) +
+                 x * std::numbers::sqrt3 / (x * x + 3.0)) /
+                std::numbers::pi);
 }
 
 void qualify(Index cell) {
@@ -47,9 +60,12 @@ void qualify(Index cell) {
   Scalar sumVariance = 0.0;
   for (Index i = 0; i < d; ++i) {
     for (Index j = 0; j < d; ++j) {
-      const Scalar entry = kind == 0   ? (i == j ? 1.0 : 0.0)
-                           : kind == 1 ? (i == j ? 2.0 : 1.0)
-                                       : 1.0;
+      Scalar entry = 1.0;
+      if (kind == 0U) {
+        entry = i == j ? 1.0 : 0.0;
+      } else if (kind == 1U && i == j) {
+        entry = 2.0;
+      }
       scale.at(i, j) = entry;
       sumVariance += entry;
     }
@@ -57,32 +73,40 @@ void qualify(Index cell) {
   Matrix rows(16U, d, 0.0);
   Vector masses(16U, 1.0);
   for (Index i = 0; i < 16U; ++i) {
-    for (Index j = 0; j < d; ++j)
+    for (Index j = 0; j < d; ++j) {
       rows.at(i, j) = static_cast<Scalar>((kind == 2 ? i / 2U : i) * (j + 1U));
-    if (kind == 1)
+    }
+    if (kind == 1) {
       masses.at(i) = static_cast<Scalar>(i + 1U);
+    }
   }
   const std::array<Index, 1> shape{d};
-  const SampleView observations{rows.view(), shape, {}};
-  const statistics::WeightSpec weights{
-      WeightRule::empirical, masses.view(), std::nullopt, {}};
+  const SampleView observations{
+      .rows = rows.view(), .observation_shape = shape, .valid = {}};
+  const statistics::WeightSpec weights{.rule = WeightRule::empirical,
+                                       .rowWeights = masses.view(),
+                                       .componentWeights = std::nullopt,
+                                       .frequencyCounts = {}};
   const auto law = empirical
                        ? empiricalJoint(observations, weights, limits)
                        : multivariateStudentT(location.value(), scale.view(),
                                               3.0, solve, limits);
   VSS_CHECK(law);
-  if (!law)
+  if (!law) {
     return;
+  }
   std::array<Scalar, 15> boundaries{};
   if (!empirical) {
     for (Index j = 0; j < 15U; ++j) {
-      Scalar lo = -16.0, hi = 16.0;
+      Scalar lo = -16.0;
+      Scalar hi = 16.0;
       for (Index n = 0; n < 64U; ++n) {
         const Scalar mid = (lo + hi) / 2.0;
-        if (studentCdf(mid) < static_cast<Scalar>(j + 1U) / 16.0)
+        if (studentCdf(mid) < static_cast<Scalar>(j + 1U) / 16.0) {
           lo = mid;
-        else
+        } else {
           hi = mid;
+        }
       }
       boundaries.at(j) = (lo + hi) / 2.0;
     }
@@ -94,11 +118,13 @@ void qualify(Index cell) {
   for (Index n = 0; n < sampling_qualification::settings().draws; ++n) {
     const auto draw = sample(law.value(), rng, policy, limits);
     VSS_CHECK(draw);
-    if (!draw)
+    if (!draw) {
       return;
+    }
     Scalar sum = 0.0;
-    for (Index j = 0; j < d; ++j)
+    for (Index j = 0; j < d; ++j) {
       sum += draw.value().at(j);
+    }
     for (Index j = 0; j <= d; ++j) {
       const Scalar value = j == d ? sum : draw.value().at(j);
       Index bin = 0U;
@@ -107,27 +133,32 @@ void qualify(Index cell) {
                                    : static_cast<Scalar>(j + 1U);
         const Scalar atom = value / unit;
         VSS_CHECK(atom >= 0.0 && atom <= 15.0 && atom == std::floor(atom));
-        if (atom < 0.0 || atom > 15.0)
+        if (atom < 0.0 || atom > 15.0) {
           return;
+        }
         bin = static_cast<Index>(atom);
       } else {
         const Scalar variance = j == d ? sumVariance : scale.at(j, j);
         const Scalar standardized = value / std::sqrt(variance);
-        while (bin < 15U && boundaries.at(bin) < standardized)
+        while (bin < 15U && boundaries.at(bin) < standardized) {
           ++bin;
+        }
       }
       ++counts.at(j).at(bin);
     }
   }
-  if (!sampling_qualification::full())
+  if (!sampling_qualification::full()) {
     return;
+  }
   for (Index j = 0; j <= d; ++j) {
     for (Index bin = 0; bin < 16U; ++bin) {
       Scalar expected = 1.0 / 16.0;
-      if (empirical && kind == 1)
+      if (empirical && kind == 1) {
         expected = static_cast<Scalar>(bin + 1U) / 136.0;
-      if (empirical && kind == 2)
+      }
+      if (empirical && kind == 2) {
         expected = bin < 8U ? 1.0 / 8.0 : 0.0;
+      }
       const Scalar observed =
           static_cast<Scalar>(counts.at(j).at(bin)) /
           static_cast<Scalar>(sampling_qualification::fullDraws);
@@ -139,7 +170,8 @@ void qualify(Index cell) {
 
 int main(int argc, char** argv) {
   const auto& settings = sampling_qualification::settings(argc, argv);
-  if (!settings.valid || settings.selected < 270U || settings.selected > 287U)
+  if (!settings.valid || settings.selected < 270U || settings.selected > 287U) {
     return 1;
+  }
   qualify(settings.selected);
 }

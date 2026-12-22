@@ -1,5 +1,7 @@
 #include "SamplingQualification.hpp"
 #include "Test.hpp"
+#include "vss/math/Error.hpp"
+#include "vss/math/Limits.hpp"
 
 #include <array>
 #include <cmath>
@@ -182,13 +184,16 @@ void jointSamplerBoundaries() {
   const std::array<Scalar, 2> center{1.0, -2.0};
   const auto location = ConstVectorView::create(center, 2U);
   Matrix scale(2U, 2U, 0.0);
-  constexpr Limits limits{128U, 4096U, 10000U};
+  constexpr Limits limits{
+      .elements = 128U, .bytes = 4096U, .evaluations = 10000U};
   const auto fixed =
       multivariateStudentT(location.value(), scale.view(), 1.0, solve, limits);
   VSS_CHECK(fixed);
-  if (!fixed)
+  if (!fixed) {
     return;
-  Rng rng(91U), untouched(91U);
+  }
+  Rng rng(91U);
+  Rng untouched(91U);
   auto noDraws = probability;
   noDraws.max_draws = 0U;
   const auto value = sample(fixed.value(), rng, noDraws, limits);
@@ -203,9 +208,11 @@ void jointSamplerBoundaries() {
     const auto law =
         multivariateStudentT(location.value(), scale.view(), nu, solve, limits);
     VSS_CHECK(law);
-    if (!law)
+    if (!law) {
       continue;
-    Rng first(91U), expected(91U);
+    }
+    Rng first(91U);
+    Rng expected(91U);
     const auto draw = sample(law.value(), first, probability, limits);
     VSS_CHECK(draw);
     if (draw) {
@@ -219,7 +226,8 @@ void jointSamplerBoundaries() {
     VSS_CHECK(first.next() == expected.next());
     auto invalid = probability;
     invalid.abs_log_error = 0.0;
-    Rng rejected(91U), reference(91U);
+    Rng rejected(91U);
+    Rng reference(91U);
     VSS_CHECK(!sample(law.value(), rejected, invalid, limits));
     invalid = probability;
     invalid.iteration.max_evaluations = 1U;
@@ -245,10 +253,13 @@ void jointSamplerReplayAndLimits() {
       location.value(), scale.view(), 3.0, solve,
       {.elements = 128U, .bytes = 4096U, .evaluations = 10000U});
   VSS_CHECK(gaussian && student);
-  if (!gaussian || !student)
+  if (!gaussian || !student) {
     return;
+  }
   for (const auto& law : {gaussian.value(), student.value()}) {
-    Rng first(123U), second(123U), expected(123U);
+    Rng first(123U);
+    Rng second(123U);
+    Rng expected(123U);
     const auto rejected =
         sample(law, first, probability,
                {.elements = 0U, .bytes = 0U, .evaluations = 10000U});
@@ -261,13 +272,16 @@ void jointSamplerReplayAndLimits() {
         sample(law, second, probability,
                {.elements = 128U, .bytes = 4096U, .evaluations = 10000U});
     VSS_CHECK(a && b);
-    if (!a || !b)
+    if (!a || !b) {
       continue;
-    for (Index i = 0U; i < 2U; ++i)
+    }
+    for (Index i = 0U; i < 2U; ++i) {
       VSS_CHECK(a.value().at(i) == b.value().at(i));
+    }
     const Index words = law.family() == JointFamily::normal ? 2U : 3U;
-    for (Index i = 0U; i < words; ++i)
+    for (Index i = 0U; i < words; ++i) {
       static_cast<void>(expected.next());
+    }
     VSS_CHECK(first.next() == expected.next());
   }
 }
