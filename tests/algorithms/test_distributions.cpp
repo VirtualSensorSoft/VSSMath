@@ -1118,6 +1118,71 @@ void mixtureCenteredMoments() {
   }
 }
 
+void independentSumMomentBoundaries() {
+  constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
+  const std::array<Scalar, 3> values{-2.0, 1.0, 1.0};
+  const std::array<Scalar, 3> weights{1.0, 2.0, 1.0};
+  const auto observations = ConstVectorView::create(values, values.size());
+  const auto masses = ConstVectorView::create(weights, weights.size());
+  VSS_CHECK(observations.hasValue() && masses.hasValue());
+  if (!observations || !masses) {
+    return;
+  }
+  const auto empiricalLaw =
+      empirical(observations.value(), masses.value(), limits);
+  VSS_CHECK(empiricalLaw.hasValue());
+  if (!empiricalLaw) {
+    return;
+  }
+  const auto center = mean(empiricalLaw.value(), policy(), limits);
+  VSS_CHECK(center.hasValue());
+  if (center) {
+    VSS_CHECK(std::abs(center.value() - 0.25) < 1.0e-14);
+  }
+  const std::array<Distribution, 2> terms{empiricalLaw.value(),
+                                          empiricalLaw.value()};
+  const auto sum = finiteConvolution(terms, policy());
+  VSS_CHECK(sum.hasValue());
+  if (sum) {
+    const auto sumMean = mean(sum.value(), policy(), limits);
+    const auto sumVariance = variance(sum.value(), policy(), limits);
+    VSS_CHECK(sumMean.hasValue() && sumVariance.hasValue());
+    if (sumMean && sumVariance) {
+      // Each independent law has masses 1/4 at -2 and 3/4 at 1.
+      VSS_CHECK(std::abs(sumMean.value() - 0.5) < 1.0e-14);
+      VSS_CHECK(std::abs(sumVariance.value() - 3.375) < 1.0e-14);
+    }
+  }
+  // Student-t components exercise moment existence through the supported
+  // mixture API. General Student-t convolution is not a supported factory.
+  const auto gaussian = normal(0.0, 1.0);
+  const auto finiteMean = studentT(2.0, 0.0, 1.0);
+  const auto noMean = studentT(1.0, 0.0, 1.0);
+  VSS_CHECK(gaussian.hasValue() && finiteMean.hasValue() && noMean.hasValue());
+  if (gaussian && finiteMean && noMean) {
+    const std::array<WeightedLaw, 2> varianceTerms{
+        {{.law = gaussian.value(), .weight = 1.0},
+         {.law = finiteMean.value(), .weight = 1.0}}};
+    const auto infiniteVariance = mixture(varianceTerms, policy());
+    VSS_CHECK(infiniteVariance.hasValue());
+    if (infiniteVariance) {
+      VSS_CHECK(mean(infiniteVariance.value(), policy(), limits).hasValue());
+      VSS_CHECK(variance(infiniteVariance.value(), policy(), limits)
+                    .status()
+                    .code() == ErrorCode::InvalidDomain);
+    }
+    const std::array<WeightedLaw, 2> meanTerms{
+        {{.law = gaussian.value(), .weight = 1.0},
+         {.law = noMean.value(), .weight = 1.0}}};
+    const auto undefined = mixture(meanTerms, policy());
+    VSS_CHECK(undefined.hasValue());
+    if (undefined) {
+      VSS_CHECK(mean(undefined.value(), policy(), limits).status().code() ==
+                ErrorCode::InvalidDomain);
+    }
+  }
+}
+
 void empiricalCenteredVariance() {
   constexpr std::array<Scalar, 3> masses{1.0, 2.0, 3.0};
   const auto weights = ConstVectorView::create(masses, masses.size());
@@ -1342,71 +1407,6 @@ void c059RawMomentRegimesAcceptance() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.mean
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.variance
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.mean
-void independentSumMomentBoundaries() {
-  constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
-  const std::array<Scalar, 3> values{-2.0, 1.0, 1.0};
-  const std::array<Scalar, 3> weights{1.0, 2.0, 1.0};
-  const auto observations = ConstVectorView::create(values, values.size());
-  const auto masses = ConstVectorView::create(weights, weights.size());
-  VSS_CHECK(observations.hasValue() && masses.hasValue());
-  if (!observations || !masses) {
-    return;
-  }
-  const auto empiricalLaw =
-      empirical(observations.value(), masses.value(), limits);
-  VSS_CHECK(empiricalLaw.hasValue());
-  if (!empiricalLaw) {
-    return;
-  }
-  const auto center = mean(empiricalLaw.value(), policy(), limits);
-  VSS_CHECK(center.hasValue());
-  if (center) {
-    VSS_CHECK(std::abs(center.value() - 0.25) < 1.0e-14);
-  }
-  const std::array<Distribution, 2> terms{empiricalLaw.value(),
-                                          empiricalLaw.value()};
-  const auto sum = finiteConvolution(terms, policy());
-  VSS_CHECK(sum.hasValue());
-  if (sum) {
-    const auto sumMean = mean(sum.value(), policy(), limits);
-    const auto sumVariance = variance(sum.value(), policy(), limits);
-    VSS_CHECK(sumMean.hasValue() && sumVariance.hasValue());
-    if (sumMean && sumVariance) {
-      // Each independent law has masses 1/4 at -2 and 3/4 at 1.
-      VSS_CHECK(std::abs(sumMean.value() - 0.5) < 1.0e-14);
-      VSS_CHECK(std::abs(sumVariance.value() - 3.375) < 1.0e-14);
-    }
-  }
-  // Student-t components exercise moment existence through the supported
-  // mixture API. General Student-t convolution is not a supported factory.
-  const auto gaussian = normal(0.0, 1.0);
-  const auto finiteMean = studentT(2.0, 0.0, 1.0);
-  const auto noMean = studentT(1.0, 0.0, 1.0);
-  VSS_CHECK(gaussian.hasValue() && finiteMean.hasValue() && noMean.hasValue());
-  if (gaussian && finiteMean && noMean) {
-    const std::array<WeightedLaw, 2> varianceTerms{
-        {{.law = gaussian.value(), .weight = 1.0},
-         {.law = finiteMean.value(), .weight = 1.0}}};
-    const auto infiniteVariance = mixture(varianceTerms, policy());
-    VSS_CHECK(infiniteVariance.hasValue());
-    if (infiniteVariance) {
-      VSS_CHECK(mean(infiniteVariance.value(), policy(), limits).hasValue());
-      VSS_CHECK(variance(infiniteVariance.value(), policy(), limits)
-                    .status()
-                    .code() == ErrorCode::InvalidDomain);
-    }
-    const std::array<WeightedLaw, 2> meanTerms{
-        {{.law = gaussian.value(), .weight = 1.0},
-         {.law = noMean.value(), .weight = 1.0}}};
-    const auto undefined = mixture(meanTerms, policy());
-    VSS_CHECK(undefined.hasValue());
-    if (undefined) {
-      VSS_CHECK(mean(undefined.value(), policy(), limits).status().code() ==
-                ErrorCode::InvalidDomain);
-    }
-  }
-}
-
 void convolutionRegimes() {
   const std::array<Distribution, 0> noTerms{};
   const auto empty = finiteConvolution(noTerms, policy());
