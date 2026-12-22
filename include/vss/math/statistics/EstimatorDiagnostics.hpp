@@ -20,7 +20,9 @@ namespace vss::math::statistics {
 [[nodiscard]] Result<EstimatorDiagnostics>
 validateEstimatorDiagnostics(const EstimatorDiagnostics& diagnostics);
 
+/// @brief Norm used to express an absolute error in result units.
 enum class DiagnosticNorm { absolute_scalar, euclidean, frobenius, maximum };
+/// @brief Declared method of calibrating sampling uncertainty.
 enum class SamplingCalibration {
   unavailable,
   analytic,
@@ -28,11 +30,17 @@ enum class SamplingCalibration {
   simulation
 };
 
+/// @brief Explicit declarations accompanying diagnostic error estimates.
 struct DiagnosticErrorEvidence final {
+  /// @brief Norm on the complete returned quantity.
   DiagnosticNorm norm = DiagnosticNorm::absolute_scalar;
+  /// @brief Units of the result, or 1 for dimensionless quantities.
   std::string result_units;
+  /// @brief Calibration used for the sampling error.
   SamplingCalibration calibration = SamplingCalibration::unavailable;
+  /// @brief Name of the sampling model.
   std::string model;
+  /// @brief Name of the calibration procedure.
   std::string calibration_method;
 };
 
