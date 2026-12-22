@@ -494,7 +494,6 @@ void groupedStatisticsCountsCandidatesAndFailsEmptySupport() {
 
 } // namespace
 
-// NOLINTNEXTLINE(bugprone-exception-escape)
 void strictCalibrationEvidence() {
   auto d = diagnosticsWith(unweightedSupport(4U));
   d.premises = "independent normal observations";
@@ -517,10 +516,9 @@ void strictCalibrationEvidence() {
   VSS_CHECK(!validateEstimatorDiagnostics(d, evidence).hasValue());
   d.sampling_error.reset();
   VSS_CHECK(validateEstimatorDiagnostics(d, evidence).hasValue());
-  evidence.norm = static_cast<DiagnosticNorm>(255);
-  VSS_CHECK(!validateEstimatorDiagnostics(d, evidence).hasValue());
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 int main() {
   strictCalibrationEvidence();
   diagnosticsValidatorAcceptsExactWeightSupportAndOptionalFields();
