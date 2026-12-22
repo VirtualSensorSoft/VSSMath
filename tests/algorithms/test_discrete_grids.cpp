@@ -216,11 +216,41 @@ void binomialGrid() {
     }
   }
 }
+void poissonLogMassGrid() {
+  for (const Scalar rate : {0.0, 1.0, 2.0, 15.0, 1000.0}) {
+    const auto law = poisson(rate);
+    VSS_CHECK(law);
+    if (!law) {
+      continue;
+    }
+    const auto atZero = evaluate(law.value(), 0.0, policy());
+    const auto atOne = evaluate(law.value(), 1.0, policy());
+    VSS_CHECK(atZero && atOne);
+    if (!atZero || !atOne) {
+      continue;
+    }
+    VSS_CHECK(std::abs(atZero.value().log_density_or_mass + rate) <= 1.0e-12);
+    if (rate == 0.0) {
+      VSS_CHECK(atOne.value().density_or_mass == 0.0);
+      VSS_CHECK(std::isinf(atOne.value().log_density_or_mass));
+      VSS_CHECK(atOne.value().log_density_or_mass < 0.0);
+      continue;
+    }
+    // P(X=1) = rate * exp(-rate), evaluated in log space at large rates.
+    const Scalar expectedLog = std::log(rate) - rate;
+    VSS_CHECK(std::abs(atOne.value().log_density_or_mass - expectedLog) <=
+              2.0e-12);
+    VSS_CHECK(std::abs(atOne.value().density_or_mass - std::exp(expectedLog)) <=
+              2.0e-15);
+  }
+}
+
 } // namespace
 
 int main() {
   try {
     binomialGrid();
+    poissonLogMassGrid();
   } catch (...) {
     return EXIT_FAILURE;
   }
@@ -238,3 +268,4 @@ int main() {
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.binomial.sample
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.binomial.mean
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.binomial.variance
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.poisson.evaluate

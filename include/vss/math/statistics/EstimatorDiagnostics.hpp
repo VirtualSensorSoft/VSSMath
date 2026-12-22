@@ -1,7 +1,10 @@
 #ifndef VSS_MATH_STATISTICS_ESTIMATOR_DIAGNOSTICS_HPP
 #define VSS_MATH_STATISTICS_ESTIMATOR_DIAGNOSTICS_HPP
 
+#include <cstdint>
+#include <optional>
 #include <span>
+#include <string>
 #include <vss/math/statistics/Moments.hpp>
 
 namespace vss::math::statistics {
@@ -17,6 +20,39 @@ namespace vss::math::statistics {
 ///          this function never derives them from the estimate.
 [[nodiscard]] Result<EstimatorDiagnostics>
 validateEstimatorDiagnostics(const EstimatorDiagnostics& diagnostics);
+
+/// @brief Norm used to express an absolute error in result units.
+enum class DiagnosticNorm : std::uint8_t {
+  absolute_scalar,
+  euclidean,
+  frobenius,
+  maximum
+};
+/// @brief Declared method of calibrating sampling uncertainty.
+enum class SamplingCalibration : std::uint8_t {
+  unavailable,
+  analytic,
+  resampling,
+  simulation
+};
+
+/// @brief Explicit declarations accompanying diagnostic error estimates.
+struct DiagnosticErrorEvidence final {
+  /// @brief Norm on the complete returned quantity.
+  DiagnosticNorm norm = DiagnosticNorm::absolute_scalar;
+  /// @brief Units of the result, or 1 for dimensionless quantities.
+  std::string result_units;
+  /// @brief Calibration used for the sampling error.
+  SamplingCalibration calibration = SamplingCalibration::unavailable;
+  /// @brief Name of the sampling model.
+  std::string model;
+  /// @brief Name of the calibration procedure.
+  std::string calibration_method;
+};
+
+[[nodiscard]] Result<EstimatorDiagnostics>
+validateEstimatorDiagnostics(const EstimatorDiagnostics& diagnostics,
+                             const DiagnosticErrorEvidence& evidence);
 
 /// @brief Estimates requested raw moments independently for each group.
 /// @param sample Rows are observations and columns are flattened coordinates.

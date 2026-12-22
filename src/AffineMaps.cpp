@@ -317,10 +317,19 @@ Result<MomentEstimate> transformMoments(const MomentEstimate& source,
     return fail<MomentEstimate>(ErrorCode::InvalidDomain,
                                 "moment transform request is invalid");
   }
+  // Conversion labels name both the input and output representations. The
+  // destination determines the meaning of the first-order term.
+  const auto& algorithm = source.diagnostics.algorithm;
+  const bool convertedToCentral =
+      algorithm.starts_with("cumulants-to-central-moments");
+  const bool convertedToCumulants =
+      algorithm.starts_with("central-moments-to-cumulants");
   const bool central =
-      source.diagnostics.algorithm.find("central") != std::string::npos;
+      convertedToCentral ||
+      (!convertedToCumulants && algorithm.find("central") != std::string::npos);
   const bool cumulant =
-      source.diagnostics.algorithm.find("cumulant") != std::string::npos;
+      convertedToCumulants ||
+      (!convertedToCentral && algorithm.find("cumulant") != std::string::npos);
   if (!central && !cumulant) {
     return fail<MomentEstimate>(
         ErrorCode::InvalidDomain,
