@@ -441,4 +441,10 @@ vss_math_add_algorithm_test(test_positive_streams
 set_tests_properties(math.probability.positive.canonical_streams
                      PROPERTIES LABELS "statistical-qualification;ci-extended")
 
+vss_math_add_algorithm_test(test_skew_streams
+                             algorithms/test_skew_streams.cpp
+                             math.probability.skew_normal.canonical_streams)
+set_tests_properties(math.probability.skew_normal.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
 include("${CMAKE_CURRENT_SOURCE_DIR}/sampling-cells.cmake")

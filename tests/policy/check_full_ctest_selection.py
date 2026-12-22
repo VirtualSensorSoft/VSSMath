@@ -10,9 +10,11 @@ from pathlib import Path
 
 SUPPLEMENTAL_QUALIFICATIONS = {
     "math.probability.skew_normal.canonical_streams",
+    "math.probability.skew_normal.canonical_streams",
 }
 
 SUPPLEMENTAL_QUALIFICATIONS = {
+    "math.probability.skew_normal.canonical_streams",
     "math.probability.normal_student.canonical_streams",
     "math.probability.positive.canonical_streams",
 }
