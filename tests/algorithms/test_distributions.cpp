@@ -1294,6 +1294,60 @@ void c059DiscreteFactoryEndpointsAndPoissonGrid() {
   }
 }
 
+void studentTRawMomentBoundaries() {
+  // For T ~ t(nu, location, scale), E[T] = location and
+  // E[T^2] = location^2 + scale^2 * nu/(nu-2), when they exist.
+  for (const Scalar nu : {1.0, 2.0, 3.0, 4.0, 30.0}) {
+    for (const Scalar location : {-2.0, 0.0, 3.0}) {
+      for (const Scalar scale : {0.25, 1.0, 4.0}) {
+        const auto law = studentT(nu, location, scale);
+        VSS_CHECK(law.hasValue());
+        if (!law) {
+          continue;
+        }
+        const auto first = rawMoment(law.value(), 1U, policy());
+        if (nu <= 1.0) {
+          VSS_CHECK(!first &&
+                    first.status().code() == ErrorCode::InvalidDomain);
+        } else {
+          VSS_CHECK(first.hasValue());
+          if (first) {
+            VSS_CHECK(std::abs(first.value() - location) < 1.0e-12);
+          }
+        }
+        const auto second = rawMoment(law.value(), 2U, policy());
+        if (nu <= 2.0) {
+          VSS_CHECK(!second &&
+                    second.status().code() == ErrorCode::InvalidDomain);
+        } else {
+          const Scalar expected =
+              location * location + scale * scale * nu / (nu - 2.0);
+          VSS_CHECK(second.hasValue());
+          if (second) {
+            VSS_CHECK(std::abs(second.value() - expected) < 1.0e-12 * expected);
+          }
+        }
+        const auto fourth = rawMoment(law.value(), 4U, policy());
+        if (nu <= 4.0) {
+          VSS_CHECK(!fourth &&
+                    fourth.status().code() == ErrorCode::InvalidDomain);
+        } else {
+          const Scalar variance = scale * scale * nu / (nu - 2.0);
+          const Scalar centralFourth = 3.0 * scale * scale * scale * scale *
+                                       nu * nu / ((nu - 2.0) * (nu - 4.0));
+          const Scalar expected = location * location * location * location +
+                                  6.0 * location * location * variance +
+                                  centralFourth;
+          VSS_CHECK(fourth.hasValue());
+          if (fourth) {
+            VSS_CHECK(std::abs(fourth.value() - expected) < 1.0e-12 * expected);
+          }
+        }
+      }
+    }
+  }
+}
+
 void c059NormalRawMomentAcceptance() {
   const auto law = normal(0.0, 1.0);
   VSS_CHECK(law.hasValue());
@@ -2369,6 +2423,7 @@ int main() {
     c059DiscreteFactoryEndpointsAndPoissonGrid();
     empiricalCenteredVariance();
     mixtureCenteredMoments();
+    studentTRawMomentBoundaries();
     c059NormalRawMomentAcceptance();
     c059RawMomentRegimesAcceptance();
     c059QuantileRegimes();
