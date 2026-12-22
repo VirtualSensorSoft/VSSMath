@@ -120,12 +120,12 @@ void qualify(Index cell) {
     ++counts.at(slot).at(bin);
   };
   for (Index n = 0U; n < sampling_qualification::settings().draws; ++n) {
-    const auto a = multivariateNormalSample(
-        law.value(), rng, probability,
-        {.elements = 128U, .bytes = 4096U, .evaluations = 10000U});
-    const auto b = multivariateNormalSample(
-        law.value(), replay, probability,
-        {.elements = 128U, .bytes = 4096U, .evaluations = 10000U});
+    const auto a =
+        sample(law.value(), rng, probability,
+               {.elements = 128U, .bytes = 4096U, .evaluations = 10000U});
+    const auto b =
+        sample(law.value(), replay, probability,
+               {.elements = 128U, .bytes = 4096U, .evaluations = 10000U});
     VSS_CHECK(a && b);
     if (!a || !b) {
       return;
@@ -178,9 +178,104 @@ void qualify(Index cell) {
   const auto next = expected.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
 }
+void jointSamplerBoundaries() {
+  const std::array<Scalar, 2> center{1.0, -2.0};
+  const auto location = ConstVectorView::create(center, 2U);
+  Matrix scale(2U, 2U, 0.0);
+  constexpr Limits limits{128U, 4096U, 10000U};
+  const auto fixed =
+      multivariateStudentT(location.value(), scale.view(), 1.0, solve, limits);
+  VSS_CHECK(fixed);
+  if (!fixed)
+    return;
+  Rng rng(91U), untouched(91U);
+  auto noDraws = probability;
+  noDraws.max_draws = 0U;
+  const auto value = sample(fixed.value(), rng, noDraws, limits);
+  VSS_CHECK(value && value.value().at(0U) == 1.0 &&
+            value.value().at(1U) == -2.0);
+  VSS_CHECK(rng.next() == untouched.next());
+  scale.at(0U, 0U) = 1.0;
+  scale.at(0U, 1U) = 1.0;
+  scale.at(1U, 0U) = 1.0;
+  scale.at(1U, 1U) = 1.0;
+  for (const Scalar nu : {1.0, 2.0, 3.0, 4.0, 30.0}) {
+    const auto law =
+        multivariateStudentT(location.value(), scale.view(), nu, solve, limits);
+    VSS_CHECK(law);
+    if (!law)
+      continue;
+    Rng first(91U), expected(91U);
+    const auto draw = sample(law.value(), first, probability, limits);
+    VSS_CHECK(draw);
+    if (draw) {
+      const Scalar residual =
+          (draw.value().at(0U) - 1.0) - (draw.value().at(1U) + 2.0);
+      VSS_CHECK(std::abs(residual) <
+                1e-10 * (1.0 + std::abs(draw.value().at(0U))));
+    }
+    static_cast<void>(expected.next());
+    static_cast<void>(expected.next());
+    VSS_CHECK(first.next() == expected.next());
+    auto invalid = probability;
+    invalid.abs_log_error = 0.0;
+    Rng rejected(91U), reference(91U);
+    VSS_CHECK(!sample(law.value(), rejected, invalid, limits));
+    invalid = probability;
+    invalid.iteration.max_evaluations = 1U;
+    const auto exhausted = sample(law.value(), rejected, invalid, limits);
+    VSS_CHECK(!exhausted &&
+              exhausted.status().code() == ErrorCode::ResourceLimit);
+    invalid = probability;
+    invalid.max_draws = 1U;
+    VSS_CHECK(!sample(law.value(), rejected, invalid, limits));
+    VSS_CHECK(rejected.next() == reference.next());
+  }
+}
+void jointSamplerReplayAndLimits() {
+  const std::array<Scalar, 2> center{1.0, -2.0};
+  const auto location = ConstVectorView::create(center, 2U);
+  Matrix scale(2U, 2U, 0.0);
+  scale.at(0U, 0U) = 1.0;
+  scale.at(1U, 1U) = 4.0;
+  const auto gaussian = multivariateNormal(
+      location.value(), scale.view(), solve,
+      {.elements = 128U, .bytes = 4096U, .evaluations = 10000U});
+  const auto student = multivariateStudentT(
+      location.value(), scale.view(), 3.0, solve,
+      {.elements = 128U, .bytes = 4096U, .evaluations = 10000U});
+  VSS_CHECK(gaussian && student);
+  if (!gaussian || !student)
+    return;
+  for (const auto& law : {gaussian.value(), student.value()}) {
+    Rng first(123U), second(123U), expected(123U);
+    const auto rejected =
+        sample(law, first, probability,
+               {.elements = 0U, .bytes = 0U, .evaluations = 10000U});
+    VSS_CHECK(!rejected &&
+              rejected.status().code() == ErrorCode::ResourceLimit);
+    const auto a =
+        sample(law, first, probability,
+               {.elements = 128U, .bytes = 4096U, .evaluations = 10000U});
+    const auto b =
+        sample(law, second, probability,
+               {.elements = 128U, .bytes = 4096U, .evaluations = 10000U});
+    VSS_CHECK(a && b);
+    if (!a || !b)
+      continue;
+    for (Index i = 0U; i < 2U; ++i)
+      VSS_CHECK(a.value().at(i) == b.value().at(i));
+    const Index words = law.family() == JointFamily::normal ? 2U : 3U;
+    for (Index i = 0U; i < words; ++i)
+      static_cast<void>(expected.next());
+    VSS_CHECK(first.next() == expected.next());
+  }
+}
 } // namespace
 
 int main(int argc, char** argv) {
+  jointSamplerReplayAndLimits();
+  jointSamplerBoundaries();
   if (!sampling_qualification::settings(argc, argv).valid) {
     return 1;
   }

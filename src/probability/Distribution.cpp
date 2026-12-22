@@ -1,4 +1,5 @@
 #include "DistributionInternal.hpp"
+#include "UniformInternal.hpp"
 #include "vss/math/TensorElementwise.hpp"
 
 #include <algorithm>
@@ -922,11 +923,13 @@ detail::DistributionEngine::convolution(std::span<const Distribution> terms,
   }
   const bool normalWithDiscrete =
       normalCount > 0U && normalCount < terms.size() &&
-      std::all_of(terms.begin(), terms.end(), [](const Distribution& term) {
-        return term.state_->family == Family::normal ||
-               term.state_->measure == Measure::integer_mass ||
-               term.state_->measure == Measure::atom_mass;
-      });
+      std::all_of(
+          terms.begin(), terms.end(),
+          [](const Distribution& term) {
+            return term.state_->family == Family::normal ||
+                   term.state_->measure == Measure::integer_mass ||
+                   term.state_->measure == Measure::atom_mass;
+          });
   const bool twoUniforms = terms.size() == 2U &&
                            terms[0].state_->family == Family::uniform &&
                            terms[1].state_->family == Family::uniform;
@@ -4413,7 +4416,22 @@ Result<Scalar> DistributionEngine::rawMoment(const Distribution& law,
 
 Result<Scalar> DistributionEngine::quantile(const Distribution& law,
                                             Scalar probability,
-                                            ProbabilityPolicy policy) {
+                                            ProbabilityPolicy policy,
+                                            std::uint64_t* remaining) {
+  if (remaining != nullptr && *remaining < 2U) {
+    return Result<Scalar>::failure(ErrorCode::ResourceLimit,
+                                   "shared quantile budget exhausted");
+  }
+  const auto evaluateCounted = [&](Scalar x) -> Result<TailValues> {
+    if (remaining != nullptr) {
+      if (*remaining == 0U) {
+        return Result<TailValues>::failure(ErrorCode::ResourceLimit,
+                                           "shared quantile budget exhausted");
+      }
+      --*remaining;
+    }
+    return evaluate(law, x, policy);
+  };
   if (!law.state_) {
     return Result<Scalar>::failure(ErrorCode::InvalidDomain,
                                    "distribution is moved from");
@@ -4640,7 +4658,7 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
               ErrorCode::ResourceLimit,
               "discrete quantile bracket cap exceeded");
         }
-        auto atUpper = evaluate(law, static_cast<Scalar>(upper), policy);
+        auto atUpper = evaluateCounted(static_cast<Scalar>(upper));
         if (!atUpper) {
           return Result<Scalar>::failure(
               atUpper.status().code(), std::string(atUpper.status().message()));
@@ -4658,7 +4676,7 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
       }
     }
     if (state.family == Family::binomial) {
-      auto endpoint = evaluate(law, static_cast<Scalar>(upper), policy);
+      auto endpoint = evaluateCounted(static_cast<Scalar>(upper));
       if (!endpoint || endpoint.value().cdf < probability) {
         return Result<Scalar>::failure(
             endpoint ? ErrorCode::NoConvergence : endpoint.status().code(),
@@ -4676,7 +4694,7 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
       }
       ++evaluations;
       const std::uint64_t middle = lower + (upper - lower) / 2U;
-      auto atMiddle = evaluate(law, static_cast<Scalar>(middle), policy);
+      auto atMiddle = evaluateCounted(static_cast<Scalar>(middle));
       if (!atMiddle) {
         return Result<Scalar>::failure(
             atMiddle.status().code(), std::string(atMiddle.status().message()));
@@ -4781,7 +4799,7 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
     }
   }
   auto belowTarget = [&](Scalar x) -> Result<bool> {
-    auto value = evaluate(law, x, policy);
+    auto value = evaluateCounted(x);
     if (!value) {
       return Result<bool>::failure(value.status().code(),
                                    std::string(value.status().message()));
@@ -4878,7 +4896,7 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
         policy.iteration.abs +
         policy.iteration.rel * std::max(std::abs(lower), std::abs(upper));
     if (upper - lower <= coordinateTolerance) {
-      auto atUpper = evaluate(law, upper, policy);
+      auto atUpper = evaluateCounted(upper);
       if (!atUpper) {
         return Result<Scalar>::failure(atUpper.status().code(),
                                        std::string(atUpper.status().message()));
@@ -4950,8 +4968,7 @@ Result<Scalar> DistributionEngine::sample(const Distribution& law, Rng& rng,
     return Result<Scalar>::success(static_cast<Scalar>(total));
   }
   const std::uint64_t word = rng.next();
-  const std::uint64_t j = word >> 12U;
-  const Scalar probability = (static_cast<Scalar>(j) + 0.5) * 0x1.0p-52;
+  const Scalar probability = detail::openUnitWord(word);
   return quantile(law, probability, policy);
 }
 

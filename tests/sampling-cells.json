@@ -272,5 +272,25 @@
   "composite": {
     "240": "mixture.normal_components",
     "241": "convolution.normal_components"
+  },
+  "joint_extended": {
+    "270": "joint_student.dimension1.diagonal",
+    "271": "joint_student.dimension1.correlated",
+    "272": "joint_student.dimension1.rank_one",
+    "273": "joint_student.dimension2.diagonal",
+    "274": "joint_student.dimension2.correlated",
+    "275": "joint_student.dimension2.rank_one",
+    "276": "joint_student.dimension4.diagonal",
+    "277": "joint_student.dimension4.correlated",
+    "278": "joint_student.dimension4.rank_one",
+    "279": "joint_empirical.dimension1.equal_mass",
+    "280": "joint_empirical.dimension1.weighted",
+    "281": "joint_empirical.dimension1.duplicate",
+    "282": "joint_empirical.dimension2.equal_mass",
+    "283": "joint_empirical.dimension2.weighted",
+    "284": "joint_empirical.dimension2.duplicate",
+    "285": "joint_empirical.dimension4.equal_mass",
+    "286": "joint_empirical.dimension4.weighted",
+    "287": "joint_empirical.dimension4.duplicate"
   }
 }

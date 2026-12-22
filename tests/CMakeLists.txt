@@ -429,4 +429,6 @@ vss_math_add_algorithm_test(test_count_grids
                              algorithms/test_count_grids.cpp
                              math.probability.count_grids)
 
+add_test(NAME math.sampling_experiment_budget
+  COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/policy/check_sampling_experiment_budget.py")
 include("${CMAKE_CURRENT_SOURCE_DIR}/sampling-cells.cmake")

@@ -92,6 +92,15 @@ conditionalGaussian(const JointDistribution& law, std::span<const Index> keep,
 multivariateNormalSample(const JointDistribution& law, Rng& rng,
                          ProbabilityPolicy policy, Limits limits);
 
+/// @brief Draw one joint observation. Failures leave the generator unchanged.
+/// @param law Joint distribution to sample.
+/// @param rng Generator advanced on success.
+/// @param policy Probability accuracy and draw limits.
+/// @param limits Output and workspace limits.
+/// @return Owned observation or a failure status.
+[[nodiscard]] Result<Vector> sample(const JointDistribution& law, Rng& rng,
+                                    ProbabilityPolicy policy, Limits limits);
+
 } // namespace vss::math::probability
 
 #endif // VSS_MATH_PROBABILITY_GAUSSIAN_HPP
