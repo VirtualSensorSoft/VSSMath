@@ -288,6 +288,24 @@
     "213": "student_t.df4.location3.scale4",
     "214": "student_t.df30.location3.scale4"
   },
+  "convolution_grid": {
+    "380": "convolution.bernoulli_left_zero.right_zero",
+    "381": "convolution.bernoulli_left_zero.right_quarter",
+    "382": "convolution.bernoulli_left_zero.right_three_quarters",
+    "383": "convolution.bernoulli_left_zero.right_one",
+    "384": "convolution.bernoulli_left_quarter.right_zero",
+    "385": "convolution.bernoulli_left_quarter.right_quarter",
+    "386": "convolution.bernoulli_left_quarter.right_three_quarters",
+    "387": "convolution.bernoulli_left_quarter.right_one",
+    "388": "convolution.bernoulli_left_three_quarters.right_zero",
+    "389": "convolution.bernoulli_left_three_quarters.right_quarter",
+    "390": "convolution.bernoulli_left_three_quarters.right_three_quarters",
+    "391": "convolution.bernoulli_left_three_quarters.right_one",
+    "392": "convolution.bernoulli_left_one.right_zero",
+    "393": "convolution.bernoulli_left_one.right_quarter",
+    "394": "convolution.bernoulli_left_one.right_three_quarters",
+    "395": "convolution.bernoulli_left_one.right_one"
+  },
   "positive": {
     "105": "lognormal.locationnegative_2.scale0p25",
     "106": "lognormal.locationnegative_2.scale1",
