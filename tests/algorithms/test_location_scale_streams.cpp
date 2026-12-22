@@ -60,7 +60,8 @@ void checkStream(const StreamReference& reference) {
                 2e-9 * (1.0 + std::abs(expected)));
     }
     const auto bin = static_cast<std::size_t>(
-        std::ranges::upper_bound(bounds, x.value()) - bounds.begin());
+        std::upper_bound(bounds.begin(), bounds.end(), x.value()) -
+        bounds.begin());
     ++counts.at(bin);
   }
   VSS_CHECK(first.next() == reference.next && replay.next() == reference.next);
