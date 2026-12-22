@@ -266,6 +266,9 @@ vss_math_add_algorithm_test(test_truncated_normal
 vss_math_add_algorithm_test(test_composite
                              algorithms/test_composite.cpp
                              math.probability.composite)
+vss_math_add_algorithm_test(test_composite_construction_grid
+                             algorithms/test_composite_construction_grid.cpp
+                             math.probability.composite_construction_grid)
 vss_math_add_algorithm_test(test_nonideal_observations
                              algorithms/test_nonideal_observations.cpp
                              math.probability.nonideal_observations)
