@@ -1,6 +1,7 @@
 #ifndef VSS_MATH_STATISTICS_ESTIMATOR_DIAGNOSTICS_HPP
 #define VSS_MATH_STATISTICS_ESTIMATOR_DIAGNOSTICS_HPP
 
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,9 +22,14 @@ namespace vss::math::statistics {
 validateEstimatorDiagnostics(const EstimatorDiagnostics& diagnostics);
 
 /// @brief Norm used to express an absolute error in result units.
-enum class DiagnosticNorm { absolute_scalar, euclidean, frobenius, maximum };
+enum class DiagnosticNorm : std::uint8_t {
+  absolute_scalar,
+  euclidean,
+  frobenius,
+  maximum
+};
 /// @brief Declared method of calibrating sampling uncertainty.
-enum class SamplingCalibration {
+enum class SamplingCalibration : std::uint8_t {
   unavailable,
   analytic,
   resampling,
