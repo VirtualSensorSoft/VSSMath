@@ -495,7 +495,34 @@ void groupedStatisticsCountsCandidatesAndFailsEmptySupport() {
 } // namespace
 
 // NOLINTNEXTLINE(bugprone-exception-escape)
+void strictCalibrationEvidence() {
+  auto d = diagnosticsWith(unweightedSupport(4U));
+  d.premises = "independent normal observations";
+  d.numerical_error = 0.0;
+  d.sampling_error = 2.0;
+  DiagnosticErrorEvidence evidence{.norm = DiagnosticNorm::absolute_scalar,
+                                   .result_units = "m",
+                                   .calibration = SamplingCalibration::analytic,
+                                   .model = "independent normal, sigma=4",
+                                   .calibration_method = "sigma/sqrt(n)"};
+  VSS_CHECK(validateEstimatorDiagnostics(d, evidence).hasValue());
+  evidence.calibration = SamplingCalibration::unavailable;
+  d.premises = "no calibrated model or IID assumption";
+  VSS_CHECK(!validateEstimatorDiagnostics(d, evidence).hasValue());
+  evidence.calibration = SamplingCalibration::analytic;
+  evidence.result_units = " ";
+  VSS_CHECK(!validateEstimatorDiagnostics(d, evidence).hasValue());
+  evidence.result_units = "m";
+  evidence.model = "";
+  VSS_CHECK(!validateEstimatorDiagnostics(d, evidence).hasValue());
+  d.sampling_error.reset();
+  VSS_CHECK(validateEstimatorDiagnostics(d, evidence).hasValue());
+  evidence.norm = static_cast<DiagnosticNorm>(-1);
+  VSS_CHECK(!validateEstimatorDiagnostics(d, evidence).hasValue());
+}
+
 int main() {
+  strictCalibrationEvidence();
   diagnosticsValidatorAcceptsExactWeightSupportAndOptionalFields();
   diagnosticsValidatorRejectsContradictoryAndFatalRecords();
   diagnosticsValidatorRequiresSortedUniqueTupleSupport();

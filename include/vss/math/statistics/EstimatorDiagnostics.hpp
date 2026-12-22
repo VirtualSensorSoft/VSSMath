@@ -2,6 +2,8 @@
 #define VSS_MATH_STATISTICS_ESTIMATOR_DIAGNOSTICS_HPP
 
 #include <span>
+#include <string>
+#include <optional>
 #include <vss/math/statistics/Moments.hpp>
 
 namespace vss::math::statistics {
@@ -17,6 +19,26 @@ namespace vss::math::statistics {
 ///          this function never derives them from the estimate.
 [[nodiscard]] Result<EstimatorDiagnostics>
 validateEstimatorDiagnostics(const EstimatorDiagnostics& diagnostics);
+
+enum class DiagnosticNorm { absolute_scalar, euclidean, frobenius, maximum };
+enum class SamplingCalibration {
+  unavailable,
+  analytic,
+  resampling,
+  simulation
+};
+
+struct DiagnosticErrorEvidence final {
+  DiagnosticNorm norm = DiagnosticNorm::absolute_scalar;
+  std::string result_units;
+  SamplingCalibration calibration = SamplingCalibration::unavailable;
+  std::string model;
+  std::string calibration_method;
+};
+
+[[nodiscard]] Result<EstimatorDiagnostics>
+validateEstimatorDiagnostics(const EstimatorDiagnostics& diagnostics,
+                             const DiagnosticErrorEvidence& evidence);
 
 /// @brief Estimates requested raw moments independently for each group.
 /// @param sample Rows are observations and columns are flattened coordinates.
