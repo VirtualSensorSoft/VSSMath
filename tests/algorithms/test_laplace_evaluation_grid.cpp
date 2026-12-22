@@ -5,6 +5,8 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/probability/Distribution.hpp>
 
@@ -13,8 +15,13 @@ using namespace vss::math;
 using namespace vss::math::probability;
 
 void laplaceEvaluationGrid() {
-  const ProbabilityPolicy policy{
-      {1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt}, 10000U, 2.0e-9};
+  const ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
+                                               .rel = 1.0e-13,
+                                               .max_iterations = 1000U,
+                                               .max_evaluations = 10000U,
+                                               .bracket = std::nullopt},
+                                 .max_draws = 10000U,
+                                 .abs_log_error = 2.0e-9};
   for (const Scalar location : {-2.0, 0.0, 3.0}) {
     for (const Scalar scale : {0.25, 1.0, 4.0}) {
       const auto law = laplace(location, scale);
@@ -23,7 +30,8 @@ void laplaceEvaluationGrid() {
         continue;
       }
       for (const Scalar z : {-1000.0, -8.0, 0.0, 8.0, 1000.0}) {
-        const auto result = evaluate(law.value(), location + scale * z, policy);
+        const auto result =
+            evaluate(law.value(), location + (scale * z), policy);
         VSS_CHECK(result.hasValue());
         if (!result) {
           continue;
