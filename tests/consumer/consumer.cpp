@@ -734,6 +734,27 @@ bool verifyInstalledEmpiricalJointContract() {
       {1.0e-12, 1.0e-12, 32U, 256U, std::nullopt}, 256U, 1.0e-10};
   const std::array<Scalar, 2U> second{2.0, 4.0};
   const auto secondView = ConstVectorView::create(second, 2U);
+  using JointSampler = Result<Vector> (*)(const JointDistribution&, Rng&,
+                                          ProbabilityPolicy, Limits);
+  using ScalarSampler =
+      Result<Scalar> (*)(const Distribution&, Rng&, ProbabilityPolicy);
+  const auto jointSampler = static_cast<JointSampler>(&sample);
+  const auto scalarSampler = static_cast<ScalarSampler>(&sample);
+  Rng jointRng(42U), scalarRng(42U);
+  const auto scalarLaw = normal(0.0, 1.0);
+  auto samplingPolicy = policy;
+  samplingPolicy.iteration.max_iterations = 1000U;
+  samplingPolicy.iteration.max_evaluations = 10000U;
+  const auto draw =
+      jointSampler(law.value(), jointRng, samplingPolicy, {2U, 4096U, 10000U});
+  const auto scalarDraw =
+      scalarLaw ? scalarSampler(scalarLaw.value(), scalarRng, samplingPolicy)
+                : Result<Scalar>::failure(ErrorCode::InvalidDomain, "normal");
+  if (!require(draw.hasValue() && scalarDraw.hasValue() &&
+                   draw.value().size() == 2U,
+               "installed joint and scalar sampling failed")) {
+    return false;
+  }
   const auto atomMass = logLikelihood(law.value(), secondView.value(), policy);
   const auto estimate = probability::mean(law.value(), policy, {2U, 64U, 0U});
   const auto spread =
