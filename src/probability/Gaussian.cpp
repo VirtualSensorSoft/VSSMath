@@ -932,9 +932,12 @@ detail::JointDistributionEngine::sampleNew(const JointDistribution& law,
   }
   const Extent d = state.dimension;
   const Extent r = state.rank;
-  const Extent words = empirical
-                           ? (state.empiricalLogMasses.size() > 1U ? 1U : 0U)
-                           : r + (student && r > 0U ? 1U : 0U);
+  Extent words = r;
+  if (empirical) {
+    words = state.empiricalLogMasses.size() > 1U ? 1U : 0U;
+  } else if (student && r > 0U) {
+    ++words;
+  }
   Extent elements = 0U;
   Extent bytes = 0U;
   if (!checkedSizeMultiply(d, sizeof(Scalar), bytes) ||
