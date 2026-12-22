@@ -264,7 +264,7 @@ void multivariateNormalScaleGrid() {
         }
         Scalar logDet = 0.0;
         for (Index k = 0U; k < rank; ++k) {
-          const Scalar eigenvalue = static_cast<Scalar>(k + 1U);
+          const auto eigenvalue = static_cast<Scalar>(k + 1U);
           logDet += std::log(eigenvalue);
           for (Index i = 0U; i < dimension; ++i) {
             for (Index j = 0U; j < dimension; ++j) {
