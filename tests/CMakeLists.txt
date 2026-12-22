@@ -430,3 +430,7 @@ vss_math_add_algorithm_test(test_count_grids
                              math.probability.count_grids)
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/sampling-cells.cmake")
+
+vss_math_add_algorithm_test(test_empirical_variance_grid
+                             algorithms/test_empirical_variance_grid.cpp
+                             math.probability.empirical_variance_grid)
