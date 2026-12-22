@@ -18,6 +18,7 @@
 #include <vss/math/VectorView.hpp>
 #include <vss/math/probability/Composite.hpp>
 #include <vss/math/probability/Distribution.hpp>
+#include <vss/math/probability/DistributionMoments.hpp>
 
 namespace {
 using namespace vss::math;
@@ -51,6 +52,80 @@ void publicSignatures() {
 
 ProbabilityPolicy policy() {
   return {{1.0e-12, 1.0e-12, 4096U, 100000U, std::nullopt}, 100000U, 1.0e-10};
+}
+
+void mixtureMomentGrid() {
+  constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
+  for (const Scalar location : {-2.0, 0.0, 3.0}) {
+    for (const Scalar scale : {0.25, 1.0, 4.0}) {
+      for (const Scalar weight : {0.0, 0.25, 0.5, 1.0}) {
+        const auto first = normal(location, scale);
+        const auto second = normal(location + (2.0 * scale), scale);
+        VSS_CHECK(first.hasValue() && second.hasValue());
+        if (!first || !second) {
+          continue;
+        }
+        const std::array<WeightedLaw, 2> terms{
+            {{.law = first.value(), .weight = weight},
+             {.law = second.value(), .weight = 1.0 - weight}}};
+        const auto law = mixture(terms, policy());
+        VSS_CHECK(law.hasValue());
+        if (!law) {
+          continue;
+        }
+        const auto center = mean(law.value(), policy(), limits);
+        const auto spread = variance(law.value(), policy(), limits);
+        VSS_CHECK(center.hasValue() && spread.hasValue());
+        if (center && spread) {
+          const Scalar expectedCenter =
+              location + ((1.0 - weight) * 2.0 * scale);
+          const Scalar expectedVariance =
+              (scale * scale) + (weight * (1.0 - weight) * 4.0 * scale * scale);
+          VSS_CHECK(std::abs(center.value() - expectedCenter) <= 1.0e-12);
+          VSS_CHECK(std::abs(spread.value() - expectedVariance) <=
+                    1.0e-12 * expectedVariance);
+        }
+      }
+    }
+  }
+  for (const Scalar degrees : {1.0, 2.0, 3.0, 4.0, 30.0}) {
+    const auto student = studentT(degrees, 1.0, 2.0);
+    const auto gaussian = normal(-1.0, 1.0);
+    VSS_CHECK(student.hasValue() && gaussian.hasValue());
+    if (!student || !gaussian) {
+      continue;
+    }
+    const std::array<WeightedLaw, 2> terms{
+        {{.law = student.value(), .weight = 0.25},
+         {.law = gaussian.value(), .weight = 0.75}}};
+    const auto law = mixture(terms, policy());
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    const auto center = mean(law.value(), policy(), limits);
+    const auto spread = variance(law.value(), policy(), limits);
+    if (degrees <= 1.0) {
+      VSS_CHECK(!center.hasValue() &&
+                center.status().code() == ErrorCode::InvalidDomain);
+    } else {
+      VSS_CHECK(center.hasValue());
+      if (center) {
+        VSS_CHECK(std::abs(center.value() + 0.5) <= 1.0e-12);
+      }
+    }
+    if (degrees <= 2.0) {
+      VSS_CHECK(!spread.hasValue() &&
+                spread.status().code() == ErrorCode::InvalidDomain);
+    } else {
+      VSS_CHECK(spread.hasValue());
+      if (spread) {
+        const Scalar expected =
+            (0.25 * 4.0 * degrees / (degrees - 2.0)) + 0.75 + 0.75;
+        VSS_CHECK(std::abs(spread.value() - expected) <= 1.0e-12 * expected);
+      }
+    }
+  }
 }
 
 void empiricalCdfAndMixtureLogDensity() {
@@ -345,6 +420,7 @@ void truncationAndIntervalLikelihoods() {
 } // namespace
 
 int main() {
+  mixtureMomentGrid();
   publicSignatures();
   empiricalCdfAndMixtureLogDensity();
   truncationAndIntervalLikelihoods();
@@ -359,3 +435,6 @@ int main() {
 // VSS-MATH-TRACEABILITY: C062 CASE-P09.truncation.limit
 // VSS-MATH-TRACEABILITY: C090 CASE-C090.censored-log-probability
 // VSS-MATH-TRACEABILITY: C090 CASE-C090.quantized-likelihood
+
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.mixture.variance
