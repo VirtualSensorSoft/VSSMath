@@ -264,7 +264,7 @@ void multivariateStudentScaleGrid() {
         }
         Scalar logDet = 0.0;
         for (Index k = 0U; k < rank; ++k) {
-          const Scalar eigenvalue = static_cast<Scalar>(k + 1U);
+          const auto eigenvalue = static_cast<Scalar>(k + 1U);
           logDet += std::log(eigenvalue);
           for (Index i = 0U; i < dimension; ++i) {
             for (Index j = 0U; j < dimension; ++j) {
@@ -300,7 +300,7 @@ void multivariateStudentScaleGrid() {
             const auto actual =
                 logLikelihood(law.value(), point.view(), probabilityPolicy());
             VSS_CHECK(actual.hasValue());
-            const Scalar r = static_cast<Scalar>(rank);
+            const auto r = static_cast<Scalar>(rank);
             const Scalar expected =
                 rank == 0U
                     ? 0.0
