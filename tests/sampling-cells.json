@@ -270,6 +270,9 @@
     "258": "joint_normal.dimension4.rank_one"
   },
   "composite": {
+    "0": "mixture.bernoulli",
+    "1": "convolution.bernoulli",
+    "2": "empirical.weighted_atoms",
     "240": "mixture.normal_components",
     "241": "convolution.normal_components"
   }
