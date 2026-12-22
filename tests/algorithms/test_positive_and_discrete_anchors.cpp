@@ -31,8 +31,18 @@ void checkDiscrete() {
       VSS_CHECK(v);
       if (!v)
         continue;
-      const Scalar mass = x == 0.0 ? 1.0 - p : x == 1.0 ? p : 0.0;
-      const Scalar cdf = x < 0.0 ? 0.0 : x < 1.0 ? 1.0 - p : 1.0;
+      Scalar mass = 0.0;
+      if (x == 0.0) {
+        mass = 1.0 - p;
+      } else if (x == 1.0) {
+        mass = p;
+      }
+      Scalar cdf = 0.0;
+      if (x >= 1.0) {
+        cdf = 1.0;
+      } else if (x >= 0.0) {
+        cdf = 1.0 - p;
+      }
       checkClose(v.value().density_or_mass, mass);
       checkClose(v.value().cdf, cdf);
       checkClose(v.value().survival, 1.0 - cdf);
