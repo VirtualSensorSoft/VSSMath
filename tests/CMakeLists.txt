@@ -242,6 +242,9 @@ vss_math_add_algorithm_test(test_skew_normal
 vss_math_add_algorithm_test(test_special_functions
                              algorithms/test_special_functions.cpp
                              math.probability.special_functions)
+vss_math_add_algorithm_test(test_continuous_convolution_quantiles
+                             algorithms/test_continuous_convolution_quantiles.cpp
+                             math.probability.continuous_convolution_quantiles)
 vss_math_add_algorithm_test(test_distributions
                              algorithms/test_distributions.cpp
                              math.probability.distributions)
