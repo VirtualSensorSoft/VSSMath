@@ -447,4 +447,52 @@ vss_math_add_algorithm_test(test_count_grids
                              algorithms/test_count_grids.cpp
                              math.probability.count_grids)
 
+vss_math_add_algorithm_test(test_normal_student_streams
+                             algorithms/test_normal_student_streams.cpp
+                             math.probability.normal_student.canonical_streams)
+set_tests_properties(math.probability.normal_student.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_positive_streams
+                             algorithms/test_positive_streams.cpp
+                             math.probability.positive.canonical_streams)
+set_tests_properties(math.probability.positive.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_skew_streams
+                             algorithms/test_skew_streams.cpp
+                             math.probability.skew_normal.canonical_streams)
+set_tests_properties(math.probability.skew_normal.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_continuous_streams
+                             algorithms/test_continuous_streams.cpp
+                             math.probability.continuous.canonical_streams)
+set_tests_properties(math.probability.continuous.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_fisher_streams
+                             algorithms/test_fisher_streams.cpp
+                             math.probability.fisher_f.canonical_streams)
+set_tests_properties(math.probability.fisher_f.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_bounded_streams
+                             algorithms/test_bounded_streams.cpp
+                             math.probability.bounded.canonical_streams)
+set_tests_properties(math.probability.bounded.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_location_scale_streams
+                             algorithms/test_location_scale_streams.cpp
+                             math.probability.location_scale.canonical_streams)
+set_tests_properties(math.probability.location_scale.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_truncated_streams
+                             algorithms/test_truncated_streams.cpp
+                             math.probability.truncated_normal.canonical_streams)
+set_tests_properties(math.probability.truncated_normal.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
 include("${CMAKE_CURRENT_SOURCE_DIR}/sampling-cells.cmake")
