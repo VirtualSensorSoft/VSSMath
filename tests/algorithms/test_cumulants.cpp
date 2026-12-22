@@ -253,33 +253,38 @@ void affineCumulantPipelineOracle() {
   const auto original = centralMomentsToCumulants(
       central(source, 0x0fU, MomentRepresentation::dense), dense, ample());
   VSS_CHECK(original);
-  if (!original)
+  if (!original) {
     return;
+  }
   const auto recovered =
       cumulantsToCentralMoments(original.value(), dense, ample());
   VSS_CHECK(recovered);
-  if (!recovered)
+  if (!recovered) {
     return;
+  }
   const Matrix map = matrix({{1, 2, 0}, {0, 1, -1}});
   const auto verify = [&](const Vector& offset) {
     const auto transformed = transformMoments(recovered.value(), map.view(),
                                               offset.view(), dense, ample());
     VSS_CHECK(transformed);
-    if (!transformed)
+    if (!transformed) {
       return;
+    }
     const auto cumulants =
         centralMomentsToCumulants(transformed.value(), dense, ample());
     VSS_CHECK(cumulants);
-    if (!cumulants)
+    if (!cumulants) {
       return;
+    }
     std::array<std::array<Scalar, 2>, 4> y{};
     std::array<Scalar, 2> mean{};
     for (Index row = 0; row < 4U; ++row) {
       for (Index col = 0; col < 2U; ++col) {
-        y[row][col] = offset.at(col);
-        for (Index k = 0; k < 3U; ++k)
-          y[row][col] += map.at(col, k) * source.at(row, k);
-        mean[col] += y[row][col] / 4.0;
+        y.at(row).at(col) = offset.at(col);
+        for (Index k = 0; k < 3U; ++k) {
+          y.at(row).at(col) += map.at(col, k) * source.at(row, k);
+        }
+        mean.at(col) += y.at(row).at(col) / 4.0;
       }
     }
     const auto centralReference = [&](unsigned tuple, unsigned order) {
@@ -288,7 +293,7 @@ void affineCumulantPipelineOracle() {
         Scalar product = 1.0;
         for (unsigned k = 0; k < order; ++k) {
           const unsigned col = (tuple >> (order - 1U - k)) & 1U;
-          product *= observation[col] - mean[col];
+          product *= observation.at(col) - mean.at(col);
         }
         total += product / 4.0;
       }
@@ -303,10 +308,13 @@ void affineCumulantPipelineOracle() {
       for (unsigned tuple = 0; tuple < (1U << order); ++tuple) {
         const Scalar expectedCentral =
             order == 1U ? 0.0 : centralReference(tuple, order);
-        Scalar expectedCumulant = order == 1U ? mean[tuple] : expectedCentral;
+        Scalar expectedCumulant =
+            order == 1U ? mean.at(tuple) : expectedCentral;
         if (order == 4U) {
-          const unsigned a = (tuple >> 3U) & 1U, b = (tuple >> 2U) & 1U;
-          const unsigned c = (tuple >> 1U) & 1U, d = tuple & 1U;
+          const unsigned a = (tuple >> 3U) & 1U;
+          const unsigned b = (tuple >> 2U) & 1U;
+          const unsigned c = (tuple >> 1U) & 1U;
+          const unsigned d = tuple & 1U;
           const auto cov = [&](unsigned i, unsigned j) {
             return centralReference(2U * i + j, 2U);
           };
@@ -318,8 +326,8 @@ void affineCumulantPipelineOracle() {
       }
     }
     if (offset.at(0U) == 3.0 && offset.at(1U) == -2.0) {
-      close(mean[0], 5.0);
-      close(mean[1], -7.0 / 4.0);
+      close(mean.at(0U), 5.0);
+      close(mean.at(1U), -7.0 / 4.0);
       close(kt[2U].values.at(1U), 15.0 / 8.0);
       close(kt[3U].values.at(3U), -45.0 / 16.0);
     }
