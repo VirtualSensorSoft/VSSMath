@@ -517,7 +517,7 @@ void strictCalibrationEvidence() {
   VSS_CHECK(!validateEstimatorDiagnostics(d, evidence).hasValue());
   d.sampling_error.reset();
   VSS_CHECK(validateEstimatorDiagnostics(d, evidence).hasValue());
-  evidence.norm = static_cast<DiagnosticNorm>(-1);
+  evidence.norm = static_cast<DiagnosticNorm>(255);
   VSS_CHECK(!validateEstimatorDiagnostics(d, evidence).hasValue());
 }
 
