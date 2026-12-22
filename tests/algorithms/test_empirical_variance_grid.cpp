@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <optional>
 #include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/probability/Distribution.hpp>
@@ -14,9 +16,14 @@ namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
 
-constexpr ProbabilityPolicy policy{
-    {1e-13, 1e-13, 1000U, 10000U, std::nullopt}, 10000U, 2e-9};
-constexpr Limits limits{16U, 1024U, 100U};
+constexpr ProbabilityPolicy policy{.iteration = {.abs = 1e-13,
+                                                 .rel = 1e-13,
+                                                 .max_iterations = 1000U,
+                                                 .max_evaluations = 10000U,
+                                                 .bracket = std::nullopt},
+                                   .max_draws = 10000U,
+                                   .abs_log_error = 2e-9};
+constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
 
 void empiricalVarianceRegimes() {
   constexpr std::array<Scalar, 4> base{-2.0, -2.0, 1.0, 5.0};
@@ -32,15 +39,15 @@ void empiricalVarianceRegimes() {
         long double total = 0.0L;
         long double weighted = 0.0L;
         for (Index i = 0; i < values.size(); ++i) {
-          values[i] = offset + scale * base[i];
-          total += masses[i];
-          weighted += static_cast<long double>(masses[i]) * values[i];
+          values.at(i) = offset + (scale * base.at(i));
+          total += masses.at(i);
+          weighted += static_cast<long double>(masses.at(i)) * values.at(i);
         }
         const long double center = weighted / total;
         long double sum = 0.0L;
         for (Index i = 0; i < values.size(); ++i) {
-          const long double d = values[i] - center;
-          sum += masses[i] * d * d;
+          const long double d = values.at(i) - center;
+          sum += masses.at(i) * d * d;
         }
         const auto x = ConstVectorView::create(values, values.size());
         const auto w = ConstVectorView::create(masses, masses.size());
@@ -60,8 +67,10 @@ void empiricalVarianceRegimes() {
           VSS_CHECK(std::abs(actual.value() - reference) <=
                     1e-12 * (1.0 + std::abs(reference)));
         }
-        const auto capped =
-            variance(law.value(), policy, {16U, sizeof(Scalar) - 1U, 100U});
+        const auto capped = variance(law.value(), policy,
+                                     {.elements = 16U,
+                                      .bytes = sizeof(Scalar) - 1U,
+                                      .evaluations = 100U});
         VSS_CHECK(!capped &&
                   capped.status().code() == ErrorCode::ResourceLimit);
       }
