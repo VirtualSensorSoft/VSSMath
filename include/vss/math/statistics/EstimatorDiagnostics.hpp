@@ -1,9 +1,9 @@
 #ifndef VSS_MATH_STATISTICS_ESTIMATOR_DIAGNOSTICS_HPP
 #define VSS_MATH_STATISTICS_ESTIMATOR_DIAGNOSTICS_HPP
 
+#include <optional>
 #include <span>
 #include <string>
-#include <optional>
 #include <vss/math/statistics/Moments.hpp>
 
 namespace vss::math::statistics {
