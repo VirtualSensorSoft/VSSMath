@@ -272,6 +272,9 @@ vss_math_add_algorithm_test(test_composite_construction_grid
 vss_math_add_algorithm_test(test_nonideal_observations
                              algorithms/test_nonideal_observations.cpp
                              math.probability.nonideal_observations)
+vss_math_add_algorithm_test(test_empirical_mean_grid
+                             algorithms/test_empirical_mean_grid.cpp
+                             math.probability.empirical_mean_grid)
 vss_math_add_algorithm_test(test_moment_bounds
                              algorithms/test_moment_bounds.cpp
                              math.probability.moment_bounds)
