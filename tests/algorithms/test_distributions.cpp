@@ -100,6 +100,53 @@ void triangularSubnormalLogTails() {
   }
 }
 
+void normalEndpointLogTails() {
+  const auto law = normal(0.0, 1.0);
+  VSS_CHECK(law.hasValue());
+  if (!law) {
+    return;
+  }
+  constexpr Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  for (const Scalar x : {-infinity, -40.0, 0.0, 40.0, infinity}) {
+    const auto value = evaluate(law.value(), x, policy());
+    VSS_CHECK(value.hasValue());
+    if (!value) {
+      continue;
+    }
+    if (std::isinf(x)) {
+      const bool lower = x < 0.0;
+      VSS_CHECK(value.value().density_or_mass == 0.0);
+      VSS_CHECK(value.value().log_density_or_mass == -infinity);
+      VSS_CHECK(value.value().cdf == (lower ? 0.0 : 1.0));
+      VSS_CHECK(value.value().survival == (lower ? 1.0 : 0.0));
+      VSS_CHECK(value.value().log_tails.log_cdf == (lower ? -infinity : 0.0));
+      VSS_CHECK(value.value().log_tails.log_survival ==
+                (lower ? 0.0 : -infinity));
+      continue;
+    }
+    const Scalar logDensity =
+        (-0.5 * (x * x)) - (0.5 * std::log(2.0 * std::numbers::pi));
+    VSS_CHECK(std::abs(value.value().log_density_or_mass - logDensity) <
+              2.0e-12);
+    if (x == 0.0) {
+      VSS_CHECK(value.value().cdf == 0.5 && value.value().survival == 0.5);
+      VSS_CHECK(std::abs(value.value().density_or_mass -
+                         (1.0 / std::sqrt(2.0 * std::numbers::pi))) < 1.0e-14);
+    } else {
+      // Mills-ratio expansion at 40, with the first omitted term below 3e-15.
+      constexpr Scalar inverseSquare = 1.0 / 1600.0;
+      const Scalar correction = 1.0 - inverseSquare +
+                                (3.0 * inverseSquare * inverseSquare) -
+                                (15.0 * std::pow(inverseSquare, 3)) +
+                                (105.0 * std::pow(inverseSquare, 4));
+      const Scalar logTail = logDensity - std::log(40.0) + std::log(correction);
+      const Scalar actual = x < 0.0 ? value.value().log_tails.log_cdf
+                                    : value.value().log_tails.log_survival;
+      VSS_CHECK(std::abs(actual - logTail) < 2.0e-11);
+    }
+  }
+}
+
 void boundedLogTails() {
   const Scalar infinity = std::numeric_limits<Scalar>::infinity();
   const auto compare = [infinity](Scalar actual, long double probability) {
@@ -2006,53 +2053,6 @@ void c059QuantileRegimes() {
 }
 
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.evaluate-endpoints
-void normalEndpointLogTails() {
-  const auto law = normal(0.0, 1.0);
-  VSS_CHECK(law.hasValue());
-  if (!law) {
-    return;
-  }
-  constexpr Scalar infinity = std::numeric_limits<Scalar>::infinity();
-  for (const Scalar x : {-infinity, -40.0, 0.0, 40.0, infinity}) {
-    const auto value = evaluate(law.value(), x, policy());
-    VSS_CHECK(value.hasValue());
-    if (!value) {
-      continue;
-    }
-    if (std::isinf(x)) {
-      const bool lower = x < 0.0;
-      VSS_CHECK(value.value().density_or_mass == 0.0);
-      VSS_CHECK(value.value().log_density_or_mass == -infinity);
-      VSS_CHECK(value.value().cdf == (lower ? 0.0 : 1.0));
-      VSS_CHECK(value.value().survival == (lower ? 1.0 : 0.0));
-      VSS_CHECK(value.value().log_tails.log_cdf == (lower ? -infinity : 0.0));
-      VSS_CHECK(value.value().log_tails.log_survival ==
-                (lower ? 0.0 : -infinity));
-      continue;
-    }
-    const Scalar logDensity =
-        (-0.5 * (x * x)) - (0.5 * std::log(2.0 * std::numbers::pi));
-    VSS_CHECK(std::abs(value.value().log_density_or_mass - logDensity) <
-              2.0e-12);
-    if (x == 0.0) {
-      VSS_CHECK(value.value().cdf == 0.5 && value.value().survival == 0.5);
-      VSS_CHECK(std::abs(value.value().density_or_mass -
-                         (1.0 / std::sqrt(2.0 * std::numbers::pi))) < 1.0e-14);
-    } else {
-      // Mills-ratio expansion at 40, with the first omitted term below 3e-15.
-      constexpr Scalar inverseSquare = 1.0 / 1600.0;
-      const Scalar correction = 1.0 - inverseSquare +
-                                (3.0 * inverseSquare * inverseSquare) -
-                                (15.0 * std::pow(inverseSquare, 3)) +
-                                (105.0 * std::pow(inverseSquare, 4));
-      const Scalar logTail = logDensity - std::log(40.0) + std::log(correction);
-      const Scalar actual = x < 0.0 ? value.value().log_tails.log_cdf
-                                    : value.value().log_tails.log_survival;
-      VSS_CHECK(std::abs(actual - logTail) < 2.0e-11);
-    }
-  }
-}
-
 void c059SupportEndpointRegimes() {
   const auto infinity = std::numeric_limits<Scalar>::infinity();
   struct EndpointCase final {
@@ -2296,6 +2296,7 @@ int main() {
     positiveNormalTruncationMass();
     discreteLogTailEndpoints();
     boundedLogTails();
+    normalEndpointLogTails();
     triangularSubnormalLogTails();
     narrowTruncatedVariance();
     factoriesAcceptNominalFamilies();
@@ -2312,7 +2313,6 @@ int main() {
     c059NormalRawMomentAcceptance();
     c059RawMomentRegimesAcceptance();
     c059QuantileRegimes();
-    normalEndpointLogTails();
     c059SupportEndpointRegimes();
     convolutionRegimes();
     familyQuantileMomentAndReplayGrid();
