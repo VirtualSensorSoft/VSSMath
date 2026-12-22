@@ -158,6 +158,9 @@ vss_math_add_algorithm_test(test_interpolation
                              algorithms/test_interpolation.cpp
                              math.interpolation)
 vss_math_add_algorithm_test(test_roots algorithms/test_roots.cpp math.roots)
+vss_math_add_algorithm_test(test_vector_root_reference
+                             algorithms/test_vector_root_reference.cpp
+                             math.roots.vector_reference)
 vss_math_add_algorithm_test(test_integration
                              algorithms/test_integration.cpp
                              math.integration)
