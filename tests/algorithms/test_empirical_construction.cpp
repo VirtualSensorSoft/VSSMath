@@ -58,6 +58,19 @@ void empiricalConstructionBoundaries() {
                                                  : ErrorCode::NonFiniteInput));
     }
   }
+  for (const Scalar invalid : {std::numeric_limits<Scalar>::infinity(),
+                               std::numeric_limits<Scalar>::quiet_NaN()}) {
+    const std::array<Scalar, 3> invalidAtoms{2.0, invalid, 2.0};
+    const auto view =
+        ConstVectorView::create(invalidAtoms, invalidAtoms.size());
+    VSS_CHECK(view);
+    if (view) {
+      // A zero weight does not make a nonfinite observation valid.
+      const auto rejected = empirical(view.value(), masses.value(), limits);
+      VSS_CHECK(!rejected &&
+                rejected.status().code() == ErrorCode::NonFiniteInput);
+    }
+  }
   constexpr std::array<Scalar, 3> zeroWeights{0.0, 0.0, 0.0};
   const auto zeros = ConstVectorView::create(zeroWeights, zeroWeights.size());
   VSS_CHECK(zeros);
