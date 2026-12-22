@@ -101,6 +101,54 @@ void triangularSubnormalLogTails() {
   }
 }
 
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.evaluate-endpoints
+void normalEndpointLogTails() {
+  const auto law = normal(0.0, 1.0);
+  VSS_CHECK(law.hasValue());
+  if (!law) {
+    return;
+  }
+  constexpr Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  for (const Scalar x : {-infinity, -40.0, 0.0, 40.0, infinity}) {
+    const auto value = evaluate(law.value(), x, policy());
+    VSS_CHECK(value.hasValue());
+    if (!value) {
+      continue;
+    }
+    if (std::isinf(x)) {
+      const bool lower = x < 0.0;
+      VSS_CHECK(value.value().density_or_mass == 0.0);
+      VSS_CHECK(value.value().log_density_or_mass == -infinity);
+      VSS_CHECK(value.value().cdf == (lower ? 0.0 : 1.0));
+      VSS_CHECK(value.value().survival == (lower ? 1.0 : 0.0));
+      VSS_CHECK(value.value().log_tails.log_cdf == (lower ? -infinity : 0.0));
+      VSS_CHECK(value.value().log_tails.log_survival ==
+                (lower ? 0.0 : -infinity));
+      continue;
+    }
+    const Scalar logDensity =
+        (-0.5 * (x * x)) - (0.5 * std::log(2.0 * std::numbers::pi));
+    VSS_CHECK(std::abs(value.value().log_density_or_mass - logDensity) <
+              2.0e-12);
+    if (x == 0.0) {
+      VSS_CHECK(value.value().cdf == 0.5 && value.value().survival == 0.5);
+      VSS_CHECK(std::abs(value.value().density_or_mass -
+                         (1.0 / std::sqrt(2.0 * std::numbers::pi))) < 1.0e-14);
+    } else {
+      // Mills-ratio expansion at 40, with the first omitted term below 3e-15.
+      constexpr Scalar inverseSquare = 1.0 / 1600.0;
+      const Scalar correction = 1.0 - inverseSquare +
+                                (3.0 * inverseSquare * inverseSquare) -
+                                (15.0 * std::pow(inverseSquare, 3)) +
+                                (105.0 * std::pow(inverseSquare, 4));
+      const Scalar logTail = logDensity - std::log(40.0) + std::log(correction);
+      const Scalar actual = x < 0.0 ? value.value().log_tails.log_cdf
+                                    : value.value().log_tails.log_survival;
+      VSS_CHECK(std::abs(actual - logTail) < 2.0e-11);
+    }
+  }
+}
+
 void boundedLogTails() {
   const Scalar infinity = std::numeric_limits<Scalar>::infinity();
   const auto compare = [infinity](Scalar actual, long double probability) {
@@ -162,6 +210,74 @@ void boundedLogTails() {
               (static_cast<long double>(x) - lower) / width);
       compare(result.value().log_tails.log_survival,
               (static_cast<long double>(upper) - x) / width);
+    }
+  }
+}
+
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.mean
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.variance
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.finite-convolution.mean
+void independentSumMomentBoundaries() {
+  constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
+  const std::array<Scalar, 3> values{-2.0, 1.0, 1.0};
+  const std::array<Scalar, 3> weights{1.0, 2.0, 1.0};
+  const auto observations = ConstVectorView::create(values, values.size());
+  const auto masses = ConstVectorView::create(weights, weights.size());
+  VSS_CHECK(observations.hasValue() && masses.hasValue());
+  if (!observations || !masses) {
+    return;
+  }
+  const auto empiricalLaw =
+      empirical(observations.value(), masses.value(), limits);
+  VSS_CHECK(empiricalLaw.hasValue());
+  if (!empiricalLaw) {
+    return;
+  }
+  const auto center = mean(empiricalLaw.value(), policy(), limits);
+  VSS_CHECK(center.hasValue());
+  if (center) {
+    VSS_CHECK(std::abs(center.value() - 0.25) < 1.0e-14);
+  }
+  const std::array<Distribution, 2> terms{empiricalLaw.value(),
+                                          empiricalLaw.value()};
+  const auto sum = finiteConvolution(terms, policy());
+  VSS_CHECK(sum.hasValue());
+  if (sum) {
+    const auto sumMean = mean(sum.value(), policy(), limits);
+    const auto sumVariance = variance(sum.value(), policy(), limits);
+    VSS_CHECK(sumMean.hasValue() && sumVariance.hasValue());
+    if (sumMean && sumVariance) {
+      // Each independent law has masses 1/4 at -2 and 3/4 at 1.
+      VSS_CHECK(std::abs(sumMean.value() - 0.5) < 1.0e-14);
+      VSS_CHECK(std::abs(sumVariance.value() - 3.375) < 1.0e-14);
+    }
+  }
+  // Student-t components exercise moment existence through the supported
+  // mixture API. General Student-t convolution is not a supported factory.
+  const auto gaussian = normal(0.0, 1.0);
+  const auto finiteMean = studentT(2.0, 0.0, 1.0);
+  const auto noMean = studentT(1.0, 0.0, 1.0);
+  VSS_CHECK(gaussian.hasValue() && finiteMean.hasValue() && noMean.hasValue());
+  if (gaussian && finiteMean && noMean) {
+    const std::array<WeightedLaw, 2> varianceTerms{
+        {{.law = gaussian.value(), .weight = 1.0},
+         {.law = finiteMean.value(), .weight = 1.0}}};
+    const auto infiniteVariance = mixture(varianceTerms, policy());
+    VSS_CHECK(infiniteVariance.hasValue());
+    if (infiniteVariance) {
+      VSS_CHECK(mean(infiniteVariance.value(), policy(), limits).hasValue());
+      VSS_CHECK(variance(infiniteVariance.value(), policy(), limits)
+                    .status()
+                    .code() == ErrorCode::InvalidDomain);
+    }
+    const std::array<WeightedLaw, 2> meanTerms{
+        {{.law = gaussian.value(), .weight = 1.0},
+         {.law = noMean.value(), .weight = 1.0}}};
+    const auto undefined = mixture(meanTerms, policy());
+    VSS_CHECK(undefined.hasValue());
+    if (undefined) {
+      VSS_CHECK(mean(undefined.value(), policy(), limits).status().code() ==
+                ErrorCode::InvalidDomain);
     }
   }
 }
@@ -2256,6 +2372,49 @@ void c059QuantileRegimes() {
   VSS_CHECK(exhausted.status().code() == ErrorCode::NoConvergence);
 }
 
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.S02.quantile-regimes
+void quantilePolicyAndTailBoundaries() {
+  const auto law = normal(0.0, 1.0);
+  VSS_CHECK(law.hasValue());
+  if (!law) {
+    return;
+  }
+  constexpr Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  constexpr Scalar nan = std::numeric_limits<Scalar>::quiet_NaN();
+  for (const Scalar invalid : {-0.01, 1.01, -infinity, infinity, nan}) {
+    const auto result = quantile(law.value(), invalid, policy());
+    VSS_CHECK(!result.hasValue());
+    const auto expected = std::isfinite(invalid) ? ErrorCode::InvalidDomain
+                                                 : ErrorCode::NonFiniteInput;
+    VSS_CHECK(result.status().code() == expected);
+  }
+  auto invalidPolicy = policy();
+  invalidPolicy.iteration.abs = 0.0;
+  VSS_CHECK(quantile(law.value(), 0.5, invalidPolicy).status().code() ==
+            ErrorCode::InvalidTolerance);
+  auto noWork = policy();
+  noWork.iteration.max_evaluations = 0U;
+  VSS_CHECK(quantile(law.value(), 0.5, noWork).status().code() ==
+            ErrorCode::InvalidDomain);
+  for (const Scalar p : {0x1p-12, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0 - 0x1p-12}) {
+    const auto result = quantile(law.value(), p, policy());
+    VSS_CHECK(result.hasValue());
+    if (!result) {
+      continue;
+    }
+    const Scalar tail =
+        0.5 * std::erfc(std::abs(result.value()) / std::numbers::sqrt2);
+    const Scalar target = std::min(p, 1.0 - p);
+    VSS_CHECK(std::abs(std::log(tail) - std::log(target)) < 2.0e-9);
+    const Scalar lower = std::abs(result.value()) - 1.0e-8;
+    const Scalar upper = std::abs(result.value()) + 1.0e-8;
+    if (lower >= 0.0) {
+      VSS_CHECK(0.5 * std::erfc(lower / std::numbers::sqrt2) >= target);
+      VSS_CHECK(0.5 * std::erfc(upper / std::numbers::sqrt2) <= target);
+    }
+  }
+}
+
 void c059SupportEndpointRegimes() {
   const auto infinity = std::numeric_limits<Scalar>::infinity();
   struct EndpointCase final {
@@ -2560,8 +2719,10 @@ int main() {
     positiveNormalTruncationMass();
     discreteLogTailEndpoints();
     boundedLogTails();
+    normalEndpointLogTails();
     triangularSubnormalLogTails();
     narrowTruncatedVariance();
+    independentSumMomentBoundaries();
     factoriesAcceptNominalFamilies();
     factoriesRejectInvalidParameters();
     compositeConstructionBoundaries();
@@ -2578,6 +2739,7 @@ int main() {
     empiricalQuantileGrid();
     c059RawMomentRegimesAcceptance();
     c059QuantileRegimes();
+    quantilePolicyAndTailBoundaries();
     c059SupportEndpointRegimes();
     mixtureEvaluationGrid();
     convolutionEvaluationGrid();
