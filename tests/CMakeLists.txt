@@ -245,6 +245,9 @@ vss_math_add_algorithm_test(test_special_functions
 vss_math_add_algorithm_test(test_distributions
                              algorithms/test_distributions.cpp
                              math.probability.distributions)
+vss_math_add_algorithm_test(test_mixture_quantiles
+                             algorithms/test_mixture_quantiles.cpp
+                             math.probability.mixture_quantiles)
 vss_math_add_algorithm_test(test_discrete_grids
                              algorithms/test_discrete_grids.cpp
                              math.probability.discrete_grids)
