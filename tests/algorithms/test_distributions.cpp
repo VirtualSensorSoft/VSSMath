@@ -2713,7 +2713,89 @@ void fisherGrid() {
 }
 } // namespace
 
+namespace {
+void scalarMomentAnchors() {
+  constexpr Limits limits{16U, 1024U, 1000U};
+  const auto infinity = std::numeric_limits<Scalar>::infinity();
+  struct Fixture {
+    Result<Distribution> law;
+    Scalar center;
+    Scalar variance;
+  };
+  const std::array<Fixture, 10> fixtures{{
+      {skewNormal(0.0, 1.0, 1.0), 1.0 / std::sqrt(std::numbers::pi),
+       1.0 - 1.0 / std::numbers::pi},
+      {skewNormal(0.0, 1.0, -1.0), -1.0 / std::sqrt(std::numbers::pi),
+       1.0 - 1.0 / std::numbers::pi},
+      {uniform(0.0, 2.0), 1.0, 1.0 / 3.0},
+      {triangular(0.0, 1.0, 2.0), 1.0, 1.0 / 6.0},
+      {truncatedNormal(0.0, 1.0, 0.0, infinity),
+       std::sqrt(2.0 / std::numbers::pi), 1.0 - 2.0 / std::numbers::pi},
+      {bernoulli(0.25), 0.25, 3.0 / 16.0},
+      {binomial(4U, 0.25), 1.0, 0.75},
+      {poisson(2.0), 2.0, 2.0},
+      {negativeBinomial(2.0, 0.5), 2.0, 4.0},
+      {chiSquare(4.0), 4.0, 8.0},
+  }};
+  const auto check = [&](const Fixture& fixture) {
+    VSS_CHECK(fixture.law.hasValue());
+    if (!fixture.law) {
+      return;
+    }
+    const auto m = mean(fixture.law.value(), policy(), limits);
+    const auto v = variance(fixture.law.value(), policy(), limits);
+    VSS_CHECK(m.hasValue() && v.hasValue());
+    if (m && v) {
+      VSS_CHECK(std::abs(m.value() - fixture.center) <= 2.0e-9);
+      VSS_CHECK(std::abs(v.value() - fixture.variance) <= 2.0e-9);
+    }
+  };
+  for (const auto& fixture : fixtures) {
+    check(fixture);
+  }
+  check({fisherF(4.0, 6.0), 1.5, 4.5});
+  const auto fisherBoundary = fisherF(2.0, 4.0);
+  VSS_CHECK(fisherBoundary.hasValue());
+  if (fisherBoundary) {
+    const auto m = mean(fisherBoundary.value(), policy(), limits);
+    VSS_CHECK(m.hasValue() && m.value() == 2.0);
+    VSS_CHECK(
+        variance(fisherBoundary.value(), policy(), limits).status().code() ==
+        ErrorCode::InvalidDomain);
+  }
+  const auto undefined = studentT(1.0, 0.0, 1.0);
+  VSS_CHECK(undefined.hasValue());
+  if (undefined) {
+    VSS_CHECK(mean(undefined.value(), policy(), limits).status().code() ==
+              ErrorCode::InvalidDomain);
+  }
+  const auto boundary = studentT(2.0, 3.0, 1.0);
+  VSS_CHECK(boundary.hasValue());
+  if (boundary) {
+    const auto m = mean(boundary.value(), policy(), limits);
+    VSS_CHECK(m.hasValue() && m.value() == 3.0);
+    VSS_CHECK(variance(boundary.value(), policy(), limits).status().code() ==
+              ErrorCode::InvalidDomain);
+  }
+  const auto huge = normal(1.0e150, 1.0);
+  VSS_CHECK(huge.hasValue());
+  if (huge) {
+    const auto m = mean(huge.value(), policy(), limits);
+    const auto v = variance(huge.value(), policy(), limits);
+    VSS_CHECK(m.hasValue() && m.value() == 1.0e150);
+    VSS_CHECK(v.hasValue() && v.value() == 1.0);
+  }
+  const auto overflow = lognormal(0.0, 40.0);
+  VSS_CHECK(overflow.hasValue());
+  if (overflow) {
+    VSS_CHECK(variance(overflow.value(), policy(), limits).status().code() ==
+              ErrorCode::NonFiniteResult);
+  }
+}
+} // namespace
+
 int main() {
+  scalarMomentAnchors();
   fisherGrid();
   try {
     positiveNormalTruncationMass();
