@@ -269,6 +269,9 @@ vss_math_add_algorithm_test(test_logistic_evaluation_grid
 vss_math_add_algorithm_test(test_mixture_quantiles
                              algorithms/test_mixture_quantiles.cpp
                              math.probability.mixture_quantiles)
+vss_math_add_algorithm_test(test_positive_and_discrete_anchors
+                             algorithms/test_positive_and_discrete_anchors.cpp
+                             math.probability.positive_and_discrete_anchors)
 vss_math_add_algorithm_test(test_discrete_grids
                              algorithms/test_discrete_grids.cpp
                              math.probability.discrete_grids)
