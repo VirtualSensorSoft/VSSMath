@@ -446,7 +446,7 @@ void summaryWeightAndSpreadCases() {
       VSS_CHECK(result->variance_status.view()[1U] == ErrorCode::None);
       for (Index q = 0U; q < probabilities.size(); ++q) {
         const std::array<Scalar, 5U> expected{-2.0, -2.0, 2.0, 2.0, 6.0};
-        checkNear(result->quantiles.at(0U, q), expected[q]);
+        checkNear(result->quantiles.at(0U, q), expected.at(q));
         checkNear(result->quantiles.at(1U, q), 4.0);
       }
     }
