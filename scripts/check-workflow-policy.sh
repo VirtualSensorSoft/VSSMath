@@ -178,5 +178,6 @@ if grep -Eq 'test[_ -]result cache|cache.*ctest|ctest.*cache' "$workflow"; then
   fail 'test results must never be cached'
 fi
 
+require_workflow_text "github.ref == 'refs/heads/main' && github.sha || 'shared'" 'canonical main pushes must retain separate qualification runs per revision'
 if [[ "$failed" -ne 0 ]]; then exit 1; fi
 printf '%s\n' 'Workflow policy checks passed.'
