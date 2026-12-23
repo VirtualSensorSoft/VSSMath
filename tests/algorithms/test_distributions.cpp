@@ -475,6 +475,31 @@ void compositeConstructionBoundaries() {
   }
 }
 
+void varianceRejectsInvalidPolicyAndExhaustedWork() {
+  const auto normalLaw = normal(0.0, 1.0);
+  const auto truncatedLaw = truncatedNormal(0.0, 1.0, -1.0, 2.0);
+  VSS_CHECK(normalLaw.hasValue() && truncatedLaw.hasValue());
+  if (!normalLaw || !truncatedLaw) {
+    return;
+  }
+  constexpr Limits limits{
+      .elements = 128U, .bytes = 8192U, .evaluations = 10000U};
+  auto invalid = policy();
+  invalid.iteration.abs = 0.0;
+  const auto bad = variance(normalLaw.value(), invalid, limits);
+  VSS_CHECK(!bad && bad.status().code() == ErrorCode::InvalidTolerance);
+
+  auto noWork = policy();
+  noWork.iteration.max_evaluations = 0U;
+  const auto exhausted = variance(truncatedLaw.value(), noWork, limits);
+  VSS_CHECK(!exhausted &&
+            exhausted.status().code() == ErrorCode::ResourceLimit);
+  const auto noBudget =
+      variance(truncatedLaw.value(), policy(),
+               Limits{.elements = 128U, .bytes = 8192U, .evaluations = 0U});
+  VSS_CHECK(!noBudget && noBudget.status().code() == ErrorCode::ResourceLimit);
+}
+
 void factoriesRejectInvalidParameters() {
   VSS_CHECK(normal(0.0, 0.0).status().code() == ErrorCode::InvalidDomain);
   VSS_CHECK(studentT(0.0, 0.0, 1.0).status().code() ==
@@ -2883,6 +2908,7 @@ int main() {
     narrowTruncatedVariance();
     independentSumMomentBoundaries();
     factoriesAcceptNominalFamilies();
+    varianceRejectsInvalidPolicyAndExhaustedWork();
     factoriesRejectInvalidParameters();
     compositeConstructionBoundaries();
     evaluateNominalLawAnchors();
