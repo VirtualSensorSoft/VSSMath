@@ -275,6 +275,11 @@ vss_math_add_algorithm_test(test_truncated_normal
 vss_math_add_algorithm_test(test_mixture_moment_boundaries
                              algorithms/test_mixture_moment_boundaries.cpp
                              math.probability.mixture_moment_boundaries)
+vss_math_add_algorithm_test(test_composite_constructor_streams
+                             algorithms/test_composite_constructor_streams.cpp
+                             math.probability.composite.deterministic_streams)
+set_tests_properties(math.probability.composite.deterministic_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
 vss_math_add_algorithm_test(test_composite
                              algorithms/test_composite.cpp
                              math.probability.composite)
