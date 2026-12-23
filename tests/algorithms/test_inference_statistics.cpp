@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <random>
 #include <string>
 #include <type_traits>
@@ -12,6 +13,7 @@
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
 #include <vss/math/Matrix.hpp>
+#include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/SampleView.hpp>
 #include <vss/math/Vector.hpp>
@@ -598,6 +600,135 @@ void goodnessCalibrationRefitsObservedAndEveryReplicate() {
   VSS_CHECK(failedCalls == 1U);
 }
 
+void andersonDarlingCalibrationMatchesIndependentReferences() {
+  constexpr Limits limits{
+      .elements = 128U, .bytes = 16384U, .evaluations = 1000U};
+  Matrix rows(2U, 1U);
+  rows.at(0U, 0U) = 0.25;
+  rows.at(1U, 0U) = 0.75;
+  const SampleView sample{
+      .rows = rows.view(), .observation_shape = {}, .valid = {}};
+  const auto uniform = probability::uniform(0.0, 1.0);
+  VSS_CHECK(uniform.hasValue());
+  if (!uniform) {
+    return;
+  }
+  constexpr Index replicates = 16U;
+  Index calls = 0U;
+  const GoodnessCalibration calibration{.statistic_only = false,
+                                        .replicates = replicates,
+                                        .refit_law = [&calls](ConstVectorView) {
+                                          ++calls;
+                                          return probability::uniform(0.0, 1.0);
+                                        }};
+  probability::Rng rng(551U);
+  const auto result =
+      andersonDarling(sample, uniform.value(), calibration, rng, limits);
+  VSS_CHECK(result.hasValue());
+  VSS_CHECK(calls == replicates + 1U);
+  if (!result) {
+    return;
+  }
+  // Independent continuous AD formula, replaying the specified uniform stream.
+  const auto uniformAd = [](Scalar a, Scalar b) {
+    if (b < a) {
+      std::swap(a, b);
+    }
+    return -2.0 - (0.5 * (std::log(a) + std::log1p(-b))) -
+           (1.5 * (std::log(b) + std::log1p(-a)));
+  };
+  const Scalar observed = uniformAd(0.25, 0.75);
+  const ProbabilityPolicy samplingPolicy{.iteration = {.abs = 1.0e-13,
+                                                       .rel = 1.0e-11,
+                                                       .max_iterations = 4096U,
+                                                       .max_evaluations = 4096U,
+                                                       .bracket = std::nullopt},
+                                         .max_draws = 1U,
+                                         .abs_log_error = 1.0e-11};
+  probability::Rng replay(551U);
+  Index exceedances = 0U;
+  for (Index b = 0U; b < replicates; ++b) {
+    const auto x = probability::sample(uniform.value(), replay, samplingPolicy);
+    const auto y = probability::sample(uniform.value(), replay, samplingPolicy);
+    VSS_CHECK(x.hasValue() && y.hasValue());
+    if (!x || !y) {
+      return;
+    }
+    exceedances += uniformAd(x.value(), y.value()) >= observed ? 1U : 0U;
+  }
+  const Scalar expectedP = static_cast<Scalar>(1U + exceedances) /
+                           static_cast<Scalar>(1U + replicates);
+  VSS_CHECK(std::abs(result.value().statistic - observed) < 1.0e-12);
+  VSS_CHECK(result.value().p_value == expectedP);
+  VSS_CHECK(result.value().calibration_method ==
+            "approximate_composite_bootstrap");
+  VSS_CHECK(rng.next() == replay.next());
+
+  const auto bernoulli = probability::bernoulli(0.5);
+  VSS_CHECK(bernoulli.hasValue());
+  if (!bernoulli) {
+    return;
+  }
+  rows.at(0U, 0U) = 0.0;
+  rows.at(1U, 0U) = 1.0;
+  Index discreteCalls = 0U;
+  const GoodnessCalibration fitted{
+      .statistic_only = false,
+      .replicates = replicates,
+      .refit_law = [&discreteCalls](ConstVectorView values) {
+        ++discreteCalls;
+        return probability::bernoulli((values.at(0U) + values.at(1U)) / 2.0);
+      }};
+  probability::Rng discreteRng(42U);
+  const auto discrete =
+      andersonDarling(sample, bernoulli.value(), fitted, discreteRng, limits);
+  VSS_CHECK(discrete.hasValue());
+  VSS_CHECK(discreteCalls == replicates + 1U);
+  // Enumerate all four ordered Bernoulli samples. Refitting gives p=k/2,
+  // so the right-CDF discrepancy is zero in every case, including point
+  // masses. Inclusive ties therefore give (1+B)/(1+B) = 1.
+  for (const Scalar a : {0.0, 1.0}) {
+    for (const Scalar b : {0.0, 1.0}) {
+      rows.at(0U, 0U) = a;
+      rows.at(1U, 0U) = b;
+      const auto law = probability::bernoulli((a + b) / 2.0);
+      VSS_CHECK(law.hasValue());
+      if (law) {
+        const GoodnessCalibration statisticOnly{
+            .statistic_only = true, .replicates = 0U, .refit_law = {}};
+        const auto statistic = andersonDarling(
+            sample, law.value(), statisticOnly, discreteRng, limits);
+        VSS_CHECK(statistic.hasValue());
+        if (statistic) {
+          VSS_CHECK(statistic.value().statistic == 0.0);
+        }
+      }
+    }
+  }
+  if (discrete) {
+    VSS_CHECK(discrete.value().statistic == 0.0);
+    VSS_CHECK(discrete.value().p_value == 1.0);
+    VSS_CHECK(discrete.value().sampling_error == 0.0);
+  }
+  Index failedCalls = 0U;
+  const GoodnessCalibration failedFit{
+      .statistic_only = false,
+      .replicates = replicates,
+      .refit_law = [&failedCalls](ConstVectorView) {
+        ++failedCalls;
+        if (failedCalls == 2U) {
+          return Result<probability::Distribution>::failure(
+              ErrorCode::InvalidDomain, "scripted replicate refit failure");
+        }
+        return probability::bernoulli(0.5);
+      }};
+  const auto failed = andersonDarling(sample, bernoulli.value(), failedFit,
+                                      discreteRng, limits);
+  VSS_CHECK(!failed.hasValue());
+  VSS_CHECK(failed.status().code() == ErrorCode::CallbackFailure);
+  VSS_CHECK(failedCalls == 2U);
+}
+
 void stationarityAdfMatchesIndependentRegressionReferences() {
   const SolvePolicy policy{.iteration = {},
                            .rank_abs = 0.0,
@@ -728,6 +859,7 @@ int main() {
   covarianceBootstrapResamplesWholeRows();
   informationCriteriaAndGoodnessStatisticsMatchReferences();
   goodnessCalibrationRefitsObservedAndEveryReplicate();
+  andersonDarlingCalibrationMatchesIndependentReferences();
   stationarityAdfMatchesIndependentRegressionReferences();
   stationarityAdfRejectsInsufficientRankAndInvalidResults();
 }
