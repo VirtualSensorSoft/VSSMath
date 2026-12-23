@@ -270,6 +270,18 @@ void cubicSymmetricLawExposesOmittedTail() {
   VSS_CHECK(result.value().diagnostics.global.input == 2U);
   VSS_CHECK(result.value().diagnostics.algorithm ==
             "fourth_amplitude_cubic_taylor");
+  // The actual pushforward is f(X)=X^3 on X in {-1,+1}.
+  // Its variance is one, while the fourth-amplitude expansion omits it.
+  Scalar mean = 0.0;
+  Scalar second = 0.0;
+  for (const Scalar x : values) {
+    const Scalar y = x * x * x;
+    mean += y / 2.0;
+    second += y * y / 2.0;
+  }
+  const Scalar actualVariance = second - mean * mean;
+  VSS_CHECK(actualVariance == 1.0);
+  VSS_CHECK(actualVariance - result.value().covariance.at(0U, 0U) == 1.0);
 }
 
 void cubicDerivativeTensorLayout() {
@@ -312,6 +324,43 @@ void cubicDerivativeTensorLayout() {
   VSS_CHECK(third.at(std::array<Index, 4>{0U, 1U, 1U, 1U}) == 6.0);
   VSS_CHECK(third.at(std::array<Index, 4>{1U, 0U, 1U, 2U}) == 1.0);
   VSS_CHECK(third.at(std::array<Index, 4>{1U, 2U, 1U, 0U}) == 1.0);
+  // Check every entry, including zeros, against the analytic derivatives
+  // of f0=x0^2*x1+x1^3 and f1=x0*x1*x2 at (1,2,3).
+  constexpr std::array<Scalar, 3> point{1.0, 2.0, 3.0};
+  for (Index output = 0U; output < 2U; ++output) {
+    for (Index i = 0U; i < 3U; ++i) {
+      for (Index j = 0U; j < 3U; ++j) {
+        Scalar expectedH = 0.0;
+        if (output == 0U) {
+          if (i == 0U && j == 0U)
+            expectedH = 2.0 * point[1];
+          if ((i == 0U && j == 1U) || (i == 1U && j == 0U))
+            expectedH = 2.0 * point[0];
+          if (i == 1U && j == 1U)
+            expectedH = 6.0 * point[1];
+        } else if (i != j) {
+          expectedH = point[3U - i - j];
+        }
+        VSS_CHECK(hessian.at(std::array<Index, 3>{output, i, j}) == expectedH);
+        for (Index k = 0U; k < 3U; ++k) {
+          const Index zeros =
+              (i == 0U ? 1U : 0U) + (j == 0U ? 1U : 0U) + (k == 0U ? 1U : 0U);
+          const Index ones =
+              (i == 1U ? 1U : 0U) + (j == 1U ? 1U : 0U) + (k == 1U ? 1U : 0U);
+          const Index twos =
+              (i == 2U ? 1U : 0U) + (j == 2U ? 1U : 0U) + (k == 2U ? 1U : 0U);
+          const Scalar expectedK =
+              output == 0U
+                  ? (zeros == 2U && ones == 1U ? 2.0
+                     : ones == 3U              ? 6.0
+                                               : 0.0)
+                  : (zeros == 1U && ones == 1U && twos == 1U ? 1.0 : 0.0);
+          VSS_CHECK(third.at(std::array<Index, 4>{output, i, j, k}) ==
+                    expectedK);
+        }
+      }
+    }
+  }
 
   const Vector center{2U, 10.0};
   const Matrix jacobian = matrix({{4.0, 13.0, 0.0}, {6.0, 3.0, 2.0}});
