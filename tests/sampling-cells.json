@@ -369,6 +369,11 @@
     "257": "joint_normal.dimension4.positive_definite",
     "258": "joint_normal.dimension4.rank_one"
   },
+  "conditional_gaussian": {
+    "410": "conditional_gaussian.correlated",
+    "411": "conditional_gaussian.singular",
+    "412": "conditional_gaussian.independent"
+  },
   "composite": {
     "0": "mixture.bernoulli",
     "1": "convolution.bernoulli",
