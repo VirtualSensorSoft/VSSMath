@@ -23,6 +23,7 @@
 #include <vss/math/covariance/PropagationResult.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
 #include <vss/math/signal/Filtering.hpp>
+#include <vss/math/signal/Resampling.hpp>
 #include <vss/math/signal/Series.hpp>
 #include <vss/math/signal/Spectral.hpp>
 #include <vss/math/signal/Timing.hpp>
@@ -683,6 +684,7 @@ void interpolationRejectsUnstableBracketsAndPreservesSharedClock() {
   }
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 int main() {
   interpolationRejectsUnstableBracketsAndPreservesSharedClock();
   interpolationDifferentialMatchesMidpointContract();
