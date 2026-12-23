@@ -303,6 +303,9 @@ vss_math_add_algorithm_test(test_gaussian algorithms/test_gaussian.cpp
 vss_math_add_algorithm_test(test_joint_support
                              algorithms/test_joint_support.cpp
                              math.probability.joint_support)
+vss_math_add_algorithm_test(test_empirical_owning_copy
+                             algorithms/test_empirical_owning_copy.cpp
+                             math.probability.empirical_owning_copy)
 vss_math_add_algorithm_test(test_empirical_construction
                              algorithms/test_empirical_construction.cpp
                              math.probability.empirical_construction)
