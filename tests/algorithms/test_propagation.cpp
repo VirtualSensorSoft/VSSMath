@@ -332,14 +332,17 @@ void cubicDerivativeTensorLayout() {
       for (Index j = 0U; j < 3U; ++j) {
         Scalar expectedH = 0.0;
         if (output == 0U) {
-          if (i == 0U && j == 0U)
-            expectedH = 2.0 * point[1];
-          if ((i == 0U && j == 1U) || (i == 1U && j == 0U))
-            expectedH = 2.0 * point[0];
-          if (i == 1U && j == 1U)
-            expectedH = 6.0 * point[1];
+          if (i == 0U && j == 0U) {
+            expectedH = 2.0 * point.at(1U);
+          }
+          if ((i == 0U && j == 1U) || (i == 1U && j == 0U)) {
+            expectedH = 2.0 * point.at(0U);
+          }
+          if (i == 1U && j == 1U) {
+            expectedH = 6.0 * point.at(1U);
+          }
         } else if (i != j) {
-          expectedH = point[3U - i - j];
+          expectedH = point.at(3U - i - j);
         }
         VSS_CHECK(hessian.at(std::array<Index, 3>{output, i, j}) == expectedH);
         for (Index k = 0U; k < 3U; ++k) {
@@ -349,12 +352,16 @@ void cubicDerivativeTensorLayout() {
               (i == 1U ? 1U : 0U) + (j == 1U ? 1U : 0U) + (k == 1U ? 1U : 0U);
           const Index twos =
               (i == 2U ? 1U : 0U) + (j == 2U ? 1U : 0U) + (k == 2U ? 1U : 0U);
-          const Scalar expectedK =
-              output == 0U
-                  ? (zeros == 2U && ones == 1U ? 2.0
-                     : ones == 3U              ? 6.0
-                                               : 0.0)
-                  : (zeros == 1U && ones == 1U && twos == 1U ? 1.0 : 0.0);
+          Scalar expectedK = 0.0;
+          if (output == 0U) {
+            if (zeros == 2U && ones == 1U) {
+              expectedK = 2.0;
+            } else if (ones == 3U) {
+              expectedK = 6.0;
+            }
+          } else if (zeros == 1U && ones == 1U && twos == 1U) {
+            expectedK = 1.0;
+          }
           VSS_CHECK(third.at(std::array<Index, 4>{output, i, j, k}) ==
                     expectedK);
         }
