@@ -409,6 +409,17 @@ void rigidGeometryAndLocalCovariance() {
       localCoordinateCovariance(j.view(), cov.view(), limits);
   VSS_CHECK(transformed && transformed.value().at(0U, 0U) == 13.0 &&
             transformed.value().at(0U, 1U) == -5.0);
+  VSS_CHECK(transformed.value().at(1U, 0U) == -5.0 &&
+            transformed.value().at(1U, 1U) == 13.0);
+  const Scalar diagonal = transformed.value().at(0U, 0U);
+  const Scalar offDiagonal = transformed.value().at(0U, 1U);
+  VSS_CHECK(diagonal + offDiagonal == 8.0);
+  VSS_CHECK(diagonal - offDiagonal == 18.0);
+  Matrix wrongCovariance(3U, 3U, 0.0);
+  const auto wrongDimensions =
+      localCoordinateCovariance(j.view(), wrongCovariance.view(), limits);
+  VSS_CHECK(!wrongDimensions &&
+            wrongDimensions.status().code() == ErrorCode::DimensionMismatch);
   Matrix invalid(2U, 2U);
   invalid.at(0U, 0U) = 1.0;
   invalid.at(1U, 1U) = -1.0;
