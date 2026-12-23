@@ -122,6 +122,7 @@
       "tests/algorithms/test_sampling_design.cpp",
       "tests/algorithms/test_skew_normal.cpp",
       "tests/algorithms/test_special_functions.cpp",
+      "tests/algorithms/test_truncated_normal_transformed_grid.cpp",
       "tests/algorithms/test_truncated_normal.cpp"
     ],
     "tests": [
@@ -149,6 +150,7 @@
       "math.probability.sampling_design",
       "math.probability.skew_normal",
       "math.probability.special_functions",
+      "math.probability.truncated_normal_transformed_grid",
       "math.probability.truncated_normal"
     ],
     "targets": [
@@ -176,6 +178,7 @@
       "test_sampling_design",
       "test_skew_normal",
       "test_special_functions",
+      "test_truncated_normal_transformed_grid",
       "test_truncated_normal"
     ]
   },

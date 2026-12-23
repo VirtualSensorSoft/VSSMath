@@ -278,6 +278,9 @@ vss_math_add_algorithm_test(test_empirical_quantiles
 vss_math_add_algorithm_test(test_truncated_normal
                              algorithms/test_truncated_normal.cpp
                              math.probability.truncated_normal)
+vss_math_add_algorithm_test(test_truncated_normal_transformed_grid
+                             algorithms/test_truncated_normal_transformed_grid.cpp
+                             math.probability.truncated_normal_transformed_grid)
 vss_math_add_algorithm_test(test_mixture_moment_boundaries
                              algorithms/test_mixture_moment_boundaries.cpp
                              math.probability.mixture_moment_boundaries)
