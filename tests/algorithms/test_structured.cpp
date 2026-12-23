@@ -429,7 +429,7 @@ void structuredActionFailureAndAccuracyCases() {
   const auto zero_columns = linear::apply(linear::BlockMatrix{two, {}, {}},
                                           Vector{}.view(), limits());
   VSS_CHECK(zero_columns.hasValue() && zero_columns.value().size() == 2 &&
-            zero_columns.value().at(1) == 0);
+            zero_columns.value().at(0) == 0 && zero_columns.value().at(1) == 0);
   expect(linear::apply(
              linear::BlockMatrix{array(std::array<Index, 1>{0}), one, {}},
              unit.view(), limits()),
@@ -445,10 +445,38 @@ void structuredActionFailureAndAccuracyCases() {
                            1, std::numeric_limits<Scalar>::infinity())},
                        twice.view(), limits()),
          ErrorCode::NonFiniteInput);
+  const Vector diagonal(std::array{1.0, 1.0});
+  const auto diagonalMatrix = linear::DiagonalMatrix{diagonal};
+  const Limits elementCap{
+      .elements = 1U, .bytes = 2U * sizeof(Scalar), .evaluations = 0U};
+  const Limits byteCap{
+      .elements = 2U, .bytes = (2U * sizeof(Scalar)) - 1U, .evaluations = 0U};
+  expect(linear::apply(diagonalMatrix, pair.view(), elementCap),
+         ErrorCode::ResourceLimit);
+  expect(linear::apply(diagonalMatrix, pair.view(), byteCap),
+         ErrorCode::ResourceLimit);
+  const auto admitted = linear::apply(
+      diagonalMatrix, pair.view(),
+      {.elements = 2U, .bytes = 2U * sizeof(Scalar), .evaluations = 0U});
+  VSS_CHECK(admitted.hasValue() && admitted.value().at(0) == 2 &&
+            admitted.value().at(1) == -2);
+
   const Scalar tiny = std::numeric_limits<Scalar>::denorm_min();
   const auto subnormal = linear::apply(linear::DiagonalMatrix{Vector(1, -tiny)},
                                        twice.view(), limits());
   VSS_CHECK(subnormal.hasValue() && subnormal.value().at(0) == -2 * tiny);
+  const Vector tinyDiagonal(
+      std::array{-tiny, tiny, -3.0 * tiny, 3.0 * tiny, -0.0, 0.0});
+  const Vector halves(std::array{0.5, 0.5, 0.5, 0.5, 2.0, -2.0});
+  const auto ties = linear::apply(linear::DiagonalMatrix{tinyDiagonal},
+                                  halves.view(), limits());
+  VSS_CHECK(ties.hasValue());
+  VSS_CHECK(ties.value().at(0) == 0.0 && std::signbit(ties.value().at(0)));
+  VSS_CHECK(ties.value().at(1) == 0.0 && !std::signbit(ties.value().at(1)));
+  VSS_CHECK(ties.value().at(2) == -2.0 * tiny);
+  VSS_CHECK(ties.value().at(3) == 2.0 * tiny);
+  VSS_CHECK(ties.value().at(4) == 0.0 && std::signbit(ties.value().at(4)));
+  VSS_CHECK(ties.value().at(5) == 0.0 && std::signbit(ties.value().at(5)));
 }
 
 void exactProjectionCutoffAndSignedZeroPenalty() {
