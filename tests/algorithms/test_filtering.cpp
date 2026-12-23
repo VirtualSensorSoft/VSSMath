@@ -124,6 +124,51 @@ void linearTransformSeriesPreservesTargetTimesAndChannelOrder() {
   VSS_CHECK(firstValues.at(1U) == 6.0);
 }
 
+void overlappingSeriesTransformRetainsSharedInputCovariance() {
+  const Vector times{std::array<Scalar, 3U>{0.0, 1.0, 2.0}};
+  const Vector targets{std::array<Scalar, 2U>{0.5, 1.5}};
+  Matrix rows(3U, 1U);
+  for (Index i = 0U; i < 3U; ++i) {
+    rows.at(i, 0U) = static_cast<Scalar>(i + 1U);
+  }
+  Matrix transform(2U, 3U, 0.0);
+  transform.at(0U, 0U) = 0.5;
+  transform.at(0U, 1U) = 0.5;
+  transform.at(1U, 1U) = 0.5;
+  transform.at(1U, 2U) = 0.5;
+  const linear::LinearMap map{
+      .rows = 2U,
+      .columns = 3U,
+      .apply =
+          [&](ConstVectorView channel) {
+            return Result<Vector>::success(Vector(std::array<Scalar, 2U>{
+                0.5 * (channel.at(0U) + channel.at(1U)),
+                0.5 * (channel.at(1U) + channel.at(2U))}));
+          },
+      .transpose = {}};
+  const auto series = linearTransformSeries(
+      SeriesView{times.view(), rows.view(), {}, std::nullopt},
+      LinearSeriesSpec{map, targets.view()}, callbackAmple);
+  VSS_CHECK(series.hasValue());
+  for (Index i = 0U; i < 2U; ++i) {
+    close(series.value().times.at(i), targets.at(i));
+  }
+  close(series.value().rows.at(0U, 0U), 1.5);
+  close(series.value().rows.at(1U, 0U), 2.5);
+
+  Matrix identity(3U, 3U, 0.0);
+  for (Index i = 0U; i < 3U; ++i) {
+    identity.at(i, i) = 1.0;
+  }
+  const auto covariance =
+      filterCovariance(transform.view(), identity.view(), ample);
+  VSS_CHECK(covariance.hasValue());
+  close(covariance.value().at(0U, 0U), 0.5);
+  close(covariance.value().at(0U, 1U), 0.25);
+  close(covariance.value().at(1U, 0U), 0.25);
+  close(covariance.value().at(1U, 1U), 0.5);
+}
+
 void filterCovarianceRetainsCorrelatedAndJointCrossChannelTerms() {
   Matrix scaledFilter(2U, 2U);
   scaledFilter.at(0U, 0U) = 1.0;
@@ -657,6 +702,7 @@ void iirEmptyCascadeIsIdentityAndFailuresAreAtomic() {
 
 int main() {
   filterCovariancePreservesSharedStencilCorrelation();
+  overlappingSeriesTransformRetainsSharedInputCovariance();
   filterCovarianceRetainsCorrelatedAndJointCrossChannelTerms();
   filterCovarianceAcceptsSingularSupportAndRejectsInvalidInputs();
   filterCovarianceHandlesScaledCancellationAndUnrepresentableOutput();
