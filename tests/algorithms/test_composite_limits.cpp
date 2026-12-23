@@ -3,7 +3,6 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -13,7 +12,6 @@
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/VectorView.hpp>
 #include <vss/math/probability/Distribution.hpp>
-#include <vss/math/probability/DistributionMoments.hpp>
 
 namespace {
 using namespace vss::math;
@@ -173,7 +171,11 @@ void quantileAndMomentBoundaries() {
 } // namespace
 
 int main() {
-  bernoulliSum();
-  discreteMixture();
-  quantileAndMomentBoundaries();
+  try {
+    bernoulliSum();
+    discreteMixture();
+    quantileAndMomentBoundaries();
+  } catch (...) {
+    return 1;
+  }
 }
