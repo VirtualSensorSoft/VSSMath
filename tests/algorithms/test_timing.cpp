@@ -255,6 +255,33 @@ void deconvolutionUsesSquareRootRegularizedLeastSquares() {
         ErrorCode::CallbackFailure);
 }
 
+void deconvolutionPreservesDiagonalResponseCoordinates() {
+  const LinearMap response{
+      2U,
+      2U,
+      [](ConstVectorView x) {
+        return Result<Vector>::success(
+            Vector(std::array<Scalar, 2U>{2.0 * x.at(0U), x.at(1U)}));
+      },
+      {}};
+  const LinearMap identity{2U,
+                           2U,
+                           [](ConstVectorView x) {
+                             return Result<Vector>::success(Vector(
+                                 std::array<Scalar, 2U>{x.at(0U), x.at(1U)}));
+                           },
+                           {}};
+  const Vector observed(std::array<Scalar, 2U>{2.5, 4.0});
+  const auto estimate = tikhonovDeconvolve(response, observed.view(), identity,
+                                           1.0, solvePolicy(), ample);
+  VSS_CHECK(estimate);
+  if (estimate) {
+    VSS_CHECK(estimate.value().size() == 2U);
+    close(estimate.value().at(0U), 1.0);
+    close(estimate.value().at(1U), 2.0);
+  }
+}
+
 void lombScargleHandlesIrregularWeightedAndTrendCases() {
   const Vector times{std::array<Scalar, 5U>{0.0, 1.0, 2.0, 3.0, 8.0}};
   const Vector frequencies(1U, 0.25);
@@ -725,6 +752,7 @@ int main() {
   interpolationDifferentialMatchesMidpointContract();
   interpolationDifferentialHandlesBranchesAndChannelLayout();
   deconvolutionUsesSquareRootRegularizedLeastSquares();
+  deconvolutionPreservesDiagonalResponseCoordinates();
   lombScargleHandlesIrregularWeightedAndTrendCases();
   diagonalInverseAndAliasedHarmonic();
   transferResponseAppliesDelaysAndRejectsUnstableSystems();
