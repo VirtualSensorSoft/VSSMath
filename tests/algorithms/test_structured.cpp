@@ -397,6 +397,27 @@ void structuredActionFailureAndAccuracyCases() {
   expect(operation(matrix({{value, value}}), Vector(2, 1), limits()),
          ErrorCode::NonFiniteResult);
   expect(operation(matrix({{1, 1}}), pair, none), ErrorCode::ResourceLimit);
+  // One row block and one column block require six index entries for
+  // prefixes and block ranges. The output and two width-two row buffers
+  // require five scalars.
+  constexpr Extent workspace_elements = 1U + 6U + 4U;
+  constexpr Extent workspace_bytes = 6U * sizeof(Index) + 5U * sizeof(Scalar);
+  const Matrix unit_tile = matrix({{1, 1}});
+  expect(operation(unit_tile, pair,
+                   {.elements = workspace_elements - 1U,
+                    .bytes = workspace_bytes,
+                    .evaluations = 0U}),
+         ErrorCode::ResourceLimit);
+  expect(operation(unit_tile, pair,
+                   {.elements = workspace_elements,
+                    .bytes = workspace_bytes - 1U,
+                    .evaluations = 0U}),
+         ErrorCode::ResourceLimit);
+  const auto admitted_block = operation(unit_tile, pair,
+                                        {.elements = workspace_elements,
+                                         .bytes = workspace_bytes,
+                                         .evaluations = 0U});
+  VSS_CHECK(admitted_block.hasValue() && admitted_block.value().at(0) == 0.0);
   expect(operation(matrix({{1}}), pair, limits()),
          ErrorCode::DimensionMismatch);
   const Scalar large = std::scalbn(1.0, 400);
