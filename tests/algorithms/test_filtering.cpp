@@ -301,6 +301,52 @@ void linearTransformSeriesRejectsInvalidSupportBeforeCallback() {
   VSS_CHECK(calls == 0U);
 }
 
+void linearTransformSeriesChecksExactChannelsAndNonfiniteInfinity() {
+  const Vector times{std::array<Scalar, 3U>{0.0, 1.0, 2.0}};
+  const Vector targets{std::array<Scalar, 2U>{0.25, 1.75}};
+  Matrix rows(3U, 2U);
+  for (Index i = 0U; i < 3U; ++i) {
+    rows.at(i, 0U) = static_cast<Scalar>(i + 1U);
+    rows.at(i, 1U) = 6.0 + (2.0 * static_cast<Scalar>(i));
+  }
+  const linear::LinearMap map{
+      .rows = 2U,
+      .columns = 3U,
+      .apply =
+          [](ConstVectorView channel) {
+            return Result<Vector>::success(Vector{std::array<Scalar, 2U>{
+                0.5 * (channel.at(0U) + channel.at(1U)),
+                0.5 * (channel.at(1U) + channel.at(2U))}});
+          },
+      .transpose = {}};
+  const auto transformed = linearTransformSeries(
+      SeriesView{times.view(), rows.view(), {}, std::nullopt},
+      LinearSeriesSpec{map, targets.view()}, callbackAmple);
+  VSS_CHECK(transformed);
+  VSS_CHECK(transformed.value().rows.rows() == 2U);
+  VSS_CHECK(transformed.value().rows.columns() == 2U);
+  for (Index i = 0U; i < 2U; ++i) {
+    close(transformed.value().times.at(i), targets.at(i));
+  }
+  close(transformed.value().rows.at(0U, 0U), 1.5);
+  close(transformed.value().rows.at(0U, 1U), 7.0);
+  close(transformed.value().rows.at(1U, 0U), 2.5);
+  close(transformed.value().rows.at(1U, 1U), 9.0);
+  const linear::LinearMap infinite{
+      .rows = 2U,
+      .columns = 3U,
+      .apply =
+          [](ConstVectorView) {
+            return Result<Vector>::success(Vector{std::array<Scalar, 2U>{
+                0.0, std::numeric_limits<Scalar>::infinity()}});
+          },
+      .transpose = {}};
+  const auto invalid = linearTransformSeries(
+      SeriesView{times.view(), rows.view(), {}, std::nullopt},
+      LinearSeriesSpec{infinite, targets.view()}, callbackAmple);
+  VSS_CHECK(!invalid && invalid.status().code() == ErrorCode::NonFiniteInput);
+}
+
 void linearTransformSeriesReportsCallbackFailuresWithoutPartialResults() {
   const Vector times{std::array<Scalar, 2U>{0.0, 1.0}};
   const Matrix rows(2U, 2U, 1.0);
@@ -664,6 +710,7 @@ int main() {
   filterCovarianceChecksElementAndByteBudgetsBeforeWork();
   linearTransformSeriesPreservesTargetTimesAndChannelOrder();
   linearTransformSeriesRejectsInvalidSupportBeforeCallback();
+  linearTransformSeriesChecksExactChannelsAndNonfiniteInfinity();
   linearTransformSeriesReportsCallbackFailuresWithoutPartialResults();
   linearTransformSeriesPreflightsOutputAndCallbackLimits();
   firImpulseAndSplitBlocksPreserveNewestFirstHistory();
