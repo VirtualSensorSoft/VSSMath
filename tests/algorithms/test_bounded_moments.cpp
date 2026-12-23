@@ -66,6 +66,30 @@ void boundedReferences() {
         if (!law) {
           continue;
         }
+        for (const Scalar z : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+          const auto evaluated =
+              evaluate(law.value(), lower + width * z, policy);
+          VSS_CHECK(evaluated);
+          if (!evaluated) {
+            continue;
+          }
+          Scalar cdf = 0.0;
+          Scalar survival = 0.0;
+          Scalar density = 0.0;
+          if (z <= fraction && fraction > 0.0) {
+            cdf = z * z / fraction;
+            survival = 1.0 - cdf;
+            density = 2.0 * z / (width * fraction);
+          } else {
+            const Scalar remaining = 1.0 - z;
+            survival = remaining * remaining / (1.0 - fraction);
+            cdf = 1.0 - survival;
+            density = 2.0 * remaining / (width * (1.0 - fraction));
+          }
+          near(evaluated.value().cdf, cdf);
+          near(evaluated.value().survival, survival);
+          near(evaluated.value().density_or_mass, density);
+        }
         const auto m = mean(law.value(), policy, limits);
         const auto v = variance(law.value(), policy, limits);
         VSS_CHECK(m && v);
