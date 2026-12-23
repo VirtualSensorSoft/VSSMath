@@ -42,7 +42,7 @@ constexpr std::array<std::array<Scalar, 5>, 5> reference{{
 }};
 // Independent composite Simpson integral of the standardized skew density.
 long double skewIntegral(long double alpha, long double z) {
-  constexpr int steps = 32768;
+  constexpr int steps = 131072;
   constexpr long double lower = -14.0L;
   const long double h = (z - lower) / steps;
   const auto pdf = [alpha](long double x) {
@@ -94,6 +94,39 @@ void independentQuantiles() {
         const auto hi = skewIntegral(alpha, z + h);
         VSS_CHECK(lo <= p && hi >= p);
         VSS_CHECK(std::abs(q.value() + mirror.value()) <= 2.0e-9 * scale);
+      }
+    }
+  }
+}
+
+void skewLogEvaluationGrid() {
+  for (const Scalar alpha : {-8.0, -1.0, 0.0, 1.0, 8.0}) {
+    for (const Scalar scale : {0.5, 1.0, 2.0}) {
+      const auto law = skewNormal(0.0, scale, alpha);
+      VSS_CHECK(law);
+      if (!law) {
+        continue;
+      }
+      for (const Scalar z : {-2.0, -1.0, 0.0, 1.0, 2.0}) {
+        const auto value = evaluate(law.value(), scale * z, policy());
+        VSS_CHECK(value);
+        if (!value) {
+          continue;
+        }
+        const long double lower = skewIntegral(alpha, z);
+        const long double upper = skewIntegral(-alpha, -z);
+        const long double logDensity =
+            (-0.5L * z * z) +
+            std::log(std::erfc(-static_cast<long double>(alpha) * z /
+                               std::numbers::sqrt2_v<long double>)) -
+            std::log(static_cast<long double>(scale) *
+                     std::sqrt(2.0L * std::numbers::pi_v<long double>));
+        VSS_CHECK(std::abs(value.value().log_density_or_mass - logDensity) <=
+                  2.0e-9L);
+        VSS_CHECK(std::abs(value.value().log_tails.log_cdf - std::log(lower)) <=
+                  2.0e-9L);
+        VSS_CHECK(std::abs(value.value().log_tails.log_survival -
+                           std::log(upper)) <= 2.0e-9L);
       }
     }
   }
@@ -172,6 +205,7 @@ void skewGrid() {
 int main() {
   try {
     skewGrid();
+    skewLogEvaluationGrid();
     independentQuantiles();
   } catch (...) {
     return EXIT_FAILURE;
