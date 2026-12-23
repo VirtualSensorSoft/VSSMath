@@ -118,7 +118,7 @@ void qualify(bool convolution) {
     }
     // A bin whose probability differs by 0.02 is detected with at least
     // this Hoeffding lower bound under the alternative.
-    const Scalar draws =
+    const auto draws =
         static_cast<Scalar>(sampling_qualification::settings().draws);
     const Scalar power =
         1.0 -
