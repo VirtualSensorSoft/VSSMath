@@ -12,6 +12,7 @@
 #include <vector>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
 #include <vss/math/ODE.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/Vector.hpp>
@@ -149,6 +150,80 @@ void implicitConstantFlow() {
   near(sensitivity.value().sensitivities.at(index), 1.0, 1.0e-8);
 }
 
+void analyticFlowReferences() {
+  constexpr Limits resources{
+      .elements = 100'000U, .bytes = largeBufferBytes, .evaluations = 100'000U};
+  const Vector times = vector({0.0, 0.5, 1.0});
+  const OdeFunction constant = [](Scalar, ConstVectorView, ConstVectorView p) {
+    return Result<Vector>::success(Vector(1U, p.at(0U)));
+  };
+  const OdeJacobians constantJacobians{
+      .state =
+          [](Scalar, ConstVectorView, ConstVectorView) {
+            return Result<Matrix>::success(Matrix(1U, 1U, 0.0));
+          },
+      .parameters =
+          [](Scalar, ConstVectorView, ConstVectorView) {
+            return Result<Matrix>::success(Matrix(1U, 1U, 1.0));
+          }};
+  const auto linear = odeSensitivity(constant, constantJacobians, vector({1.0}),
+                                     vector({2.0}), times, policy(), resources);
+  VSS_CHECK(linear && linear.value().termination == Termination::converged);
+  for (Index i = 0U; i < 3U; ++i) {
+    const std::array<Index, 3U> index{i, 0U, 0U};
+    near(linear.value().states.at(i, 0U), 1.0 + (2.0 * times.at(i)), 1.0e-12);
+    near(linear.value().sensitivities.at(index), times.at(i), 1.0e-12);
+  }
+  auto cappedPolicy = policy();
+  cappedPolicy.iteration.max_iterations = 0U;
+  const auto capped =
+      odeSensitivity(constant, constantJacobians, vector({1.0}), vector({2.0}),
+                     times, cappedPolicy, resources);
+  VSS_CHECK(capped && capped.value().termination == Termination::cap);
+  VSS_CHECK(capped.value().attempts == 0U &&
+            capped.value().accepted_steps == 0U);
+  VSS_CHECK(capped.value().times.size() == 1U &&
+            capped.value().states.at(0U, 0U) == 1.0);
+
+  const OdeFunction exponential = [](Scalar, ConstVectorView y,
+                                     ConstVectorView p) {
+    return Result<Vector>::success(Vector(1U, p.at(0U) * y.at(0U)));
+  };
+  const OdeJacobians exponentialJacobians{
+      .state =
+          [](Scalar, ConstVectorView, ConstVectorView p) {
+            return Result<Matrix>::success(Matrix(1U, 1U, p.at(0U)));
+          },
+      .parameters =
+          [](Scalar, ConstVectorView y, ConstVectorView) {
+            return Result<Matrix>::success(Matrix(1U, 1U, y.at(0U)));
+          }};
+  auto initialTangent = policy();
+  initialTangent.initial_sensitivity = Matrix(1U, 1U, 3.0);
+  const auto tangent = odeSensitivity(
+      exponential, exponentialJacobians, vector({1.0}), vector({2.0}),
+      vector({0.0, 1.0}), initialTangent, resources);
+  VSS_CHECK(tangent && tangent.value().termination == Termination::converged);
+  const std::array<Index, 3U> end{1U, 0U, 0U};
+  near(tangent.value().states.at(1U, 0U), std::exp(2.0), 2.0e-6);
+  near(tangent.value().sensitivities.at(end), 4.0 * std::exp(2.0), 2.0e-6);
+
+  auto implicit = policy(OdeMethod::backward_euler);
+  implicit.min_step = 1.0;
+  implicit.initial_step = 1.0;
+  implicit.max_step = 1.0;
+  implicit.iteration.abs = 0.01;
+  implicit.iteration.rel = 0.0;
+  const auto stiff =
+      odeSensitivity(exponential, exponentialJacobians, vector({1.0}),
+                     vector({-100.0}), vector({0.0, 1.0}), implicit, resources);
+  VSS_CHECK(stiff && stiff.value().termination == Termination::converged);
+  VSS_CHECK(stiff.value().accepted_steps == 1U &&
+            stiff.value().rejected_steps == 0U);
+  near(stiff.value().states.at(1U, 0U), 1.0 / 2601.0, 1.0e-12);
+  near(stiff.value().sensitivities.at(end), 1.0 / 132651.0, 1.0e-12);
+}
+
 void callbackAndCapBehavior() {
   Index calls = 0U;
   const OdeFunction counted = [&calls](Scalar, ConstVectorView state,
@@ -178,6 +253,7 @@ int main() try {
   explicitIntegration();
   sensitivityAndValidation();
   implicitConstantFlow();
+  analyticFlowReferences();
   callbackAndCapBehavior();
   return 0;
 } catch (const std::exception& error) {
