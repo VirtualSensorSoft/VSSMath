@@ -598,6 +598,32 @@ void goodnessCalibrationRefitsObservedAndEveryReplicate() {
   VSS_CHECK(!failed.hasValue());
   VSS_CHECK(failed.status().code() == ErrorCode::CallbackFailure);
   VSS_CHECK(failedCalls == 1U);
+
+  Index replicateCalls = 0U;
+  const GoodnessCalibration failedReplicate{
+      .statistic_only = false,
+      .replicates = 8U,
+      .refit_law = [&replicateCalls](ConstVectorView) {
+        ++replicateCalls;
+        if (replicateCalls == 2U) {
+          return Result<probability::Distribution>::failure(
+              ErrorCode::InvalidDomain, "scripted replicate refit failure");
+        }
+        return probability::normal(0.0, 1.0);
+      }};
+  probability::Rng failedRng(771U);
+  probability::Rng expectedRng(771U);
+  const auto failedGenerated =
+      ks(sample, normal.value(), failedReplicate, failedRng,
+         Limits{.elements = 128U, .bytes = 16384U, .evaluations = 1000U});
+  VSS_CHECK(!failedGenerated.hasValue());
+  VSS_CHECK(failedGenerated.status().code() == ErrorCode::CallbackFailure);
+  VSS_CHECK(replicateCalls == 2U);
+  // One generated sample precedes the failed refit; no retry consumes draws.
+  for (Index i = 0U; i < rows.rows(); ++i) {
+    static_cast<void>(expectedRng.next());
+  }
+  VSS_CHECK(failedRng.next() == expectedRng.next());
 }
 
 void andersonDarlingCalibrationMatchesIndependentReferences() {
