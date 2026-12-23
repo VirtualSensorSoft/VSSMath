@@ -180,7 +180,10 @@ void factorizedKroneckerUsesGlobalCutoffAndOriginalResidual() {
                                                 policy, budget);
   VSS_CHECK(cutoff.hasValue() && cutoff.value().rank == 1);
   VSS_CHECK(cutoff.value().rank_cutoff == 10);
-  VSS_CHECK(cutoff.value().parameters.at(1, 0) == 1);
+  const std::array minimumNorm{0.0, 1.0, 0.0, 0.0};
+  for (Index i = 0; i < minimumNorm.size(); ++i) {
+    VSS_CHECK(cutoff.value().parameters.at(i, 0) == minimumNorm.at(i));
+  }
   const auto& basis = cutoff.value().identified_basis;
   VSS_CHECK(basis.has_value() && basis->at(1, 0) == 1);
   VSS_CHECK(std::abs(cutoff.value().residual_norms.at(0) - std::sqrt(9106.0)) <
