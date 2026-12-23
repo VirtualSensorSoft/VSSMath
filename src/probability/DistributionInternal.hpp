@@ -48,7 +48,8 @@ public:
                                   ProbabilityPolicy policy);
 
   static Result<Scalar> quantile(const Distribution& law, Scalar probability,
-                                 ProbabilityPolicy policy);
+                                 ProbabilityPolicy policy,
+                                 std::uint64_t* remaining = nullptr);
 
   static Result<Scalar> sample(const Distribution& law, Rng& rng,
                                ProbabilityPolicy policy);
