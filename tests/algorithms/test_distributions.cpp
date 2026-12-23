@@ -1366,6 +1366,57 @@ void empiricalCenteredVariance() {
   }
 }
 
+void poissonLogProbabilityGrid() {
+  // Sum independent log-PMF terms, retaining tails that underflow in binary64.
+  const auto logAdd = [](long double a, long double b) {
+    if (a < b) {
+      std::swap(a, b);
+    }
+    return a + std::log1p(std::exp(b - a));
+  };
+  for (const Scalar rate : {1.0, 2.0, 15.0, 1000.0}) {
+    const auto law = poisson(rate);
+    VSS_CHECK(law.hasValue());
+    if (!law) {
+      continue;
+    }
+    const auto logMass = [rate](Index k) {
+      const auto n = static_cast<long double>(k);
+      return -static_cast<long double>(rate) +
+             (n * std::log(static_cast<long double>(rate))) -
+             std::lgamma(n + 1);
+    };
+    const auto near = static_cast<Index>(std::floor(rate));
+    const auto far =
+        static_cast<Index>(std::ceil(rate + (3.0 * std::sqrt(rate))));
+    const std::array<Index, 4> counts{0U, 1U, near, far};
+    for (const Index count : counts) {
+      const auto actual =
+          evaluate(law.value(), static_cast<Scalar>(count), policy());
+      VSS_CHECK(actual.hasValue());
+      if (!actual) {
+        continue;
+      }
+      long double lower = logMass(0U);
+      for (Index k = 1U; k <= count; ++k) {
+        lower = logAdd(lower, logMass(k));
+      }
+      long double upper = logMass(count + 1U);
+      const auto limit = static_cast<Index>(
+          std::ceil(rate + (20.0 * std::sqrt(rate)) + 100.0));
+      for (Index k = count + 2U; k <= limit; ++k) {
+        upper = logAdd(upper, logMass(k));
+      }
+      const auto& value = actual.value();
+      VSS_CHECK(value.on_support);
+      VSS_CHECK(std::abs(value.log_density_or_mass - logMass(count)) <=
+                2.0e-9L);
+      VSS_CHECK(std::abs(value.log_tails.log_cdf - lower) <= 2.0e-9L);
+      VSS_CHECK(std::abs(value.log_tails.log_survival - upper) <= 2.0e-9L);
+    }
+  }
+}
+
 void c059DiscreteFactoryEndpointsAndPoissonGrid() {
   constexpr Scalar tolerance = 2.0e-9;
   for (const Scalar shape : {0.5, 1.0, 2.0, 8.0}) {
@@ -2918,6 +2969,7 @@ int main() {
     c059DiscreteCompositeAcceptance();
     c059DiscreteFactoryAcceptance();
     c059DiscreteFactoryEndpointsAndPoissonGrid();
+    poissonLogProbabilityGrid();
     empiricalCenteredVariance();
     mixtureCenteredMoments();
     c059NormalRawMomentAcceptance();
