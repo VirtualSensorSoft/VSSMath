@@ -19,9 +19,11 @@
 #include <vss/math/Matrix.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/Vector.hpp>
+#include <vss/math/covariance/Covariance.hpp>
 #include <vss/math/covariance/PropagationResult.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
 #include <vss/math/signal/Filtering.hpp>
+#include <vss/math/signal/Resampling.hpp>
 #include <vss/math/signal/Series.hpp>
 #include <vss/math/signal/Spectral.hpp>
 #include <vss/math/signal/Timing.hpp>
@@ -672,7 +674,54 @@ void transferResponseAppliesDelaysAndRejectsUnstableSystems() {
   }
 }
 
+void interpolationRejectsUnstableBracketsAndPreservesSharedClock() {
+  const Vector times{std::array<Scalar, 3U>{0.0, 2.0, 4.0}};
+  Matrix rows(3U, 2U);
+  rows.at(0U, 0U) = 0.0;
+  rows.at(1U, 0U) = 4.0;
+  rows.at(2U, 0U) = 5.0;
+  rows.at(0U, 1U) = 0.0;
+  rows.at(1U, 1U) = 8.0;
+  rows.at(2U, 1U) = 10.0;
+  const SeriesView series{times.view(), rows.view()};
+  const Vector knot(1U, 2.0);
+  fails(interpolateTimeDifferential(series, knot.view(), {}, ample),
+        ErrorCode::InvalidDomain);
+  const Vector target(1U, 1.0);
+  const auto differential =
+      interpolateTimeDifferential(series, target.view(), {}, ample);
+  VSS_CHECK(differential);
+  if (!differential) {
+    return;
+  }
+  const auto& jacobian = differential.value().jacobian;
+  VSS_CHECK(jacobian.rows() == 2U && jacobian.columns() == 10U);
+  Matrix clockJacobian(2U, 1U);
+  clockJacobian.at(0U, 0U) = jacobian.at(0U, 9U);
+  clockJacobian.at(1U, 0U) = jacobian.at(1U, 9U);
+  close(clockJacobian.at(0U, 0U), 2.0);
+  close(clockJacobian.at(1U, 0U), 4.0);
+  Matrix clockCovariance(1U, 1U);
+  clockCovariance.at(0U, 0U) = 0.25;
+  const auto covariance = covariance::propagateCovariance(
+      clockJacobian.view(), clockCovariance.view());
+  VSS_CHECK(covariance);
+  if (covariance) {
+    close(covariance.value().at(0U, 0U), 1.0);
+    close(covariance.value().at(0U, 1U), 2.0);
+    close(covariance.value().at(1U, 0U), 2.0);
+    close(covariance.value().at(1U, 1U), 4.0);
+  }
+  const auto valueAtKnot = interpolateIrregular(series, knot.view(), {}, ample);
+  VSS_CHECK(valueAtKnot);
+  if (valueAtKnot) {
+    close(valueAtKnot.value().rows.at(0U, 0U), 4.0);
+  }
+}
+
+// NOLINTNEXTLINE(bugprone-exception-escape)
 int main() {
+  interpolationRejectsUnstableBracketsAndPreservesSharedClock();
   interpolationDifferentialMatchesMidpointContract();
   interpolationDifferentialHandlesBranchesAndChannelLayout();
   deconvolutionUsesSquareRootRegularizedLeastSquares();
