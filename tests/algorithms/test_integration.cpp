@@ -131,12 +131,46 @@ void sampledRules() {
   VSS_CHECK(!parity && parity.status().code() == ErrorCode::InvalidDomain);
 }
 
+void exactIntegrationReferences() {
+  Index calls = 0U;
+  const UnaryFunction kink = [&calls](Scalar x) {
+    ++calls;
+    return Result<Scalar>::success(std::abs(x - 0.5));
+  };
+  const Limits resources{100'000U, Index{4U} * 1024U * 1024U, 100'000U};
+  const auto split = quadratureAdaptive(kink, {0.0, 1.0}, policy(), resources);
+  VSS_CHECK(split && split.value().termination == Termination::converged);
+  near(split.value().value, 0.25);
+  VSS_CHECK(split.value().evaluations == 45U && calls == 45U);
+  calls = 0U;
+  const auto capped =
+      quadratureAdaptive(kink, {0.0, 1.0}, policy(44U), resources);
+  VSS_CHECK(!capped && capped.status().code() == ErrorCode::ResourceLimit);
+  VSS_CHECK(calls <= 44U);
+
+  const Vector nonuniform = vector({0.0, 1.0, 3.0});
+  const auto trapezoid = integrateSamples(nonuniform.view(), nonuniform.view(),
+                                          SampleRule::trapezoid);
+  VSS_CHECK(trapezoid);
+  near(trapezoid.value(), 4.5);
+  const auto invalid = integrateSamples(nonuniform.view(), nonuniform.view(),
+                                        SampleRule::simpson);
+  VSS_CHECK(!invalid && invalid.status().code() == ErrorCode::InvalidDomain);
+  const Vector nodes = vector({0.0, 1.0, 2.0});
+  const Vector squares = vector({0.0, 1.0, 4.0});
+  const auto simpson =
+      integrateSamples(nodes.view(), squares.view(), SampleRule::simpson);
+  VSS_CHECK(simpson);
+  near(simpson.value(), 8.0 / 3.0);
+}
+
 } // namespace
 
 int main() try {
   adaptiveCases();
   adaptiveFailuresAndCaps();
   sampledRules();
+  exactIntegrationReferences();
   return 0;
 } catch (const std::exception& error) {
   std::cerr << error.what() << '\n';

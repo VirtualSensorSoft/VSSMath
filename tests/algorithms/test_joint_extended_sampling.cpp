@@ -5,7 +5,9 @@
 #include "vss/math/covariance/PropagationResult.hpp"
 
 #include <array>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -115,11 +117,33 @@ void qualify(Index cell) {
   // are the exact ordered atoms, with their independently computed masses.
   std::array<std::array<Index, 16>, 5> counts{};
   Rng rng(0x6319acbfULL + cell);
+  Rng replay = rng;
+  Rng expectedState = rng;
+  // Every empirical fixture has multiple distinct atoms. Student-t uses
+  // one word per retained normal coordinate and one for the chi-square draw.
+  const Index words = empirical ? 1U : law.value().supportRank() + 1U;
   for (Index n = 0; n < sampling_qualification::settings().draws; ++n) {
     const auto draw = sample(law.value(), rng, policy, limits);
     VSS_CHECK(draw);
     if (!draw) {
       return;
+    }
+    VSS_CHECK(draw.value().size() == d);
+    if (n < 64U) {
+      const auto repeated = sample(law.value(), replay, policy, limits);
+      VSS_CHECK(repeated && repeated.value().size() == d);
+      for (Index j = 0U; j < d; ++j) {
+        VSS_CHECK(std::bit_cast<std::uint64_t>(draw.value().at(j)) ==
+                  std::bit_cast<std::uint64_t>(repeated.value().at(j)));
+      }
+    }
+    for (Index word = 0U; word < words; ++word) {
+      static_cast<void>(expectedState.next());
+    }
+    if (n == 63U) {
+      Rng replayCheck = replay;
+      Rng expectedCheck = expectedState;
+      VSS_CHECK(replayCheck.next() == expectedCheck.next());
     }
     Scalar sum = 0.0;
     for (Index j = 0; j < d; ++j) {
@@ -147,6 +171,7 @@ void qualify(Index cell) {
       ++counts.at(j).at(bin);
     }
   }
+  VSS_CHECK(rng.next() == expectedState.next());
   if (!sampling_qualification::full()) {
     return;
   }

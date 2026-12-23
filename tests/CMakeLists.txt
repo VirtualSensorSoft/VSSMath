@@ -158,6 +158,9 @@ vss_math_add_algorithm_test(test_interpolation
                              algorithms/test_interpolation.cpp
                              math.interpolation)
 vss_math_add_algorithm_test(test_roots algorithms/test_roots.cpp math.roots)
+vss_math_add_algorithm_test(test_vector_root_reference
+                             algorithms/test_vector_root_reference.cpp
+                             math.roots.vector_reference)
 vss_math_add_algorithm_test(test_integration
                              algorithms/test_integration.cpp
                              math.integration)
@@ -202,6 +205,9 @@ vss_math_add_algorithm_test(test_missing_statistics
 vss_math_add_algorithm_test(test_empirical_statistics
                              algorithms/test_empirical_statistics.cpp
                              math.empirical_statistics)
+vss_math_add_algorithm_test(test_empirical_normalization
+                             algorithms/test_empirical_normalization.cpp
+                             math.empirical_normalization)
 vss_math_add_algorithm_test(test_dependence_statistics
                              algorithms/test_dependence_statistics.cpp
                              math.dependence_statistics)
@@ -254,12 +260,18 @@ vss_math_add_algorithm_test(test_continuous_convolution_quantiles
 vss_math_add_algorithm_test(test_distributions
                              algorithms/test_distributions.cpp
                              math.probability.distributions)
+vss_math_add_algorithm_test(test_bounded_moments
+                             algorithms/test_bounded_moments.cpp
+                             math.probability.bounded_moments)
 vss_math_add_algorithm_test(test_logistic_evaluation_grid
                              algorithms/test_logistic_evaluation_grid.cpp
                              math.probability.logistic_evaluation_grid)
 vss_math_add_algorithm_test(test_mixture_quantiles
                              algorithms/test_mixture_quantiles.cpp
                              math.probability.mixture_quantiles)
+vss_math_add_algorithm_test(test_positive_and_discrete_anchors
+                             algorithms/test_positive_and_discrete_anchors.cpp
+                             math.probability.positive_and_discrete_anchors)
 vss_math_add_algorithm_test(test_discrete_grids
                              algorithms/test_discrete_grids.cpp
                              math.probability.discrete_grids)
@@ -275,9 +287,15 @@ vss_math_add_algorithm_test(test_empirical_quantiles
 vss_math_add_algorithm_test(test_truncated_normal
                              algorithms/test_truncated_normal.cpp
                              math.probability.truncated_normal)
+vss_math_add_algorithm_test(test_truncated_normal_transformed_grid
+                             algorithms/test_truncated_normal_transformed_grid.cpp
+                             math.probability.truncated_normal_transformed_grid)
 vss_math_add_algorithm_test(test_mixture_moment_boundaries
                              algorithms/test_mixture_moment_boundaries.cpp
                              math.probability.mixture_moment_boundaries)
+vss_math_add_algorithm_test(test_composite_constructor_streams
+                             algorithms/test_composite_constructor_streams.cpp
+                             math.probability.composite.deterministic_streams)
 vss_math_add_algorithm_test(test_composite
                              algorithms/test_composite.cpp
                              math.probability.composite)
@@ -303,12 +321,18 @@ vss_math_add_algorithm_test(test_gaussian algorithms/test_gaussian.cpp
 vss_math_add_algorithm_test(test_joint_support
                              algorithms/test_joint_support.cpp
                              math.probability.joint_support)
+vss_math_add_algorithm_test(test_empirical_owning_copy
+                             algorithms/test_empirical_owning_copy.cpp
+                             math.probability.empirical_owning_copy)
 vss_math_add_algorithm_test(test_empirical_construction
                              algorithms/test_empirical_construction.cpp
                              math.probability.empirical_construction)
 vss_math_add_algorithm_test(test_empirical_joint
                              algorithms/test_empirical_joint.cpp
                              math.probability.empirical_joint)
+vss_math_add_algorithm_test(test_laplace_evaluation_grid
+                             algorithms/test_laplace_evaluation_grid.cpp
+                             math.probability.laplace_evaluation_grid)
 vss_math_add_algorithm_test(test_convolution_moment_grid
                              algorithms/test_convolution_moment_grid.cpp
                              math.probability.convolution_moment_grid)
@@ -341,6 +365,9 @@ vss_math_add_algorithm_test(test_ldlt algorithms/test_ldlt.cpp math.ldlt)
 vss_math_add_test(test_tensor_reductions unit/test_tensor_reductions.cpp
                   math.tensor_reductions)
 vss_math_add_test(test_einsum unit/test_einsum.cpp math.einsum)
+vss_math_add_test(test_tensor_elementwise_contract
+                  unit/test_tensor_elementwise_contract.cpp
+                  math.tensor_elementwise_contract)
 vss_math_add_test(test_elementwise_extensions
                   unit/test_elementwise_extensions.cpp
                   math.elementwise_extensions)
@@ -472,6 +499,12 @@ vss_math_add_algorithm_test(test_normal_student_streams
                              algorithms/test_normal_student_streams.cpp
                              math.probability.normal_student.canonical_streams)
 set_tests_properties(math.probability.normal_student.canonical_streams
+                     PROPERTIES LABELS "statistical-qualification;ci-extended")
+
+vss_math_add_algorithm_test(test_discrete_count_streams
+                             algorithms/test_discrete_count_streams.cpp
+                             math.probability.discrete_count.canonical_streams)
+set_tests_properties(math.probability.discrete_count.canonical_streams
                      PROPERTIES LABELS "statistical-qualification;ci-extended")
 
 vss_math_add_algorithm_test(test_positive_streams
