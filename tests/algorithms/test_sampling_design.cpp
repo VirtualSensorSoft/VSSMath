@@ -269,12 +269,14 @@ void sobolEdgesAndFullTable() {
       sobolDesignRange(1U, maxIndex, 2U, 0U, false, Limits{2U, 8192U, 0U});
   VSS_CHECK(!overflow.hasValue());
   VSS_CHECK(overflow.status().code() == ErrorCode::IndexOutOfRange);
-  const auto zero =
-      sobolDesignRange(1U, 0U, 0U, 0U, false, Limits{.elements = 1U, .bytes = 8192U, .evaluations = 0U});
+  const auto zero = sobolDesignRange(
+      1U, 0U, 0U, 0U, false,
+      Limits{.elements = 1U, .bytes = 8192U, .evaluations = 0U});
   VSS_CHECK(!zero.hasValue());
   VSS_CHECK(zero.status().code() == ErrorCode::InvalidExtent);
   const auto invalidDimension =
-      sobolDesign(0U, 0U, 0U, false, Limits{.elements = 1U, .bytes = 8192U, .evaluations = 0U});
+      sobolDesign(0U, 0U, 0U, false,
+                  Limits{.elements = 1U, .bytes = 8192U, .evaluations = 0U});
   VSS_CHECK(!invalidDimension.hasValue());
   VSS_CHECK(invalidDimension.status().code() == ErrorCode::InvalidExtent);
   const auto unsupportedDimension =
@@ -282,7 +284,8 @@ void sobolEdgesAndFullTable() {
   VSS_CHECK(!unsupportedDimension.hasValue());
   VSS_CHECK(unsupportedDimension.status().code() == ErrorCode::InvalidDomain);
   const auto unsupportedBits =
-      sobolDesign(1U, 53U, 0U, false, Limits{.elements = 1U, .bytes = 8192U, .evaluations = 0U});
+      sobolDesign(1U, 53U, 0U, false,
+                  Limits{.elements = 1U, .bytes = 8192U, .evaluations = 0U});
   VSS_CHECK(!unsupportedBits.hasValue());
   VSS_CHECK(unsupportedBits.status().code() == ErrorCode::InvalidDomain);
   const auto elementLimit =
