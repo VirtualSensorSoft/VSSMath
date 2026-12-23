@@ -672,8 +672,12 @@ void centralMomentAffineTransform() {
   Vector scalarOffset(1U, 4.0);
   const auto scalarResult = transformMoments(
       scalarSource, a.view(), scalarOffset.view(), request, limits);
-  VSS_CHECK(scalarResult && scalarResult.value().population_mean.has_value());
-  VSS_CHECK(scalarResult.value().population_mean->at(0U) == 4.0);
+  VSS_CHECK(scalarResult);
+  if (!scalarResult || !scalarResult.value().population_mean.has_value()) {
+    VSS_CHECK(false);
+    return;
+  }
+  VSS_CHECK(scalarResult.value().population_mean.value().at(0U) == 4.0);
   VSS_CHECK(std::abs(scalarResult.value().terms.view()[1U].values.at(0U) -
                      8.0 / 3.0) < 1.0e-14);
 
