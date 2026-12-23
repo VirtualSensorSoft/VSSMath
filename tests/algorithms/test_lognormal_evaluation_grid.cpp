@@ -6,8 +6,10 @@
 #include <optional>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/probability/Distribution.hpp>
+#include <vss/math/probability/DistributionMoments.hpp>
 
 namespace {
 using namespace vss::math;
@@ -96,12 +98,43 @@ void lognormalQuantileRepresentation() {
   VSS_CHECK(endpoint && endpoint.value() == 0.0);
 }
 
+void lognormalScalarMoments() {
+  constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
+  const auto standard = lognormal(0.0, 1.0);
+  VSS_CHECK(standard.hasValue());
+  if (standard) {
+    const auto center = mean(standard.value(), policy, limits);
+    const auto spread = variance(standard.value(), policy, limits);
+    VSS_CHECK(center.hasValue() && spread.hasValue());
+    if (center && spread) {
+      // For exp(Z), Z ~ N(0,1), E[exp(Z)] = exp(1/2).
+      // The centered variance is exp(1) * (exp(1) - 1).
+      const Scalar expectedMean = std::exp(0.5);
+      const Scalar expectedVariance = std::numbers::e * std::expm1(1.0);
+      VSS_CHECK(std::abs(center.value() - expectedMean) <= 1.0e-13);
+      VSS_CHECK(std::abs(spread.value() - expectedVariance) <= 1.0e-13);
+    }
+  }
+
+  const auto wide = lognormal(0.0, 40.0);
+  VSS_CHECK(wide.hasValue());
+  if (wide) {
+    const auto center = mean(wide.value(), policy, limits);
+    const auto spread = variance(wide.value(), policy, limits);
+    VSS_CHECK(!center.hasValue() &&
+              center.status().code() == ErrorCode::NonFiniteResult);
+    VSS_CHECK(!spread.hasValue() &&
+              spread.status().code() == ErrorCode::NonFiniteResult);
+  }
+}
+
 } // namespace
 
 int main() {
   try {
     lognormalEvaluationGrid();
     lognormalQuantileRepresentation();
+    lognormalScalarMoments();
   } catch (...) {
     return 1;
   }
