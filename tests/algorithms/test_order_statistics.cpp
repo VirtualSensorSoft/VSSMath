@@ -419,9 +419,9 @@ void summaryWeightAndSpreadCases() {
                            .componentWeights = std::nullopt,
                            .frequencyCounts = {}};
   const WeightSpec scaledWeights{.rule = WeightRule::importance,
-                               .rowWeights = scaled.view(),
-                               .componentWeights = std::nullopt,
-                               .frequencyCounts = {}};
+                                 .rowWeights = scaled.view(),
+                                 .componentWeights = std::nullopt,
+                                 .frequencyCounts = {}};
   const std::array<Scalar, 5U> probabilities{0.0, 0.25, 0.5, 0.75, 1.0};
   const SummarySpec spec{.quantile_probabilities = probabilities,
                          .variance_mode = VarianceMode::empirical};
