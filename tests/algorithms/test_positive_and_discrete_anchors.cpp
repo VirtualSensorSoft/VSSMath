@@ -1,9 +1,11 @@
 #include "Test.hpp"
 
-#include <array>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 #include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/probability/Distribution.hpp>
 #include <vss/math/probability/DistributionMoments.hpp>
@@ -12,9 +14,14 @@ namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
 
-constexpr ProbabilityPolicy policy{
-    {1e-13, 1e-13, 1000U, 10000U, std::nullopt}, 10000U, 2e-9};
-constexpr Limits limits{16U, 1024U, 1000U};
+constexpr ProbabilityPolicy policy{.iteration = {.abs = 1e-13,
+                                                 .rel = 1e-13,
+                                                 .max_iterations = 1000U,
+                                                 .max_evaluations = 10000U,
+                                                 .bracket = std::nullopt},
+                                   .max_draws = 10000U,
+                                   .abs_log_error = 2e-9};
+constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 1000U};
 
 void checkClose(Scalar actual, Scalar expected) {
   VSS_CHECK(std::abs(actual - expected) <= 2e-12 * (1.0 + std::abs(expected)));
@@ -24,13 +31,15 @@ void checkDiscrete() {
   for (const Scalar p : {0.0, 0.25, 0.5, 1.0}) {
     const auto law = bernoulli(p);
     VSS_CHECK(law);
-    if (!law)
+    if (!law) {
       continue;
+    }
     for (const Scalar x : {-1.0, 0.0, 0.5, 1.0, 2.0}) {
       const auto v = evaluate(law.value(), x, policy);
       VSS_CHECK(v);
-      if (!v)
+      if (!v) {
         continue;
+      }
       Scalar mass = 0.0;
       if (x == 0.0) {
         mass = 1.0 - p;
@@ -49,13 +58,15 @@ void checkDiscrete() {
     }
     const auto m = mean(law.value(), policy, limits);
     VSS_CHECK(m);
-    if (m)
+    if (m) {
       checkClose(m.value(), p);
+    }
     for (const std::uint64_t n : {0U, 1U, 2U, 16U, 64U}) {
       const auto bin = binomial(n, p);
       VSS_CHECK(bin);
-      if (!bin)
+      if (!bin) {
         continue;
+      }
       long double coefficient = 1.0L;
       long double cumulative = 0.0L;
       for (std::uint64_t k = 0; k <= n; ++k) {
@@ -71,14 +82,16 @@ void checkDiscrete() {
           checkClose(v.value().density_or_mass, static_cast<Scalar>(mass));
           checkClose(v.value().cdf, static_cast<Scalar>(cumulative));
         }
-        if (k < n)
+        if (k < n) {
           coefficient *=
               static_cast<long double>(n - k) / static_cast<long double>(k + 1);
+        }
       }
       const auto m2 = mean(bin.value(), policy, limits);
       VSS_CHECK(m2);
-      if (m2)
+      if (m2) {
         checkClose(m2.value(), static_cast<Scalar>(n) * p);
+      }
     }
   }
   VSS_CHECK(bernoulli(-0.25).status().code() == ErrorCode::InvalidDomain);
@@ -123,8 +136,9 @@ void checkPositive() {
     }
     const auto m = mean(exponential.value(), policy, limits);
     VSS_CHECK(m);
-    if (m)
+    if (m) {
       checkClose(m.value(), 2.0);
+    }
     VSS_CHECK(rawMoment(fisher.value(), 1U, policy).status().code() ==
               ErrorCode::InvalidDomain);
   }
