@@ -23,6 +23,7 @@
 #include <vss/math/covariance/PropagationResult.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
 #include <vss/math/signal/Filtering.hpp>
+#include <vss/math/signal/Fourier.hpp>
 #include <vss/math/signal/Resampling.hpp>
 #include <vss/math/signal/Series.hpp>
 #include <vss/math/signal/Spectral.hpp>
@@ -396,6 +397,54 @@ void diagonalInverseAndAliasedHarmonic() {
         ErrorCode::RankDeficient);
 }
 
+void delayedGainPropagatesJointUncertainty() {
+  const auto responseAt = [](Scalar gain, Scalar delay, Scalar omega) {
+    const std::array<SOS, 1U> sections{{SOS{gain, 0.0, 0.0, 0.0, 0.0}}};
+    const LinearSystem system{sections,     std::nullopt, std::nullopt,
+                              std::nullopt, 0.0,          delay};
+    return transferResponse(system, Vector(1U, omega).view(), ample);
+  };
+  const auto nominal = responseAt(2.0, 0.0, 1.0);
+  const auto shifted = responseAt(2.0, 1.0e-6, 1.0);
+  VSS_CHECK(nominal && shifted);
+  if (!nominal || !shifted) {
+    return;
+  }
+  const std::complex<Scalar> h = nominal.value().response.view()[0U];
+  close(std::abs(h - std::complex<Scalar>{2.0, 0.0}), 0.0);
+  const std::complex<Scalar> delayDerivative =
+      (shifted.value().response.view()[0U] - h) / 1.0e-6;
+  close(delayDerivative.real(), 0.0, 2.0e-6);
+  close(delayDerivative.imag(), -2.0, 2.0e-6);
+
+  Matrix jacobian(2U, 2U);
+  jacobian.at(0U, 0U) = 1.0;
+  jacobian.at(1U, 1U) = -2.0;
+  Matrix joint(2U, 2U);
+  joint.at(0U, 0U) = 4.0;
+  joint.at(0U, 1U) = 1.0;
+  joint.at(1U, 0U) = 1.0;
+  joint.at(1U, 1U) = 1.0;
+  const auto covarianceResult =
+      covariance::propagateCovariance(jacobian.view(), joint.view());
+  VSS_CHECK(covarianceResult);
+  if (covarianceResult) {
+    close(covarianceResult.value().at(0U, 0U), 4.0);
+    close(covarianceResult.value().at(0U, 1U), -2.0);
+    close(covarianceResult.value().at(1U, 0U), -2.0);
+    close(covarianceResult.value().at(1U, 1U), 4.0);
+  }
+  const auto dc = responseAt(2.0, 1.0, 0.0);
+  const auto zeroGain = responseAt(0.0, 1.0, 1.0);
+  VSS_CHECK(dc && zeroGain);
+  if (dc && zeroGain) {
+    close(std::abs(dc.value().response.view()[0U] -
+                   std::complex<Scalar>{2.0, 0.0}),
+          0.0);
+    close(std::abs(zeroGain.value().response.view()[0U]), 0.0);
+  }
+}
+
 void transferResponseAppliesDelaysAndRejectsUnstableSystems() {
   const std::array<SOS, 1U> gain{{SOS{2.0, 0.0, 0.0, 0.0, 0.0}}};
   const LinearSystem system{gain,         std::nullopt, std::nullopt,
@@ -755,5 +804,6 @@ int main() {
   deconvolutionPreservesDiagonalResponseCoordinates();
   lombScargleHandlesIrregularWeightedAndTrendCases();
   diagonalInverseAndAliasedHarmonic();
+  delayedGainPropagatesJointUncertainty();
   transferResponseAppliesDelaysAndRejectsUnstableSystems();
 }
