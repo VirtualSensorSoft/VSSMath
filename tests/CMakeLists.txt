@@ -202,6 +202,9 @@ vss_math_add_algorithm_test(test_missing_statistics
 vss_math_add_algorithm_test(test_empirical_statistics
                              algorithms/test_empirical_statistics.cpp
                              math.empirical_statistics)
+vss_math_add_algorithm_test(test_empirical_normalization
+                             algorithms/test_empirical_normalization.cpp
+                             math.empirical_normalization)
 vss_math_add_algorithm_test(test_dependence_statistics
                              algorithms/test_dependence_statistics.cpp
                              math.dependence_statistics)
