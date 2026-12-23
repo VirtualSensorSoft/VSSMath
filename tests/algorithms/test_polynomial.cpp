@@ -85,7 +85,7 @@ void basisRegressionReferences() {
   const Vector coefficients = vector({1.0, 2.0, 3.0});
   constexpr std::array<Scalar, 3U> expected{1.0, -0.5, 7.0};
   for (Index row = 0U; row < coordinates.size(); ++row) {
-    near(grid.value().at(row, 2U), expected[row]);
+    near(grid.value().at(row, 2U), expected.at(row));
     Scalar action = 0.0;
     for (Index column = 0U; column < coefficients.size(); ++column) {
       action += grid.value().at(row, column) * coefficients.at(column);
