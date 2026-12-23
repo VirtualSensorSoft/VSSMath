@@ -284,6 +284,9 @@ vss_math_add_algorithm_test(test_truncated_normal_transformed_grid
 vss_math_add_algorithm_test(test_mixture_moment_boundaries
                              algorithms/test_mixture_moment_boundaries.cpp
                              math.probability.mixture_moment_boundaries)
+vss_math_add_algorithm_test(test_composite_constructor_streams
+                             algorithms/test_composite_constructor_streams.cpp
+                             math.probability.composite.deterministic_streams)
 vss_math_add_algorithm_test(test_composite
                              algorithms/test_composite.cpp
                              math.probability.composite)
