@@ -254,6 +254,9 @@ vss_math_add_algorithm_test(test_continuous_convolution_quantiles
 vss_math_add_algorithm_test(test_distributions
                              algorithms/test_distributions.cpp
                              math.probability.distributions)
+vss_math_add_algorithm_test(test_logistic_evaluation_grid
+                             algorithms/test_logistic_evaluation_grid.cpp
+                             math.probability.logistic_evaluation_grid)
 vss_math_add_algorithm_test(test_mixture_quantiles
                              algorithms/test_mixture_quantiles.cpp
                              math.probability.mixture_quantiles)
@@ -521,3 +524,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/sampling-cells.cmake")
 vss_math_add_algorithm_test(test_empirical_variance_grid
                              algorithms/test_empirical_variance_grid.cpp
                              math.probability.empirical_variance_grid)
+
+vss_math_add_algorithm_test(test_composite_evaluation_contract
+                             algorithms/test_composite_evaluation_contract.cpp
+                             math.probability.composite_evaluation_contract)
