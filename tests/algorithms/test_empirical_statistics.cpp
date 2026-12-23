@@ -226,10 +226,127 @@ void productKernelsSupportDiagonalBandwidthsAndReflection() {
   VSS_CHECK(outputLimit.status().code() == ErrorCode::ResourceLimit);
 }
 
+void reflectedGaussianMatchesIndependentImagesAndRejectsInvalidPolicies() {
+  const Matrix observations = matrix({{0.3}});
+  const Matrix evaluation = matrix({{0.0}, {0.17}, {0.5}, {0.89}, {1.0}});
+  const Matrix bounds = matrix({{0.0, 1.0}});
+  const Vector bandwidth = vector({0.7});
+  const SampleView sample{
+      .rows = observations.view(), .observation_shape = {}, .valid = {}};
+  const SampleView points{
+      .rows = evaluation.view(), .observation_shape = {}, .valid = {}};
+  const WeightSpec weights{.rule = WeightRule::unweighted,
+                           .rowWeights = std::nullopt,
+                           .componentWeights = std::nullopt,
+                           .frequencyCounts = {}};
+  const KernelSpec kernel{.kernel = KernelKind::gaussian,
+                          .bandwidth = bandwidth.view(),
+                          .reflection_bounds = bounds.view()};
+  const ProbabilityPolicy accuracy{.iteration = {.abs = 1.0e-12,
+                                                 .rel = 1.0e-12,
+                                                 .max_iterations = 4096U,
+                                                 .max_evaluations = 4096U,
+                                                 .bracket = std::nullopt},
+                                   .max_draws = 1U,
+                                   .abs_log_error = 1.0e-12};
+  const auto result =
+      kernelDensityEstimate(sample, weights, points, kernel, accuracy, ample());
+  VSS_CHECK(result.hasValue());
+  if (!result) {
+    return;
+  }
+  VSS_CHECK(result.value().size() == evaluation.rows());
+  const long double h = 0.7L;
+  const auto gaussian = [h](long double displacement) {
+    const long double z = displacement / h;
+    return std::exp(-0.5L * z * z) /
+           (h * std::sqrt(2.0L * std::numbers::pi_v<long double>));
+  };
+  // Independently sum direct and reflected images. At this bandwidth the
+  // omitted |k| > 12 Gaussian tails are below double precision.
+  for (Extent i = 0U; i < evaluation.rows(); ++i) {
+    const long double x = evaluation.at(i, 0U);
+    long double reference = 0.0L;
+    for (int k = -12; k <= 12; ++k) {
+      const long double shift = 2.0L * k;
+      reference += gaussian(x - 0.3L - shift) + gaussian(x + 0.3L - shift);
+    }
+    const long double tolerance =
+        accuracy.iteration.abs + accuracy.iteration.rel * std::abs(reference);
+    VSS_CHECK(std::abs(result.value().at(i) - reference) <= tolerance);
+  }
+
+  // Integrate each reference image analytically on the reflecting interval.
+  const auto imageIntegral = [h](long double center) {
+    const long double scale = std::sqrt(2.0L) * h;
+    return 0.5L *
+           (std::erf((1.0L - center) / scale) - std::erf(-center / scale));
+  };
+  long double referenceMass = 0.0L;
+  for (int k = -12; k <= 12; ++k) {
+    const long double shift = 2.0L * k;
+    referenceMass += imageIntegral(0.3L + shift) + imageIntegral(-0.3L + shift);
+  }
+  VSS_CHECK(std::abs(referenceMass - 1.0L) <= 1.0e-14L);
+  constexpr Extent intervals = 512U;
+  Matrix grid(intervals + 1U, 1U, 0.0);
+  for (Extent i = 0U; i <= intervals; ++i) {
+    grid.at(i, 0U) = static_cast<Scalar>(i) / intervals;
+  }
+  const SampleView gridPoints{
+      .rows = grid.view(), .observation_shape = {}, .valid = {}};
+  ProbabilityPolicy gridAccuracy = accuracy;
+  gridAccuracy.iteration.max_evaluations = 65536U;
+  const auto density = kernelDensityEstimate(sample, weights, gridPoints,
+                                             kernel, gridAccuracy, ample());
+  VSS_CHECK(density.hasValue());
+  if (density) {
+    long double integral =
+        density.value().at(0U) + density.value().at(intervals);
+    for (Extent i = 1U; i < intervals; ++i) {
+      integral += (i % 2U == 0U ? 2.0L : 4.0L) * density.value().at(i);
+    }
+    integral /= 3.0L * intervals;
+    VSS_CHECK(std::abs(integral - referenceMass) <=
+              accuracy.iteration.abs + accuracy.iteration.rel * referenceMass);
+  }
+
+  for (const Scalar invalid : {-1.0, std::numeric_limits<Scalar>::infinity(),
+                               std::numeric_limits<Scalar>::quiet_NaN()}) {
+    for (int field = 0; field < 3; ++field) {
+      ProbabilityPolicy bad = accuracy;
+      if (field == 0) {
+        bad.iteration.abs = invalid;
+      } else if (field == 1) {
+        bad.iteration.rel = invalid;
+      } else {
+        bad.abs_log_error = invalid;
+      }
+      bad.iteration.max_evaluations = 1U;
+      const auto rejected =
+          kernelDensityEstimate(sample, weights, points, kernel, bad, ample());
+      VSS_CHECK(!rejected.hasValue());
+      VSS_CHECK(rejected.status().code() == ErrorCode::InvalidTolerance);
+    }
+  }
+
+  const Vector narrowBandwidth = vector({0.05});
+  const KernelSpec narrow{.kernel = KernelKind::gaussian,
+                          .bandwidth = narrowBandwidth.view(),
+                          .reflection_bounds = bounds.view()};
+  ProbabilityPolicy capped = accuracy;
+  capped.iteration.max_evaluations = 1U;
+  const auto rejected =
+      kernelDensityEstimate(sample, weights, points, narrow, capped, ample());
+  VSS_CHECK(!rejected.hasValue());
+  VSS_CHECK(rejected.status().code() == ErrorCode::NoConvergence);
+}
+
 } // namespace
 
 int main() {
   oneDimensionalHistogramsUseSpecifiedEdgesAndMass();
   multidimensionalHistogramUsesRowMajorBinsAndPreflights();
   productKernelsSupportDiagonalBandwidthsAndReflection();
+  reflectedGaussianMatchesIndependentImagesAndRejectsInvalidPolicies();
 }
