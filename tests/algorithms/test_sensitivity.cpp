@@ -101,12 +101,19 @@ void replicatedAdditiveAndInteractionIndicesMatchAnalyticTargets() {
   VSS_CHECK(interactionResult.hasValue());
   if (interactionResult) {
     const auto& result = interactionResult.value();
+    bool outsideUnitInterval = false;
     for (Index j = 0U; j < 2U; ++j) {
+      outsideUnitInterval = outsideUnitInterval ||
+                            result.first_order.at(0U, j) < 0.0 ||
+                            result.total_order.at(0U, j) > 1.0;
       VSS_CHECK(std::abs(result.first_order.at(0U, j)) <=
                 6.0 * result.monte_carlo_error.at(0U, j));
       VSS_CHECK(std::abs(result.total_order.at(0U, j) - 1.0) <=
                 6.0 * result.monte_carlo_error.at(1U, j));
     }
+    // Finite-sample interaction estimates can cross the population bounds.
+    // The fixed stream must retain at least one such estimate.
+    VSS_CHECK(outsideUnitInterval);
   }
 }
 
