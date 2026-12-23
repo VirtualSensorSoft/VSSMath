@@ -4817,6 +4817,14 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
     return Result<Scalar>::failure(status.code(),
                                    std::string(status.message()));
   }
+  const auto meetsResidual = [&](const TailValues& value) {
+    const Scalar residual =
+        probability <= 0.5 ? std::abs(value.cdf - probability)
+                           : std::abs(value.survival - (1.0 - probability));
+    return residual <=
+           policy.iteration.abs + (policy.iteration.rel *
+                                   std::min(probability, 1.0 - probability));
+  };
   std::uint64_t evaluations = 2U;
   while (!left.value() || right.value()) {
     if (policy.iteration.bracket ||
@@ -4864,15 +4872,24 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
     }
     const Scalar midpoint = std::midpoint(lower, upper);
     if (midpoint == lower || midpoint == upper) {
-      // The maintained bracket encloses the target in the smaller log tail.
-      // No interior binary64 coordinate remains. Return the upper enclosure
-      // only when the requested coordinate tolerance also permits its width.
+      // Adjacent normal coordinates enclose the target. In the subnormal
+      // range, spacing can cover a substantial probability interval, so also
+      // require the probability residual before returning a coordinate.
+      const Scalar magnitude = std::max(std::abs(lower), std::abs(upper));
       const Scalar coordinateTolerance =
-          policy.iteration.abs +
-          policy.iteration.rel * std::max(std::abs(lower), std::abs(upper));
-      if (upper - lower <= coordinateTolerance && left.value() &&
-          !right.value()) {
-        return Result<Scalar>::success(upper);
+          policy.iteration.abs + (policy.iteration.rel * magnitude);
+      if (upper - lower <= coordinateTolerance) {
+        if (magnitude >= std::numeric_limits<Scalar>::min()) {
+          return Result<Scalar>::success(upper);
+        }
+        auto atUpper = evaluateCounted(upper);
+        if (!atUpper) {
+          return Result<Scalar>::failure(
+              atUpper.status().code(), std::string(atUpper.status().message()));
+        }
+        if (meetsResidual(atUpper.value())) {
+          return Result<Scalar>::success(upper);
+        }
       }
       return Result<Scalar>::failure(
           ErrorCode::NoConvergence,
@@ -4892,20 +4909,14 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
     }
     const Scalar coordinateTolerance =
         policy.iteration.abs +
-        policy.iteration.rel * std::max(std::abs(lower), std::abs(upper));
+        (policy.iteration.rel * std::max(std::abs(lower), std::abs(upper)));
     if (upper - lower <= coordinateTolerance) {
       auto atUpper = evaluateCounted(upper);
       if (!atUpper) {
         return Result<Scalar>::failure(atUpper.status().code(),
                                        std::string(atUpper.status().message()));
       }
-      const Scalar residual =
-          probability <= 0.5
-              ? std::abs(atUpper.value().cdf - probability)
-              : std::abs(atUpper.value().survival - (1.0 - probability));
-      if (residual <=
-          policy.iteration.abs +
-              policy.iteration.rel * std::min(probability, 1.0 - probability)) {
+      if (meetsResidual(atUpper.value())) {
         return Result<Scalar>::success(upper);
       }
     }

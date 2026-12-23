@@ -73,11 +73,35 @@ void lognormalEvaluationGrid() {
   VSS_CHECK(lognormal(0.0, 0.0).status().code() == ErrorCode::InvalidDomain);
   VSS_CHECK(lognormal(0.0, -1.0).status().code() == ErrorCode::InvalidDomain);
 }
+void lognormalQuantileRepresentation() {
+  const auto tiny = lognormal(-1000.0, 1.0);
+  const auto huge = lognormal(710.0, 1.0);
+  const auto ordinary = lognormal(0.0, 1.0);
+  VSS_CHECK(tiny && huge && ordinary);
+  if (!tiny || !huge || !ordinary) {
+    return;
+  }
+  const auto unresolvable = quantile(tiny.value(), 0.5, policy);
+  VSS_CHECK(!unresolvable &&
+            unresolvable.status().code() == ErrorCode::NoConvergence);
+  const auto overflow = quantile(huge.value(), 0.5, policy);
+  VSS_CHECK(!overflow &&
+            overflow.status().code() == ErrorCode::NonFiniteResult);
+  const auto median = quantile(ordinary.value(), 0.5, policy);
+  VSS_CHECK(median);
+  if (median) {
+    VSS_CHECK(std::abs(median.value() - 1.0) <= 1.0e-12);
+  }
+  const auto endpoint = quantile(tiny.value(), 0.0, policy);
+  VSS_CHECK(endpoint && endpoint.value() == 0.0);
+}
+
 } // namespace
 
 int main() {
   try {
     lognormalEvaluationGrid();
+    lognormalQuantileRepresentation();
   } catch (...) {
     return 1;
   }
