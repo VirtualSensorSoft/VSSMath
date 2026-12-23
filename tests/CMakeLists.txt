@@ -327,6 +327,9 @@ vss_math_add_algorithm_test(test_empirical_construction
 vss_math_add_algorithm_test(test_empirical_joint
                              algorithms/test_empirical_joint.cpp
                              math.probability.empirical_joint)
+vss_math_add_algorithm_test(test_laplace_evaluation_grid
+                             algorithms/test_laplace_evaluation_grid.cpp
+                             math.probability.laplace_evaluation_grid)
 vss_math_add_algorithm_test(test_convolution_moment_grid
                              algorithms/test_convolution_moment_grid.cpp
                              math.probability.convolution_moment_grid)
