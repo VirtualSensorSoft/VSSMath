@@ -24,7 +24,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ (github.event_name == 'schedule' || github.event_name == 'pull_request' || (github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || inputs.full_suite) && 'full' || 'fast' }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main' && github.sha || 'shared' }}-${{ (github.event_name == 'schedule' || github.event_name == 'pull_request' || (github.event_name == 'push' && github.repository == 'VirtualSensorSoft/VSSMath' && github.ref == 'refs/heads/main') || inputs.full_suite) && 'full' || 'fast' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.full_suite) || (github.event_name == 'push' && github.repository != 'VirtualSensorSoft/VSSMath') }}
 
 jobs:

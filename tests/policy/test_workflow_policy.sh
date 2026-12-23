@@ -83,4 +83,7 @@ expect_failure 'compiler/standard-library evidence capture step is missing' "$ch
 copy_workflow
 sed -i '\#build/acceptance/standard-library.txt#d' "$scratch/workflow.yml"
 expect_failure 'standard-library identity must be uploaded with compiler evidence' "$checker" "$scratch/workflow.yml"
+copy_workflow
+sed -i "s/github.sha || 'shared'/github.ref || 'shared'/" "$scratch/workflow.yml"
+expect_failure 'canonical main pushes must retain separate qualification runs per revision' "$checker" "$scratch/workflow.yml"
 printf '%s\n' 'Workflow policy tests passed.'
