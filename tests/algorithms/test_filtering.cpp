@@ -301,6 +301,39 @@ void linearTransformSeriesRejectsInvalidSupportBeforeCallback() {
   VSS_CHECK(calls == 0U);
 }
 
+void zeroCoefficientDoesNotBypassMissingSourceRow() {
+  const Vector times{std::array<Scalar, 3U>{0.0, 1.0, 2.0}};
+  const Vector target{std::array<Scalar, 1U>{1.0}};
+  Matrix rows(3U, 2U, 0.0);
+  rows.at(0U, 0U) = 1.0;
+  rows.at(1U, 0U) = 2.0;
+  rows.at(2U, 0U) = 3.0;
+  rows.at(0U, 1U) = 4.0;
+  rows.at(1U, 1U) = 5.0;
+  rows.at(2U, 1U) = 6.0;
+  const std::array<std::uint8_t, 3U> valid{1U, 0U, 1U};
+  const std::array<Scalar, 3U> coefficients{0.5, 0.0, 0.5};
+  Index calls = 0U;
+  const linear::LinearMap map{
+      .rows = 1U,
+      .columns = 3U,
+      .apply =
+          [&](ConstVectorView channel) {
+            ++calls;
+            Scalar result = 0.0;
+            for (Index i = 0U; i < coefficients.size(); ++i) {
+              result += coefficients.at(i) * channel.at(i);
+            }
+            return Result<Vector>::success(Vector(std::array{result}));
+          },
+      .transpose = {}};
+  const auto result = linearTransformSeries(
+      SeriesView{times.view(), rows.view(), valid, std::nullopt},
+      LinearSeriesSpec{map, target.view()}, callbackAmple);
+  VSS_CHECK(!result && result.status().code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(calls == 0U);
+}
+
 void linearTransformSeriesReportsCallbackFailuresWithoutPartialResults() {
   const Vector times{std::array<Scalar, 2U>{0.0, 1.0}};
   const Matrix rows(2U, 2U, 1.0);
@@ -664,6 +697,7 @@ int main() {
   filterCovarianceChecksElementAndByteBudgetsBeforeWork();
   linearTransformSeriesPreservesTargetTimesAndChannelOrder();
   linearTransformSeriesRejectsInvalidSupportBeforeCallback();
+  zeroCoefficientDoesNotBypassMissingSourceRow();
   linearTransformSeriesReportsCallbackFailuresWithoutPartialResults();
   linearTransformSeriesPreflightsOutputAndCallbackLimits();
   firImpulseAndSplitBlocksPreserveNewestFirstHistory();
