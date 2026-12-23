@@ -1787,11 +1787,28 @@ void convolutionRegimes() {
   const auto empty = finiteConvolution(noTerms, policy());
   VSS_CHECK(empty.hasValue());
   if (empty) {
-    const auto atZero = evaluate(empty.value(), 0.0, policy());
-    VSS_CHECK(atZero.hasValue());
-    if (atZero) {
-      VSS_CHECK(atZero.value().density_or_mass == 1.0);
+    VSS_CHECK(empty.value().measure() == Measure::atom_mass);
+    for (const Scalar x : {-1.0, 0.0, 1.0}) {
+      const auto value = evaluate(empty.value(), x, policy());
+      VSS_CHECK(value.hasValue());
+      if (value) {
+        VSS_CHECK(value.value().density_or_mass == (x == 0.0 ? 1.0 : 0.0));
+        VSS_CHECK(value.value().cdf == (x < 0.0 ? 0.0 : 1.0));
+        VSS_CHECK(value.value().survival == (x < 0.0 ? 1.0 : 0.0));
+        VSS_CHECK(value.value().on_support == (x == 0.0));
+      }
     }
+  }
+
+  const auto point = normal(0.0, 1.0);
+  VSS_CHECK(point.hasValue());
+  if (point) {
+    const std::vector<Distribution> atCap(32U, point.value());
+    const std::vector<Distribution> overCap(33U, point.value());
+    const Limits limits{128U, 8192U, 1000U};
+    VSS_CHECK(finiteConvolution(atCap, policy(), limits).hasValue());
+    const auto denied = finiteConvolution(overCap, policy(), limits);
+    VSS_CHECK(!denied && denied.status().code() == ErrorCode::ResourceLimit);
   }
 
   const auto normalA = normal(1.0, 2.0);
@@ -1817,6 +1834,19 @@ void convolutionRegimes() {
   const auto shiftedMixture = finiteConvolution(normalAndCoin, policy());
   VSS_CHECK(shiftedMixture.hasValue());
   if (shiftedMixture) {
+    for (const Scalar x : {-2.0, 0.0, 0.5, 1.0, 3.0}) {
+      const auto value = evaluate(shiftedMixture.value(), x, policy());
+      VSS_CHECK(value.hasValue());
+      if (value) {
+        const Scalar scale = std::sqrt(2.0);
+        const Scalar cdf = 0.25 * (std::erfc(-x / scale) +
+                                   std::erfc((1.0 - x) / scale));
+        const Scalar survival = 0.25 * (std::erfc(x / scale) +
+                                        std::erfc((x - 1.0) / scale));
+        VSS_CHECK(std::abs(value.value().cdf - cdf) < 1.0e-12);
+        VSS_CHECK(std::abs(value.value().survival - survival) < 1.0e-12);
+      }
+    }
     const auto atHalf = evaluate(shiftedMixture.value(), 0.5, policy());
     VSS_CHECK(atHalf.hasValue());
     if (atHalf) {
