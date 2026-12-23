@@ -1206,10 +1206,10 @@ Result<Scalar> owenT(Scalar h, Scalar a, const ProbabilityPolicy& policy) {
         (interval.fMiddle + 4.0 * frm + interval.fRight) / 6.0;
     const Scalar refined = leftEstimate + rightEstimate;
     const Scalar error = std::abs(refined - interval.estimate) / 15.0;
-    if (error <=
-        tolerance * (interval.right - interval.left) +
-            8.0 * std::numeric_limits<Scalar>::epsilon() * std::abs(refined)) {
-      total += refined + (refined - interval.estimate) / 15.0;
+    if (error <= (tolerance * (interval.right - interval.left)) +
+                     (8.0 * std::numeric_limits<Scalar>::epsilon() *
+                      std::abs(refined))) {
+      total += refined + ((refined - interval.estimate) / 15.0);
       estimate = 0.0;
       continue;
     }
@@ -1226,6 +1226,133 @@ Result<Scalar> owenT(Scalar h, Scalar a, const ProbabilityPolicy& policy) {
   }
   static_cast<void>(estimate);
   return Result<Scalar>::success(std::copysign(total, a));
+}
+
+// Compute log Phi without materializing a tiny probability.
+Result<Scalar> skewNormalLogPhi(Scalar z, const ProbabilityPolicy& policy) {
+  if (z >= 0.0) {
+    return Result<Scalar>::success(
+        std::log1p(-0.5 * std::erfc(z / std::numbers::sqrt2)));
+  }
+  if (z >= -26.0) {
+    return Result<Scalar>::success(
+        std::log(0.5 * std::erfc(-z / std::numbers::sqrt2)));
+  }
+  const auto tails = normalLogTails(z, policy);
+  if (!tails) {
+    return Result<Scalar>::failure(tails.status().code(),
+                                   std::string(tails.status().message()));
+  }
+  return Result<Scalar>::success(tails.value().log_cdf);
+}
+
+// For z <= 0 and alpha > 0, integrate the smaller, opposed-skew tail
+// after scaling by the density at its endpoint. This avoids subtracting
+// nearly equal normal and Owen-T probabilities.
+Result<Scalar> skewOpposedLogTail(Scalar z, Scalar alpha,
+                                  const ProbabilityPolicy& policy) {
+  if (z == 0.0) {
+    return Result<Scalar>::success(
+        std::log(std::atan2(1.0, alpha) / std::numbers::pi));
+  }
+  const Scalar az = alpha * z;
+  const Scalar scale = 1.0 + ((-z) * (1.0 + (alpha * alpha))) + alpha;
+  if (!std::isfinite(az) || !std::isfinite(scale)) {
+    return Result<Scalar>::failure(ErrorCode::NoConvergence,
+                                   "skew-normal tail scale is unresolved");
+  }
+  const auto endpoint = skewNormalLogPhi(az, policy);
+  if (!endpoint) {
+    return Result<Scalar>::failure(endpoint.status().code(),
+                                   std::string(endpoint.status().message()));
+  }
+  const Scalar logPhi = endpoint.value();
+  const UnaryFunction integrand = [&](Scalar v) -> Result<Scalar> {
+    const Scalar complement = 1.0 - v;
+    const Scalar distance = (v / complement) / scale;
+    const Scalar t = z - distance;
+    const Scalar at = alpha * t;
+    if (!std::isfinite(at) || !std::isfinite(t)) {
+      return Result<Scalar>::failure(ErrorCode::NoConvergence,
+                                     "skew-normal tail node is unresolved");
+    }
+    const auto normal = skewNormalLogPhi(at, policy);
+    if (!normal) {
+      return Result<Scalar>::failure(normal.status().code(),
+                                     std::string(normal.status().message()));
+    }
+    const Scalar logRatio = (-0.5 * (t - z) * (t + z)) +
+                            (normal.value() - logPhi) -
+                            (2.0 * std::log(complement));
+    return Result<Scalar>::success(std::exp(logRatio));
+  };
+  IterPolicy integrationPolicy = policy.iteration;
+  integrationPolicy.bracket.reset();
+  integrationPolicy.abs =
+      std::min(integrationPolicy.abs, policy.abs_log_error * 0.25);
+  integrationPolicy.rel =
+      std::min(integrationPolicy.rel, policy.abs_log_error * 0.25);
+  const Limits resources{.elements = distributionWorkspaceElements,
+                         .bytes = distributionWorkspaceBytes,
+                         .evaluations = policy.iteration.max_evaluations};
+  const auto integral = quadratureAdaptive(
+      integrand, {.lower = 0.0, .upper = 1.0}, integrationPolicy, resources);
+  if (!integral) {
+    return Result<Scalar>::failure(integral.status().code(),
+                                   std::string(integral.status().message()));
+  }
+  if (integral.value().termination != Termination::converged ||
+      !(integral.value().value > 0.0)) {
+    return Result<Scalar>::failure(
+        ErrorCode::NoConvergence, "skew-normal tail integral did not converge");
+  }
+  const Scalar result = std::numbers::ln2 - (0.5 * z * z) -
+                        (0.5 * std::log(2.0 * std::numbers::pi)) + logPhi -
+                        std::log(scale) + std::log(integral.value().value);
+  if (!std::isfinite(result)) {
+    return Result<Scalar>::failure(ErrorCode::NoConvergence,
+                                   "skew-normal log tail is unresolved");
+  }
+  return Result<Scalar>::success(result);
+}
+
+Result<Scalar> skewLowerLogTail(Scalar z, Scalar alpha,
+                                const ProbabilityPolicy& policy) {
+  auto normal = skewNormalLogPhi(z, policy);
+  if (!normal) {
+    return normal;
+  }
+  if (alpha == 0.0) {
+    return normal;
+  }
+  // Owen-T is fast and accurate when the subtraction is well conditioned.
+  // Switch to the scaled integral when its absolute error could dominate.
+  const Scalar logTolerance = policy.abs_log_error;
+  const Scalar quadratureTolerance =
+      std::min(policy.iteration.abs, logTolerance * 0.25);
+  if (z != 0.0 && normal.value() > -25.0) {
+    const auto owen = owenT(z, alpha, policy);
+    if (!owen) {
+      return Result<Scalar>::failure(owen.status().code(),
+                                     std::string(owen.status().message()));
+    }
+    const Scalar normalCdf = std::exp(normal.value());
+    const Scalar cdf = normalCdf - (2.0 * owen.value());
+    const Scalar minimum =
+        std::max(0.05 * normalCdf, 32.0 * quadratureTolerance / logTolerance);
+    if (cdf > minimum && cdf < 1.0) {
+      return Result<Scalar>::success(std::log(cdf));
+    }
+  }
+  auto opposed = skewOpposedLogTail(z, std::abs(alpha), policy);
+  if (!opposed) {
+    return opposed;
+  }
+  if (alpha > 0.0) {
+    return opposed;
+  }
+  return Result<Scalar>::success(
+      logDifference(std::numbers::ln2 + normal.value(), opposed.value()));
 }
 
 Result<TailValues> finiteTailValues(Scalar logDensity, LogTailPair tails,
@@ -1685,44 +1812,27 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
   }
   case Family::skew_normal: {
     const Scalar z = (x - p[0]) / p[1];
-    logDensity = std::numbers::ln2 - 0.5 * z * z - 0.9189385332046727 -
-                 std::log(p[1]) +
-                 std::log(0.5 * std::erfc(-p[2] * z / std::numbers::sqrt2));
-    auto normalPair = gaussianTails(z);
-    if (!normalPair) {
+    const Scalar az = p[2] * z;
+    if (!std::isfinite(z) || !std::isfinite(az)) {
       return Result<TailValues>::failure(
-          normalPair.status().code(),
-          std::string(normalPair.status().message()));
+          ErrorCode::NoConvergence, "skew-normal coordinate is unresolved");
     }
-    if (p[2] == 0.0) {
-      tails = normalPair.value();
-    } else {
-      auto owen = owenT(z, p[2], policy);
-      if (!owen) {
-        return Result<TailValues>::failure(
-            owen.status().code(), std::string(owen.status().message()));
-      }
-      Scalar cdf = std::exp(normalPair.value().log_cdf) - 2.0 * owen.value();
-      const Scalar roundoff = std::max(4e-15, policy.abs_log_error);
-      if (cdf < 0.0 && cdf >= -roundoff) {
-        cdf = 0.0;
-      }
-      if (cdf > 1.0 && cdf <= 1.0 + roundoff) {
-        cdf = 1.0;
-      }
-      if (cdf < 0.0 || cdf > 1.0 || !std::isfinite(cdf)) {
-        return Result<TailValues>::failure(
-            ErrorCode::NonFiniteResult,
-            "skew-normal CDF is outside the unit interval");
-      }
-      if (cdf == 0.0) {
-        tails = {negativeInfinity, 0.0};
-      } else if (cdf == 1.0) {
-        tails = {0.0, negativeInfinity};
-      } else {
-        tails = lowerTail(std::log(cdf));
-      }
+    const auto shapeTail = skewNormalLogPhi(az, policy);
+    if (!shapeTail) {
+      return Result<TailValues>::failure(
+          shapeTail.status().code(), std::string(shapeTail.status().message()));
     }
+    logDensity = std::numbers::ln2 - (0.5 * z * z) -
+                 (0.5 * std::log(2.0 * std::numbers::pi)) - std::log(p[1]) +
+                 shapeTail.value();
+    const bool lowerSide = z <= 0.0;
+    const auto tail =
+        skewLowerLogTail(lowerSide ? z : -z, lowerSide ? p[2] : -p[2], policy);
+    if (!tail) {
+      return Result<TailValues>::failure(tail.status().code(),
+                                         std::string(tail.status().message()));
+    }
+    tails = lowerSide ? lowerTail(tail.value()) : upperTail(tail.value());
     onSupport = std::isfinite(x);
     break;
   }
@@ -4816,6 +4926,14 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
     return Result<Scalar>::failure(status.code(),
                                    std::string(status.message()));
   }
+  const auto meetsResidual = [&](const TailValues& value) {
+    const Scalar residual =
+        probability <= 0.5 ? std::abs(value.cdf - probability)
+                           : std::abs(value.survival - (1.0 - probability));
+    return residual <=
+           policy.iteration.abs + (policy.iteration.rel *
+                                   std::min(probability, 1.0 - probability));
+  };
   std::uint64_t evaluations = 2U;
   while (!left.value() || right.value()) {
     if (policy.iteration.bracket ||
@@ -4863,15 +4981,24 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
     }
     const Scalar midpoint = std::midpoint(lower, upper);
     if (midpoint == lower || midpoint == upper) {
-      // The maintained bracket encloses the target in the smaller log tail.
-      // No interior binary64 coordinate remains. Return the upper enclosure
-      // only when the requested coordinate tolerance also permits its width.
+      // Adjacent normal coordinates enclose the target. In the subnormal
+      // range, spacing can cover a substantial probability interval, so also
+      // require the probability residual before returning a coordinate.
+      const Scalar magnitude = std::max(std::abs(lower), std::abs(upper));
       const Scalar coordinateTolerance =
-          policy.iteration.abs +
-          policy.iteration.rel * std::max(std::abs(lower), std::abs(upper));
-      if (upper - lower <= coordinateTolerance && left.value() &&
-          !right.value()) {
-        return Result<Scalar>::success(upper);
+          policy.iteration.abs + (policy.iteration.rel * magnitude);
+      if (upper - lower <= coordinateTolerance) {
+        if (magnitude >= std::numeric_limits<Scalar>::min()) {
+          return Result<Scalar>::success(upper);
+        }
+        auto atUpper = evaluateCounted(upper);
+        if (!atUpper) {
+          return Result<Scalar>::failure(
+              atUpper.status().code(), std::string(atUpper.status().message()));
+        }
+        if (meetsResidual(atUpper.value())) {
+          return Result<Scalar>::success(upper);
+        }
       }
       return Result<Scalar>::failure(
           ErrorCode::NoConvergence,
@@ -4891,20 +5018,14 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
     }
     const Scalar coordinateTolerance =
         policy.iteration.abs +
-        policy.iteration.rel * std::max(std::abs(lower), std::abs(upper));
+        (policy.iteration.rel * std::max(std::abs(lower), std::abs(upper)));
     if (upper - lower <= coordinateTolerance) {
       auto atUpper = evaluateCounted(upper);
       if (!atUpper) {
         return Result<Scalar>::failure(atUpper.status().code(),
                                        std::string(atUpper.status().message()));
       }
-      const Scalar residual =
-          probability <= 0.5
-              ? std::abs(atUpper.value().cdf - probability)
-              : std::abs(atUpper.value().survival - (1.0 - probability));
-      if (residual <=
-          policy.iteration.abs +
-              policy.iteration.rel * std::min(probability, 1.0 - probability)) {
+      if (meetsResidual(atUpper.value())) {
         return Result<Scalar>::success(upper);
       }
     }
