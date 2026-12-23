@@ -205,7 +205,7 @@ annotations.
 | tests/algorithms/test_inference_statistics.cpp:812 | clang-analyzer-optin.core.EnumCastOutOfRange | Invalid ADF deterministic selector | The negative acceptance case deliberately forms an out-of-range enum value to exercise API validation | `stationarityADF` rejects the invalid selector with `InvalidDomain` before processing its series | Reviewed |
 
 | tests/algorithms/test_timing.cpp:722 | bugprone-exception-escape | Timing test main | Assertions intentionally terminate the test when an acceptance check fails | The shared test helper reports failures and the test process exits non-zero | Reviewed |
-| tests/algorithms/test_ratio_estimate.cpp:503 | bugprone-exception-escape | Ratio-estimator test main | Assertions intentionally terminate the test when an acceptance check fails | The shared test helper reports failures and the test process exits non-zero | Reviewed |
+| tests/algorithms/test_ratio_estimate.cpp:504 | bugprone-exception-escape | Ratio-estimator test main | Assertions intentionally terminate the test when an acceptance check fails | The shared test helper reports failures and the test process exits non-zero | Reviewed |
 
 | tests/algorithms/test_estimator_diagnostics.cpp:594 | bugprone-exception-escape | Estimator-diagnostics test main | Assertions intentionally terminate the test when an acceptance check fails | The shared test helper reports failures and the test process exits non-zero | Reviewed |
 | tests/algorithms/test_estimator_diagnostics.cpp:500 | clang-analyzer-optin.core.EnumCastOutOfRange | Invalid diagnostic enum fixture | Deliberately constructs an unknown enum for public validation | Strict validator rejects both unknown enumerators | Reviewed |
