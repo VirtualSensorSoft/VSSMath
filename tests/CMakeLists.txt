@@ -345,6 +345,9 @@ vss_math_add_algorithm_test(test_lognormal_quantile_tail_grid
 vss_math_add_algorithm_test(test_gamma_chisquare_moment_grid
                              algorithms/test_gamma_chisquare_moment_grid.cpp
                              math.probability.gamma_chisquare_moment_grid)
+vss_math_add_algorithm_test(test_poisson_support_moments
+                             algorithms/test_poisson_support_moments.cpp
+                             math.probability.poisson_support_moments)
 vss_math_add_algorithm_test(test_lognormal_evaluation_grid
                              algorithms/test_lognormal_evaluation_grid.cpp
                              math.probability.lognormal_evaluation_grid)
