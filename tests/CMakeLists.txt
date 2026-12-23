@@ -338,6 +338,9 @@ vss_math_add_algorithm_test(test_ldlt algorithms/test_ldlt.cpp math.ldlt)
 vss_math_add_test(test_tensor_reductions unit/test_tensor_reductions.cpp
                   math.tensor_reductions)
 vss_math_add_test(test_einsum unit/test_einsum.cpp math.einsum)
+vss_math_add_test(test_tensor_elementwise_contract
+                  unit/test_tensor_elementwise_contract.cpp
+                  math.tensor_elementwise_contract)
 vss_math_add_test(test_elementwise_extensions
                   unit/test_elementwise_extensions.cpp
                   math.elementwise_extensions)
