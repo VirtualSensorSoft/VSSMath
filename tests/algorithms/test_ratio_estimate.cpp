@@ -270,6 +270,25 @@ void propagationRejectsShapeMismatchAndInadmissibleDifferenceStencil() {
       Limits{.elements = 256U, .bytes = 32768U, .evaluations = 512U});
   VSS_CHECK(!stencil.hasValue());
   VSS_CHECK(stencil.status().code() == ErrorCode::InvalidDomain);
+
+  Scalar smallestWeight = std::numeric_limits<Scalar>::infinity();
+  auto traced = scalarModel(1U);
+  traced.weights = [&smallestWeight](ConstVectorView point) {
+    smallestWeight = std::min(smallestWeight, point.at(1U));
+    return Result<Vector>::success(Vector(1U, point.at(1U)));
+  };
+  Vector adjacent(2U);
+  adjacent.at(0U) = 2.0;
+  adjacent.at(1U) = std::nextafter(1.0, 2.0);
+  Matrix zeroCovariance(2U, 2U);
+  const JointUncertaintyInput adjacentInput{
+      adjacent.view(), zeroCovariance.view(), {}};
+  const auto tracedResult = propagateWeightedRatio(
+      traced, adjacentInput, strict,
+      Limits{.elements = 256U, .bytes = 32768U, .evaluations = 512U});
+  VSS_CHECK(!tracedResult.hasValue());
+  VSS_CHECK(tracedResult.status().code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(smallestWeight <= 1.0);
 }
 
 void simulationPreservesJointDrawsAndReportsConditionalSupport() {
@@ -463,6 +482,20 @@ void conditionalSimulationUsesOnlyDrawsStrictlyAboveTheFloor() {
   VSS_CHECK(result.value().rejected == 2U);
   VSS_CHECK(result.value().estimate.mean.at(0U) == 2.0);
   VSS_CHECK(result.value().estimate.covariance.at(0U, 0U) == 0.0);
+
+  const std::array<std::array<Scalar, 2U>, 2U> rejected{
+      {{2.0, std::nextafter(1.0, 0.0)}, {2.0, 1.0}}};
+  const SimPolicy emptyPolicy{.draws = 2U,
+                              .batches = 0U,
+                              .quantiles = {},
+                              .failure = InvalidDraw::report_conditional,
+                              .output_central_moments = {},
+                              .denominator_floor = 1.0};
+  const auto empty = simulateWeightedRatio(
+      model, scriptedSampler(rejected), emptyPolicy, rng,
+      Limits{.elements = 256U, .bytes = 32768U, .evaluations = 64U});
+  VSS_CHECK(!empty.hasValue());
+  VSS_CHECK(empty.status().code() == ErrorCode::InsufficientSamples);
 }
 
 } // namespace
