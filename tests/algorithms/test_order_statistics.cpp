@@ -397,6 +397,73 @@ void positiveMeanExtremes() {
   }
 }
 
+void summaryWeightAndSpreadCases() {
+  using namespace vss::math;
+  using namespace vss::math::statistics;
+  Matrix values(4U, 2U);
+  values.at(0U, 0U) = -100.0;
+  values.at(0U, 1U) = 100.0;
+  values.at(1U, 0U) = -2.0;
+  values.at(1U, 1U) = 4.0;
+  values.at(2U, 0U) = 2.0;
+  values.at(2U, 1U) = 4.0;
+  values.at(3U, 0U) = 6.0;
+  values.at(3U, 1U) = 4.0;
+  const std::array<Index, 1U> shape{2U};
+  const SampleView sample{
+      .rows = values.view(), .observation_shape = shape, .valid = {}};
+  const Vector masses = vector({0.0, 1.0, 2.0, 1.0});
+  const Vector scaled = vector({0.0, 8.0, 16.0, 8.0});
+  const WeightSpec weights{.rule = WeightRule::importance,
+                           .rowWeights = masses.view(),
+                           .componentWeights = std::nullopt,
+                           .frequencyCounts = {}};
+  const WeightSpec scaledWeights{.rule = WeightRule::importance,
+                               .rowWeights = scaled.view(),
+                               .componentWeights = std::nullopt,
+                               .frequencyCounts = {}};
+  const std::array<Scalar, 5U> probabilities{0.0, 0.25, 0.5, 0.75, 1.0};
+  const SummarySpec spec{.quantile_probabilities = probabilities,
+                         .variance_mode = VarianceMode::empirical};
+  const auto base = descriptiveSummary(sample, weights, spec, unlimited);
+  const auto rescaled =
+      descriptiveSummary(sample, scaledWeights, spec, unlimited);
+  VSS_CHECK(base && rescaled);
+  if (base && rescaled) {
+    for (const auto* result : {&base.value(), &rescaled.value()}) {
+      checkNear(result->minimum.at(0U), -2.0);
+      checkNear(result->maximum.at(0U), 6.0);
+      checkNear(result->range.at(0U), 8.0);
+      checkNear(result->mean.at(0U), 2.0);
+      checkNear(result->variance.at(0U), 8.0);
+      checkNear(result->standard_deviation.at(0U), std::sqrt(8.0));
+      checkNear(result->rms.at(0U), std::sqrt(12.0));
+      checkNear(result->minimum.at(1U), 4.0);
+      checkNear(result->maximum.at(1U), 4.0);
+      checkNear(result->range.at(1U), 0.0);
+      checkNear(result->variance.at(1U), 0.0);
+      VSS_CHECK(result->variance_status.view()[0U] == ErrorCode::None);
+      VSS_CHECK(result->variance_status.view()[1U] == ErrorCode::None);
+      for (Index q = 0U; q < probabilities.size(); ++q) {
+        const std::array<Scalar, 5U> expected{-2.0, -2.0, 2.0, 2.0, 6.0};
+        checkNear(result->quantiles.at(0U, q), expected[q]);
+        checkNear(result->quantiles.at(1U, q), 4.0);
+      }
+    }
+    checkNear(base.value().sum.at(0U), 8.0);
+    checkNear(rescaled.value().sum.at(0U), 64.0);
+    checkNear(base.value().sum.at(1U), 16.0);
+    checkNear(rescaled.value().sum.at(1U), 128.0);
+  }
+  const auto known =
+      descriptiveSummary(sample, weights,
+                         {.quantile_probabilities = {},
+                          .variance_mode = VarianceMode::known_center},
+                         unlimited);
+  VSS_CHECK(!known);
+  VSS_CHECK(known.status().code() == ErrorCode::InvalidDomain);
+}
+
 void descriptiveSummaryCases() {
   const Matrix values(3U, 1U);
   Matrix sampleValues(values);
@@ -640,6 +707,7 @@ int main() try {
   harmonicMeanCases();
   positiveMeanExtremes();
   robustOrderSummaryCases();
+  summaryWeightAndSpreadCases();
   descriptiveSummaryCases();
   return 0;
 } catch (const std::exception& error) {
