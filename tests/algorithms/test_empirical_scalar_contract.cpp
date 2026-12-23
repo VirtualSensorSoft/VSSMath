@@ -127,8 +127,3 @@ int main() {
     return 1;
   }
 }
-
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.construct
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.evaluate
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.quantile
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.mean
