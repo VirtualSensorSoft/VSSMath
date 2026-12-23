@@ -81,6 +81,37 @@ void checkWindowConventions() {
     VSS_CHECK(std::abs(blackman.value().at(2U) - 1.0) < 1e-14);
     VSS_CHECK(blackman.value().at(0U) == blackman.value().at(4U));
   }
+  // At length three the symmetric endpoint has cos(pi)=-1 and
+  // the periodic interior has cos(2*pi/3)=-1/2.
+  for (const auto kind :
+       {WindowKind::hann, WindowKind::hamming, WindowKind::blackman}) {
+    Scalar a = 0.42;
+    Scalar b = 0.5;
+    if (kind == WindowKind::hann) {
+      a = 0.5;
+    } else if (kind == WindowKind::hamming) {
+      a = 0.54;
+      b = 0.46;
+    }
+    const Scalar c = kind == WindowKind::blackman ? 0.08 : 0.0;
+    for (const auto convention :
+         {WindowConvention::symmetric, WindowConvention::periodic}) {
+      const auto window =
+          vss::math::signal::windowCoefficients(3U, kind, convention, ample);
+      VSS_CHECK(window);
+      if (!window) {
+        continue;
+      }
+      const std::array<Scalar, 3> expected =
+          convention == WindowConvention::symmetric
+              ? std::array<Scalar, 3>{a - b + c, a + b + c, a - b + c}
+              : std::array<Scalar, 3>{a - b + c, a + b / 2.0 - c / 2.0,
+                                      a + b / 2.0 - c / 2.0};
+      for (std::size_t j = 0; j < expected.size(); ++j) {
+        VSS_CHECK(std::abs(window.value().at(j) - expected.at(j)) < 1e-14);
+      }
+    }
+  }
   const auto invalidKind = vss::math::signal::windowCoefficients(
       3U, invalidEnumValue<WindowKind>(), WindowConvention::symmetric, ample);
   VSS_CHECK(!invalidKind.hasValue());
@@ -156,6 +187,9 @@ void checkWindowedFirDesign() {
   VSS_CHECK(pass.hasValue());
   if (pass.hasValue()) {
     const auto values = pass.value().view();
+    VSS_CHECK(std::abs(values.at(0U)) < 1e-12);
+    VSS_CHECK(std::abs(values.at(1U) - 1.0) < 1e-12);
+    VSS_CHECK(std::abs(values.at(2U)) < 1e-12);
     const Scalar gain =
         values.at(1U) + ((2.0 * values.at(0U)) *
                          std::cos(2.0 * std::numbers::pi_v<Scalar> * 0.25));
@@ -265,7 +299,24 @@ void checkTransferEstimate() {
   VSS_CHECK(tinyResult.hasValue());
   if (tinyResult.hasValue()) {
     VSS_CHECK(tinyResult.value().response.view()[0].real() == 1.0);
+    VSS_CHECK(tinyResult.value().response.view()[0].imag() == 0.0);
+    VSS_CHECK(tinyResult.value().angular_frequency.view().at(0U) ==
+              2.0 * std::numbers::pi_v<Scalar> * tiny[0]);
   }
+  subnormal.xx = Vector(std::span<const Scalar>{tiny});
+  const std::array<Complex, 1> ratioCross{Complex{1.0, 0.0}};
+  subnormal.cross =
+      Array<Complex>::copy(std::span<const Complex>{ratioCross}, ample).value();
+  const auto ratioOverflow =
+      vss::math::signal::estimateTransfer(subnormal, ample);
+  VSS_CHECK(!ratioOverflow &&
+            ratioOverflow.status().code() == ErrorCode::NonFiniteResult);
+  const std::array<Scalar, 1> infinity{std::numeric_limits<Scalar>::infinity()};
+  subnormal.xx = Vector(std::span<const Scalar>{infinity});
+  const auto infiniteInput =
+      vss::math::signal::estimateTransfer(subnormal, ample);
+  VSS_CHECK(!infiniteInput &&
+            infiniteInput.status().code() == ErrorCode::NonFiniteInput);
   const std::array<Scalar, 2> negativeOutputPower{1.0, -1.0};
   spectrum.yy = Vector{std::span<const Scalar>{negativeOutputPower}};
   const auto negative = vss::math::signal::estimateTransfer(spectrum, ample);
