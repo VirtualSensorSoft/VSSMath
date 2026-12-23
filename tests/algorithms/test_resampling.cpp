@@ -170,6 +170,24 @@ void acceptedResamplingContracts() {
   VSS_CHECK(exactKnot.value().times.at(0U) == 2.0 &&
             exactKnot.value().rows.at(0U, 0U) == 4.0);
 
+  // A two-point uncertain target time gives a separate moment reference.
+  const SeriesView timingSource(interiorTimes.view(), interiorRows.view());
+  const Vector timingTargets{std::array<Scalar, 2>{1.5, 2.5}};
+  const auto timing =
+      interpolateIrregular(timingSource, timingTargets.view(), {}, ample);
+  VSS_CHECK(timing);
+  VSS_CHECK(timing.value().valid.view()[0] == 1U &&
+            timing.value().valid.view()[1] == 1U);
+  VSS_CHECK(timing.value().times.at(0U) == 1.5 &&
+            timing.value().times.at(1U) == 2.5);
+  const Scalar early = timing.value().rows.at(0U, 0U);
+  const Scalar late = timing.value().rows.at(1U, 0U);
+  VSS_CHECK(early == 3.0 && late == 17.0 / 4.0);
+  const Scalar mean = (early + late) / 2.0;
+  const Scalar variance =
+      ((early - mean) * (early - mean) + (late - mean) * (late - mean)) / 2.0;
+  VSS_CHECK(mean == 29.0 / 8.0 && variance == 25.0 / 64.0);
+
   const Vector knotTimes{std::array<Scalar, 3>{0.0, 1.0, 3.0}};
   Matrix knotRows(3U, 1U);
   knotRows.at(0U, 0U) = 1.0;

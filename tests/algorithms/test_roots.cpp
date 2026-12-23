@@ -58,6 +58,57 @@ void scalarBracketing() {
   VSS_CHECK(endpointEnclosure.value_or(Interval{}).lower == 0.0);
 }
 
+void scalarEnclosureReferences() {
+  const UnaryFunction f = [](Scalar x) {
+    return Result<Scalar>::success(x * x - 2.0);
+  };
+  const auto checkEnclosure = [](const Result<RootResult>& result) {
+    VSS_CHECK(result && result.value().termination == Termination::converged);
+    const auto enclosure = result.value().enclosure;
+    VSS_CHECK(enclosure.has_value());
+    const auto bracket = enclosure.value_or(Interval{});
+    VSS_CHECK(bracket.lower * bracket.lower - 2.0 <= 0.0);
+    VSS_CHECK(bracket.upper * bracket.upper - 2.0 >= 0.0);
+    VSS_CHECK(bracket.lower <= std::sqrt(2.0) &&
+              bracket.upper >= std::sqrt(2.0));
+    VSS_CHECK(std::abs(result.value().value - std::sqrt(2.0)) <= 3.0e-10);
+  };
+  checkEnclosure(rootBisection(f, {1.0, 2.0}, policy()));
+  checkEnclosure(rootBrent(f, {1.0, 2.0}, policy()));
+
+  auto capped = policy();
+  capped.max_iterations = 0U;
+  const auto cap = rootBisection(f, {1.0, 2.0}, capped);
+  VSS_CHECK(cap && cap.value().termination == Termination::cap);
+  VSS_CHECK(cap.value().function_evaluations == 2U);
+  VSS_CHECK(cap.value().iterations == 0U);
+  const auto enclosure = cap.value().enclosure.value_or(Interval{});
+  VSS_CHECK(enclosure.lower == 1.0 && enclosure.upper == 2.0);
+  VSS_CHECK(cap.value().value == 1.0 && cap.value().residual == -1.0);
+
+  const auto endpoint =
+      rootBrent([](Scalar x) { return Result<Scalar>::success(x); }, {0.0, 2.0},
+                policy());
+  VSS_CHECK(endpoint && endpoint.value().function_evaluations == 1U);
+  const auto exact = endpoint.value().enclosure.value_or(Interval{});
+  VSS_CHECK(exact.lower == 0.0 && exact.upper == 0.0);
+
+  auto guarded = policy();
+  guarded.bracket = Interval{1.0, 2.0};
+  const auto newton = rootNewton(
+      f, [](Scalar x) { return Result<Scalar>::success(2.0 * x); }, 1.0,
+      guarded);
+  checkEnclosure(newton);
+  const auto fallback = rootNewton(
+      f,
+      [](Scalar x) {
+        return Result<Scalar>::success(x == 1.0 ? 0.0 : 2.0 * x);
+      },
+      1.0, guarded);
+  checkEnclosure(fallback);
+  VSS_CHECK(fallback.value().derivative_evaluations > 0U);
+}
+
 void newtonAndCaps() {
   const UnaryFunction f = [](Scalar x) {
     return Result<Scalar>::success(x * x - 2.0);
@@ -182,6 +233,7 @@ void vectorRootContracts() {
 
 int main() try {
   scalarBracketing();
+  scalarEnclosureReferences();
   newtonAndCaps();
   vectorRootContracts();
   return 0;

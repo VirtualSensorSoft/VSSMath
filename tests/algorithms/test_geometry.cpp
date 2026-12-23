@@ -409,6 +409,17 @@ void rigidGeometryAndLocalCovariance() {
       localCoordinateCovariance(j.view(), cov.view(), limits);
   VSS_CHECK(transformed && transformed.value().at(0U, 0U) == 13.0 &&
             transformed.value().at(0U, 1U) == -5.0);
+  VSS_CHECK(transformed.value().at(1U, 0U) == -5.0 &&
+            transformed.value().at(1U, 1U) == 13.0);
+  const Scalar diagonal = transformed.value().at(0U, 0U);
+  const Scalar offDiagonal = transformed.value().at(0U, 1U);
+  VSS_CHECK(diagonal + offDiagonal == 8.0);
+  VSS_CHECK(diagonal - offDiagonal == 18.0);
+  Matrix wrongCovariance(3U, 3U, 0.0);
+  const auto wrongDimensions =
+      localCoordinateCovariance(j.view(), wrongCovariance.view(), limits);
+  VSS_CHECK(!wrongDimensions &&
+            wrongDimensions.status().code() == ErrorCode::DimensionMismatch);
   Matrix invalid(2U, 2U);
   invalid.at(0U, 0U) = 1.0;
   invalid.at(1U, 1U) = -1.0;
@@ -662,6 +673,36 @@ void centralMomentAffineTransform() {
   VSS_CHECK(result.value().terms.view()[0U].values.at(0U) == 0.0);
   VSS_CHECK(result.value().terms.view()[1U].values.at(0U) == 20.0);
   VSS_CHECK(result.value().terms.view()[2U].values.at(0U) == 32.0);
+  // Scalar affine expectations and central covariance use different rules.
+  terms[1U].values.at(0U) = 2.0 / 3.0;
+  const auto scalarTerms = Array<MomentTerm>::copy(terms, limits);
+  VSS_CHECK(scalarTerms);
+  MomentEstimate scalarSource = source;
+  scalarSource.terms = scalarTerms.value();
+  scalarSource.population_mean = Vector(1U, 0.0);
+  Vector scalarOffset(1U, 4.0);
+  const auto scalarResult = transformMoments(
+      scalarSource, a.view(), scalarOffset.view(), request, limits);
+  VSS_CHECK(scalarResult);
+  if (!scalarResult || !scalarResult.value().population_mean.has_value()) {
+    VSS_CHECK(false);
+    return;
+  }
+  const Vector transformedMean =
+      scalarResult.value().population_mean.value_or(Vector{});
+  VSS_CHECK(transformedMean.size() == 1U && transformedMean.at(0U) == 4.0);
+  VSS_CHECK(std::abs(scalarResult.value().terms.view()[1U].values.at(0U) -
+                     8.0 / 3.0) < 1.0e-14);
+
+  const std::array<Extent, 1U> scalarShape{1U};
+  const auto inputShape = TensorShape::create(scalarShape);
+  VSS_CHECK(inputShape);
+  auto scalarTensor = Tensor::create(inputShape.value(), 3.0, TensorLimits(1U));
+  VSS_CHECK(scalarTensor);
+  const auto mapped = applyAffine(scalarTensor.value(), a.view(),
+                                  scalarOffset.view(), scalarShape, limits);
+  const std::array<Index, 1U> coordinate{0U};
+  VSS_CHECK(mapped && mapped.value().at(coordinate) == 10.0);
   Matrix projection(1U, 1U, 0.5);
   const MomentRequest contracted{.orders = 0x0bU,
                                  .representation =

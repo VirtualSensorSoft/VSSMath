@@ -1,6 +1,7 @@
 #include "Test.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <exception>
@@ -134,6 +135,48 @@ void naturalAndClampedSplines() {
   near(evaluate(hermite.value(), 0.5, Extrapolation::reject).value(), 0.125);
 }
 
+void nonAffineSplineReferences() {
+  const Vector nodes = vector({0.0, 1.0, 2.0});
+  const Vector peak = vector({0.0, 1.0, 0.0});
+  const auto natural = makeSpline(nodes.view(), peak.view(), {}, generous);
+  VSS_CHECK(natural);
+  const auto& coefficients = natural.value().coefficients;
+  VSS_CHECK(coefficients.rows() == 2U && coefficients.columns() == 4U);
+  constexpr std::array<std::array<Scalar, 4U>, 2U> expected{
+      {{0.0, 1.5, 0.0, -0.5}, {1.0, 0.0, -1.5, 0.5}}};
+  for (Index row = 0U; row < 2U; ++row) {
+    for (Index column = 0U; column < 4U; ++column) {
+      near(coefficients.at(row, column), expected.at(row).at(column));
+    }
+  }
+  near(2.0 * coefficients.at(0U, 2U), 0.0);
+  near((2.0 * coefficients.at(1U, 2U)) + (6.0 * coefficients.at(1U, 3U)), 0.0);
+  near(evaluate(natural.value(), 0.5, Extrapolation::reject).value(),
+       11.0 / 16.0);
+  near(evaluate(natural.value(), 3.0, Extrapolation::linear).value(), -1.5);
+  const Spline malformed{.nodes = nodes, .coefficients = Matrix(2U, 3U)};
+  fail(evaluate(malformed, 0.5, Extrapolation::reject),
+       ErrorCode::DimensionMismatch);
+
+  const Vector uneven = vector({0.0, 0.5, 2.0});
+  const Vector cubes = vector({0.0, 0.125, 8.0});
+  const auto clamped = makeSpline(uneven.view(), cubes.view(),
+                                  {.boundary = SplineBoundary::clamped,
+                                   .left_derivative = 0.0,
+                                   .right_derivative = 12.0},
+                                  generous);
+  VSS_CHECK(clamped);
+  near(evaluate(clamped.value(), 1.5, Extrapolation::reject).value(),
+       27.0 / 8.0);
+  near(evaluate(clamped.value(), 3.0, Extrapolation::linear).value(), 20.0);
+
+  const InterpolateSpec narrowGap{.extrapolation = Extrapolation::reject,
+                                  .maximum_gap = 0.5};
+  near(interpolate(nodes.view(), peak.view(), 1.0, narrowGap).value(), 1.0);
+  fail(interpolate(nodes.view(), peak.view(), 0.5, narrowGap),
+       ErrorCode::InvalidDomain);
+}
+
 void splineErrorsAndCallerValidation() {
   const Vector nodes = vector({0.0, 1.0});
   const Vector values = vector({0.0, 1.0});
@@ -170,6 +213,7 @@ int main() try {
   linearInterpolationAndGap();
   extrapolationAndValidation();
   naturalAndClampedSplines();
+  nonAffineSplineReferences();
   splineErrorsAndCallerValidation();
   return 0;
 } catch (const std::exception& error) {

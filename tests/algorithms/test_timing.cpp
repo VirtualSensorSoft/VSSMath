@@ -332,6 +332,41 @@ void lombScargleHandlesIrregularWeightedAndTrendCases() {
         ErrorCode::NonFiniteInput);
 }
 
+void diagonalInverseAndAliasedHarmonic() {
+  const LinearMap response{
+      2U,
+      2U,
+      [](ConstVectorView x) {
+        return Result<Vector>::success(
+            Vector{std::array<Scalar, 2U>{x.at(0U), 2.0 * x.at(1U)}});
+      },
+      {}};
+  const LinearMap identity{2U,
+                           2U,
+                           [](ConstVectorView x) {
+                             return Result<Vector>::success(Vector{
+                                 std::array<Scalar, 2U>{x.at(0U), x.at(1U)}});
+                           },
+                           {}};
+  const Vector observed{std::array<Scalar, 2U>{2.0, 5.0}};
+  const auto estimate = tikhonovDeconvolve(response, observed.view(), identity,
+                                           1.0, solvePolicy(), ample);
+  VSS_CHECK(estimate);
+  close(estimate.value().at(0U), 1.0);
+  close(estimate.value().at(1U), 2.0);
+
+  const Vector times{std::array<Scalar, 4U>{0.0, 1.0, 2.0, 3.0}};
+  const Vector frequency(1U, 1.0);
+  Matrix samples(4U, 1U);
+  for (Index i = 0U; i < 4U; ++i) {
+    samples.at(i, 0U) = static_cast<Scalar>(i);
+  }
+  const WeightSpec unit{WeightRule::unweighted, std::nullopt, std::nullopt, {}};
+  fails(lombScargle(SeriesView{times.view(), samples.view()}, frequency.view(),
+                    PeriodogramSpec{unit, Detrend::constant, false}, ample),
+        ErrorCode::RankDeficient);
+}
+
 void transferResponseAppliesDelaysAndRejectsUnstableSystems() {
   const std::array<SOS, 1U> gain{{SOS{2.0, 0.0, 0.0, 0.0, 0.0}}};
   const LinearSystem system{gain,         std::nullopt, std::nullopt,
@@ -642,5 +677,6 @@ int main() {
   interpolationDifferentialHandlesBranchesAndChannelLayout();
   deconvolutionUsesSquareRootRegularizedLeastSquares();
   lombScargleHandlesIrregularWeightedAndTrendCases();
+  diagonalInverseAndAliasedHarmonic();
   transferResponseAppliesDelaysAndRejectsUnstableSystems();
 }

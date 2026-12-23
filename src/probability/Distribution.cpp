@@ -4790,8 +4790,7 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
       upper = center + scale;
       if (state.family == Family::gamma || state.family == Family::chi_square ||
           state.family == Family::weibull || state.family == Family::beta ||
-          state.family == Family::fisher_f ||
-          state.family == Family::truncated_normal) {
+          state.family == Family::fisher_f) {
         lower = std::max(0.0, lower);
       }
     }

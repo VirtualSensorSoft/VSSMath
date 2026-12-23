@@ -254,6 +254,9 @@ vss_math_add_algorithm_test(test_continuous_convolution_quantiles
 vss_math_add_algorithm_test(test_distributions
                              algorithms/test_distributions.cpp
                              math.probability.distributions)
+vss_math_add_algorithm_test(test_bounded_moments
+                             algorithms/test_bounded_moments.cpp
+                             math.probability.bounded_moments)
 vss_math_add_algorithm_test(test_logistic_evaluation_grid
                              algorithms/test_logistic_evaluation_grid.cpp
                              math.probability.logistic_evaluation_grid)
@@ -275,6 +278,9 @@ vss_math_add_algorithm_test(test_empirical_quantiles
 vss_math_add_algorithm_test(test_truncated_normal
                              algorithms/test_truncated_normal.cpp
                              math.probability.truncated_normal)
+vss_math_add_algorithm_test(test_truncated_normal_transformed_grid
+                             algorithms/test_truncated_normal_transformed_grid.cpp
+                             math.probability.truncated_normal_transformed_grid)
 vss_math_add_algorithm_test(test_mixture_moment_boundaries
                              algorithms/test_mixture_moment_boundaries.cpp
                              math.probability.mixture_moment_boundaries)
@@ -303,6 +309,9 @@ vss_math_add_algorithm_test(test_gaussian algorithms/test_gaussian.cpp
 vss_math_add_algorithm_test(test_joint_support
                              algorithms/test_joint_support.cpp
                              math.probability.joint_support)
+vss_math_add_algorithm_test(test_empirical_owning_copy
+                             algorithms/test_empirical_owning_copy.cpp
+                             math.probability.empirical_owning_copy)
 vss_math_add_algorithm_test(test_empirical_construction
                              algorithms/test_empirical_construction.cpp
                              math.probability.empirical_construction)
