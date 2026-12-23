@@ -334,22 +334,23 @@ void lombScargleHandlesIrregularWeightedAndTrendCases() {
 
 void diagonalInverseAndAliasedHarmonic() {
   const LinearMap response{
-      2U, 2U,
+      2U,
+      2U,
       [](ConstVectorView x) {
         return Result<Vector>::success(
             Vector{std::array<Scalar, 2U>{x.at(0U), 2.0 * x.at(1U)}});
       },
       {}};
-  const LinearMap identity{
-      2U, 2U,
-      [](ConstVectorView x) {
-        return Result<Vector>::success(
-            Vector{std::array<Scalar, 2U>{x.at(0U), x.at(1U)}});
-      },
-      {}};
+  const LinearMap identity{2U,
+                           2U,
+                           [](ConstVectorView x) {
+                             return Result<Vector>::success(Vector{
+                                 std::array<Scalar, 2U>{x.at(0U), x.at(1U)}});
+                           },
+                           {}};
   const Vector observed{std::array<Scalar, 2U>{2.0, 5.0}};
-  const auto estimate =
-      tikhonovDeconvolve(response, observed.view(), identity, 1.0, solvePolicy(), ample);
+  const auto estimate = tikhonovDeconvolve(response, observed.view(), identity,
+                                           1.0, solvePolicy(), ample);
   VSS_CHECK(estimate);
   close(estimate.value().at(0U), 1.0);
   close(estimate.value().at(1U), 2.0);
