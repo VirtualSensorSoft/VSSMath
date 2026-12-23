@@ -1839,10 +1839,10 @@ void convolutionRegimes() {
       VSS_CHECK(value.hasValue());
       if (value) {
         const Scalar scale = std::sqrt(2.0);
-        const Scalar cdf = 0.25 * (std::erfc(-x / scale) +
-                                   std::erfc((1.0 - x) / scale));
-        const Scalar survival = 0.25 * (std::erfc(x / scale) +
-                                        std::erfc((x - 1.0) / scale));
+        const Scalar cdf =
+            0.25 * (std::erfc(-x / scale) + std::erfc((1.0 - x) / scale));
+        const Scalar survival =
+            0.25 * (std::erfc(x / scale) + std::erfc((x - 1.0) / scale));
         VSS_CHECK(std::abs(value.value().cdf - cdf) < 1.0e-12);
         VSS_CHECK(std::abs(value.value().survival - survival) < 1.0e-12);
       }
