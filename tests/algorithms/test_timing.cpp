@@ -409,9 +409,9 @@ void delayedGainPropagatesJointUncertainty() {
   if (!nominal || !shifted) {
     return;
   }
-  const Complex h = nominal.value().response.view()[0U];
-  close(std::abs(h - Complex{2.0, 0.0}), 0.0);
-  const Complex delayDerivative =
+  const std::complex<Scalar> h = nominal.value().response.view()[0U];
+  close(std::abs(h - std::complex<Scalar>{2.0, 0.0}), 0.0);
+  const std::complex<Scalar> delayDerivative =
       (shifted.value().response.view()[0U] - h) / 1.0e-6;
   close(delayDerivative.real(), 0.0, 2.0e-6);
   close(delayDerivative.imag(), -2.0, 2.0e-6);
@@ -437,7 +437,7 @@ void delayedGainPropagatesJointUncertainty() {
   const auto zeroGain = responseAt(0.0, 1.0, 1.0);
   VSS_CHECK(dc && zeroGain);
   if (dc && zeroGain) {
-    close(std::abs(dc.value().response.view()[0U] - Complex{2.0, 0.0}), 0.0);
+    close(std::abs(dc.value().response.view()[0U] - std::complex<Scalar>{2.0, 0.0}), 0.0);
     close(std::abs(zeroGain.value().response.view()[0U]), 0.0);
   }
 }
