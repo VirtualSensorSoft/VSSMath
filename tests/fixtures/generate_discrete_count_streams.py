@@ -1,4 +1,4 @@
-"""Generate P07 discrete stream references using only Python's standard library.
+"""Generate discrete and count stream references using only Python's standard library.
 
 The inverse uses high-precision decimal mass recurrences. The RNG is an
 independent implementation of SplitMix64 seeding and xoshiro256**.
