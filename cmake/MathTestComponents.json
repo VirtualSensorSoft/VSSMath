@@ -118,6 +118,7 @@
       "tests/algorithms/test_reflected_kde.cpp",
       "tests/algorithms/test_sampling_design.cpp",
       "tests/algorithms/test_skew_normal.cpp",
+      "tests/algorithms/test_skew_normal_tail_grid.cpp",
       "tests/algorithms/test_special_functions.cpp",
       "tests/algorithms/test_truncated_normal.cpp"
     ],
@@ -142,6 +143,7 @@
       "math.probability.reflected_kde",
       "math.probability.sampling_design",
       "math.probability.skew_normal",
+      "math.probability.skew_normal_tail_grid",
       "math.probability.special_functions",
       "math.probability.truncated_normal"
     ],
@@ -166,6 +168,7 @@
       "test_reflected_kde",
       "test_sampling_design",
       "test_skew_normal",
+      "test_skew_normal_tail_grid",
       "test_special_functions",
       "test_truncated_normal"
     ]

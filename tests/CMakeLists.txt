@@ -306,6 +306,9 @@ vss_math_add_algorithm_test(test_empirical_construction
 vss_math_add_algorithm_test(test_empirical_joint
                              algorithms/test_empirical_joint.cpp
                              math.probability.empirical_joint)
+vss_math_add_algorithm_test(test_skew_normal_tail_grid
+                             algorithms/test_skew_normal_tail_grid.cpp
+                             math.probability.skew_normal_tail_grid)
 vss_math_add_algorithm_test(test_convolution_moment_grid
                              algorithms/test_convolution_moment_grid.cpp
                              math.probability.convolution_moment_grid)
