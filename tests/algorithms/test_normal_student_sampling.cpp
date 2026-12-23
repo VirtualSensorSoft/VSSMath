@@ -115,7 +115,7 @@ void qualify(const Result<Distribution>& law, Scalar location, Scalar scale,
                               sampling_qualification::settings().draws)) -
                          (1.0 / bins)) <= delta + referenceError);
     }
-    const Scalar draws =
+    const auto draws =
         static_cast<Scalar>(sampling_qualification::settings().draws);
     const Scalar power =
         1.0 -
