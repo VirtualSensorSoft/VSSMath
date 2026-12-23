@@ -42,6 +42,15 @@ void matrixExponentialIdentities() {
       Matrix{}, solve, {.elements = 0U, .bytes = 0U, .evaluations = 0U});
   VSS_CHECK(empty && empty.value().rows() == 0U &&
             empty.value().columns() == 0U);
+  const auto zero = matrixExponential(
+      Matrix(2U, 2U, 0.0), solve,
+      {.elements = 1000U, .bytes = 100000U, .evaluations = 0U});
+  VSS_CHECK(zero);
+  for (Index row = 0U; row < 2U; ++row) {
+    for (Index column = 0U; column < 2U; ++column) {
+      VSS_CHECK(zero.value().at(row, column) == (row == column ? 1.0 : 0.0));
+    }
+  }
   Matrix diagonal(2U, 2U, 0.0);
   diagonal.at(1U, 1U) = std::numbers::ln2;
   const auto result = matrixExponential(
@@ -126,9 +135,15 @@ void pValueAdjustment() {
   const auto bh =
       adjustPValues(p.view(), MultiplicityRule::benjamini_hochberg, cap);
   VSS_CHECK(bonferroni && holm && bh);
-  VSS_CHECK(std::abs(bonferroni.value().at(1U) - 0.12) < 1e-15);
-  VSS_CHECK(std::abs(holm.value().at(1U) - 0.06) < 1e-15);
-  VSS_CHECK(std::abs(bh.value().at(1U) - 0.04) < 1e-15);
+  const std::array<Scalar, 3U> expectedBonferroni{0.03, 0.12, 0.09};
+  const std::array<Scalar, 3U> expectedHolm{0.03, 0.06, 0.06};
+  const std::array<Scalar, 3U> expectedBh{0.03, 0.04, 0.04};
+  for (Index i = 0U; i < p.size(); ++i) {
+    VSS_CHECK(std::abs(bonferroni.value().at(i) - expectedBonferroni.at(i)) <
+              1e-15);
+    VSS_CHECK(std::abs(holm.value().at(i) - expectedHolm.at(i)) < 1e-15);
+    VSS_CHECK(std::abs(bh.value().at(i) - expectedBh.at(i)) < 1e-15);
+  }
   const Vector empty;
   const auto emptyResult =
       adjustPValues(empty.view(), MultiplicityRule::holm, cap);
