@@ -69,6 +69,28 @@ void cumulativeSumPreservesEveryRepresentablePrefix() {
   VSS_CHECK(!rejected && rejected.status().code() == ErrorCode::NonFiniteInput);
 }
 
+void normalizedLagSummaryUsesExplicitCutoff() {
+  const Vector samples = vector({1.0, 0.0, -1.0});
+  constexpr std::array<Index, 2U> lags{0U, 1U};
+  const auto correlations = signal::autocorrelation(
+      samples.view(), lags, signal::LagNormalization::full_count, ample);
+  VSS_CHECK(correlations);
+  if (!correlations) {
+    return;
+  }
+  VSS_CHECK(correlations.value().values().at(0U) == 1.0);
+  VSS_CHECK(correlations.value().values().at(1U) == 0.0);
+  const auto summary =
+      signal::summarizeLags(correlations.value(), 0.5, 1U, ample);
+  VSS_CHECK(summary);
+  if (summary) {
+    VSS_CHECK(summary.value().peak_lag == 0);
+    VSS_CHECK(summary.value().peak_value == 1.0);
+    VSS_CHECK(summary.value().cutoff == 1U);
+    VSS_CHECK(summary.value().correlation_time == 0.5);
+  }
+}
+
 void lagSummaryUsesSignedTieBreakAndExplicitCutoff() {
   const Scalar second = (4.0 - std::sqrt(7.0)) / 3.0;
   const Vector samples = vector({1.0, second, -1.0, -second});
@@ -141,8 +163,9 @@ void alignSeriesPreservesSourceMasksAndExactKnots() {
   const SeriesView source{sourceTimes.view(), sourceRows.view()};
   const Vector target = vector({0.0, 1.0, 2.0});
   const std::array<SeriesView, 1U> sources{source};
-  const auto aligned = signal::alignSeries(sources, target.view(),
-                                           {Extrapolation::reject, 1.0}, ample);
+  const auto aligned = signal::alignSeries(
+      sources, target.view(),
+      {.extrapolation = Extrapolation::reject, .maximum_gap = 1.0}, ample);
   VSS_CHECK(aligned && aligned.value().targetTimes().size() == 3U);
   VSS_CHECK(aligned.value().sources().size() == 1U);
   const auto& result = aligned.value().sources().front();
@@ -171,8 +194,9 @@ void alignSeriesKeepsIndependentSourcesAndValidatesLimits() {
       SeriesView{firstTimes.view(), firstRows.view()},
       SeriesView{secondTimes.view(), secondRows.view()}};
   const Vector target = vector({0.0, 1.0, 2.0});
-  const auto aligned = signal::alignSeries(inputs, target.view(),
-                                           {Extrapolation::reject, 2.0}, ample);
+  const auto aligned = signal::alignSeries(
+      inputs, target.view(),
+      {.extrapolation = Extrapolation::reject, .maximum_gap = 2.0}, ample);
   VSS_CHECK(aligned && aligned.value().sources().size() == 2U);
   const auto result = aligned.value().sources();
   VSS_CHECK(result[0U].rows().columns() == 1U &&
@@ -183,9 +207,10 @@ void alignSeriesKeepsIndependentSourcesAndValidatesLimits() {
             result[1U].rows().at(1U, 1U) == 8.0);
   VSS_CHECK(result[1U].times().at(0U) == target.at(0U));
 
-  const auto limited =
-      signal::alignSeries(inputs, target.view(), {Extrapolation::reject, 2.0},
-                          {.elements = 8U, .bytes = 64U, .evaluations = 0U});
+  const auto limited = signal::alignSeries(
+      inputs, target.view(),
+      {.extrapolation = Extrapolation::reject, .maximum_gap = 2.0},
+      {.elements = 8U, .bytes = 64U, .evaluations = 0U});
   VSS_CHECK(!limited && limited.status().code() == ErrorCode::ResourceLimit);
   const Vector unorderedTarget = vector({1.0, 1.0});
   const auto invalid =
@@ -203,12 +228,16 @@ void alignSeriesSupportsExtrapolationAndEmptySources() {
   const Vector target = vector({0.0, 1.0, 3.0, 4.0});
 
   const auto held = signal::alignSeries(
-      inputs, target.view(), {Extrapolation::hold, std::nullopt}, ample);
+      inputs, target.view(),
+      {.extrapolation = Extrapolation::hold, .maximum_gap = std::nullopt},
+      ample);
   VSS_CHECK(held && held.value().sources()[0U].valid()[0U] == 1U &&
             held.value().sources()[0U].rows().at(0U, 0U) == 10.0 &&
             held.value().sources()[0U].rows().at(3U, 0U) == 20.0);
   const auto extended = signal::alignSeries(
-      inputs, target.view(), {Extrapolation::linear, std::nullopt}, ample);
+      inputs, target.view(),
+      {.extrapolation = Extrapolation::linear, .maximum_gap = std::nullopt},
+      ample);
   VSS_CHECK(extended &&
             extended.value().sources()[0U].rows().at(0U, 0U) == 0.0 &&
             extended.value().sources()[0U].rows().at(2U, 0U) == 30.0 &&
@@ -255,6 +284,7 @@ void alignSeriesPropagatesMissingnessWithoutGapBridging() {
 
 int main() try {
   cumulativeSumPreservesEveryRepresentablePrefix();
+  normalizedLagSummaryUsesExplicitCutoff();
   lagSummaryUsesSignedTieBreakAndExplicitCutoff();
   alignSeriesPreservesSourceMasksAndExactKnots();
   alignSeriesKeepsIndependentSourcesAndValidatesLimits();

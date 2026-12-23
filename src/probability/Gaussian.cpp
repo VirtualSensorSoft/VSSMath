@@ -1,10 +1,15 @@
+#include "DistributionInternal.hpp"
+#include "UniformInternal.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <new>
 #include <numbers>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -467,6 +472,8 @@ public:
   conditional(const JointDistribution& law, std::span<const Index> keep,
               std::span<const Index> observed, ConstVectorView values,
               SolvePolicy policy, Limits limits);
+  static Result<Vector> sampleNew(const JointDistribution& law, Rng& rng,
+                                  ProbabilityPolicy policy, Limits limits);
   static Result<Vector> sample(const JointDistribution& law, Rng& rng,
                                ProbabilityPolicy policy, Limits limits);
 };
@@ -894,6 +901,139 @@ detail::JointDistributionEngine::sample(const JointDistribution& law, Rng& rng,
     result.at(row) = static_cast<Scalar>(value);
   }
   return Result<Vector>::success(std::move(result));
+}
+
+Result<Vector>
+detail::JointDistributionEngine::sampleNew(const JointDistribution& law,
+                                           Rng& rng, ProbabilityPolicy policy,
+                                           Limits limits) {
+  auto fail = [](ErrorCode code, const char* message) {
+    return Result<Vector>::failure(code, message);
+  };
+  if (!law.state_) {
+    return fail(ErrorCode::InvalidDomain, "distribution is moved from");
+  }
+  if (!std::isfinite(policy.iteration.abs) ||
+      !std::isfinite(policy.iteration.rel) ||
+      !std::isfinite(policy.abs_log_error) || policy.iteration.abs <= 0 ||
+      policy.iteration.rel <= 0 || policy.abs_log_error <= 0) {
+    return fail(ErrorCode::InvalidTolerance, "invalid probability tolerance");
+  }
+  const auto& state = *law.state_;
+  const bool empirical = state.family == JointFamily::empirical_joint;
+  const bool student = state.family == JointFamily::student_t;
+  if (!empirical && !student && state.family != JointFamily::normal) {
+    return fail(ErrorCode::InvalidDomain, "unknown joint family");
+  }
+  if (policy.iteration.max_iterations == 0U ||
+      policy.iteration.max_evaluations == 0U) {
+    return fail(ErrorCode::InvalidDomain,
+                "quantile work limits must be positive");
+  }
+  const Extent d = state.dimension;
+  const Extent r = state.rank;
+  Extent words = r;
+  if (empirical) {
+    words = state.empiricalLogMasses.size() > 1U ? 1U : 0U;
+  } else if (student && r > 0U) {
+    ++words;
+  }
+  Extent elements = 0U;
+  Extent bytes = 0U;
+  if (!checkedSizeMultiply(d, sizeof(Scalar), bytes) ||
+      !checkedSizeMultiply(r == 0U || empirical ? 0U : d,
+                           sizeof(CompensatedSum), elements) ||
+      !checkedSizeAdd(bytes, elements, bytes) ||
+      !checkedSizeAdd(bytes, sizeof(Rng), bytes) || d > limits.elements ||
+      bytes > limits.bytes || words > policy.max_draws ||
+      (r > 0U && limits.evaluations == 0U)) {
+    return fail(ErrorCode::ResourceLimit, "joint sample exceeds limits");
+  }
+  std::uint64_t remaining = std::min<std::uint64_t>(
+      policy.iteration.max_evaluations, limits.evaluations);
+  Rng next = rng;
+  auto uniform = [&]() { return detail::openUnit(next); };
+  Vector result(d, 0.0);
+  if (empirical) {
+    Index atom = 0U;
+    if (words != 0U) {
+      const long double u = uniform();
+      CompensatedSum cumulative;
+      for (; atom + 1U < state.empiricalLogMasses.size(); ++atom) {
+        cumulative.add(
+            std::exp(static_cast<long double>(state.empiricalLogMasses[atom])));
+        if (cumulative.value() > u) {
+          break;
+        }
+      }
+    }
+    for (Index i = 0U; i < d; ++i) {
+      result.at(i) = state.empiricalValues[atom * d + i];
+    }
+  } else {
+    std::vector<CompensatedSum> coordinates(r > 0U ? d : 0U);
+    const auto normalLaw = normal(0.0, 1.0);
+    if (!normalLaw) {
+      return fail(normalLaw.status().code(), "normal construction failed");
+    }
+    for (Index k = 0U; k < r; ++k) {
+      auto q = detail::DistributionEngine::quantile(
+          normalLaw.value(), uniform(), policy, &remaining);
+      if (!q) {
+        return fail(q.status().code(), "normal quantile failed");
+      }
+      for (Index i = 0U; i < d; ++i) {
+        coordinates[i].add(static_cast<long double>(state.basis.at(i, k)) *
+                           std::sqrt(state.eigenvalues.at(k)) * q.value());
+      }
+    }
+    long double divisor = 1.0L;
+    if (student && r > 0U) {
+      auto chi = chiSquare(state.degreesOfFreedom);
+      if (!chi) {
+        return fail(chi.status().code(), "chi-square construction failed");
+      }
+      auto q = detail::DistributionEngine::quantile(chi.value(), uniform(),
+                                                    policy, &remaining);
+      if (!q) {
+        return fail(q.status().code(), "chi-square quantile failed");
+      }
+      if (q.value() <= 0.0) {
+        return fail(ErrorCode::NoConvergence, "chi-square quantile failed");
+      }
+      divisor = std::sqrt(static_cast<long double>(q.value()) /
+                          state.degreesOfFreedom);
+    }
+    for (Index i = 0U; i < d; ++i) {
+      CompensatedSum value;
+      value.add(state.location.at(i));
+      if (r > 0U) {
+        value.add(coordinates[i].value() / divisor);
+      }
+      if (!std::isfinite(value.value()) ||
+          std::abs(value.value()) > std::numeric_limits<Scalar>::max()) {
+        return fail(ErrorCode::NonFiniteResult,
+                    "joint sample is not representable");
+      }
+      result.at(i) = static_cast<Scalar>(value.value());
+    }
+  }
+  auto success = Result<Vector>::success(std::move(result));
+  rng = next;
+  return success;
+}
+
+Result<Vector> sample(const JointDistribution& law, Rng& rng,
+                      ProbabilityPolicy policy, Limits limits) {
+  try {
+    return detail::JointDistributionEngine::sampleNew(law, rng, policy, limits);
+  } catch (const std::bad_alloc&) {
+    return Result<Vector>::failure(ErrorCode::ResourceLimit,
+                                   "joint sample allocation failed");
+  } catch (const std::length_error&) {
+    return Result<Vector>::failure(ErrorCode::ResourceLimit,
+                                   "joint sample size exceeds limits");
+  }
 }
 
 Result<Scalar> logLikelihood(const JointDistribution& law,

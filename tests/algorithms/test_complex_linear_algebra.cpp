@@ -4,6 +4,8 @@
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <exception>
+#include <iostream>
 #include <limits>
 #include <optional>
 #include <span>
@@ -535,6 +537,95 @@ void complexSvdReconstructsRankOneTallAndWideMatrices() {
   }
 }
 
+void complexSvdCutoffNeighborsAndUnitaryCluster() {
+  auto policy = solvePolicy();
+  policy.rank_abs = 1.0;
+  policy.rank_rel = 0.0;
+  for (const double neighbor : {1.0 - 1.0e-10, 1.0 + 1.0e-10}) {
+    const std::array<Complex, 9> input{
+        {{4.0, 0.0}, {}, {}, {}, {neighbor, 0.0}, {}, {}, {}, {}}};
+    const auto result =
+        factorComplexSVD(view(input, 3U, 3U, 3U, 1U), policy, generousLimits());
+    VSS_CHECK(result.hasValue());
+    const auto& factors = result.value();
+    const Index rank = neighbor > 1.0 ? 2U : 1U;
+    VSS_CHECK(factors.rank == rank && factors.singular.size() == 3U);
+    VSS_CHECK(factors.left.rows == 3U && factors.left.columns == 3U);
+    VSS_CHECK(factors.right_adjoint.rows == 3U &&
+              factors.right_adjoint.columns == 3U);
+    for (Index i = 0U; i < 3U; ++i) {
+      for (Index j = 0U; j < 3U; ++j) {
+        Complex reconstructed{};
+        Complex leftGram{};
+        Complex rightGram{};
+        Complex projector{};
+        for (Index q = 0U; q < 3U; ++q) {
+          reconstructed += factors.left.values.view()[(i * 3U) + q] *
+                           factors.singular.at(q) *
+                           factors.right_adjoint.values.view()[(q * 3U) + j];
+          leftGram += factors.left.values.view()[(q * 3U) + i] *
+                      std::conj(factors.left.values.view()[(q * 3U) + j]);
+          rightGram +=
+              factors.right_adjoint.values.view()[(i * 3U) + q] *
+              std::conj(factors.right_adjoint.values.view()[(j * 3U) + q]);
+          if (q < rank) {
+            projector += factors.left.values.view()[(i * 3U) + q] *
+                         std::conj(factors.left.values.view()[(j * 3U) + q]);
+          }
+        }
+        checkNear(reconstructed, input.at((i * 3U) + j), 1.0e-10);
+        checkNear(leftGram, i == j ? Complex{1.0, 0.0} : Complex{}, 1.0e-10);
+        checkNear(rightGram, i == j ? Complex{1.0, 0.0} : Complex{}, 1.0e-10);
+        checkNear(projector, i == j && i < rank ? Complex{1.0, 0.0} : Complex{},
+                  1.0e-10);
+      }
+    }
+  }
+
+  // A complex unitary rotates the leading left singular subspace into e3.
+  const std::array<Complex, 9> input{{{2.4, 0.0},
+                                      {},
+                                      {0.0, 0.6},
+                                      {},
+                                      {3.0, 0.0},
+                                      {},
+                                      {0.0, 1.8},
+                                      {},
+                                      {0.8, 0.0}}};
+  const std::array<Complex, 9> expectedProjector{{{0.64, 0.0},
+                                                  {},
+                                                  {0.0, -0.48},
+                                                  {},
+                                                  {1.0, 0.0},
+                                                  {},
+                                                  {0.0, 0.48},
+                                                  {},
+                                                  {0.36, 0.0}}};
+  policy.rank_abs = 2.0;
+  const auto result =
+      factorComplexSVD(view(input, 3U, 3U, 3U, 1U), policy, generousLimits());
+  VSS_CHECK(result.hasValue());
+  const auto& factors = result.value();
+  VSS_CHECK(factors.rank == 2U);
+  for (Index i = 0U; i < 3U; ++i) {
+    for (Index j = 0U; j < 3U; ++j) {
+      Complex projector{};
+      Complex reconstructed{};
+      for (Index q = 0U; q < 3U; ++q) {
+        reconstructed += factors.left.values.view()[(i * 3U) + q] *
+                         factors.singular.at(q) *
+                         factors.right_adjoint.values.view()[(q * 3U) + j];
+        if (q < 2U) {
+          projector += factors.left.values.view()[(i * 3U) + q] *
+                       std::conj(factors.left.values.view()[(j * 3U) + q]);
+        }
+      }
+      checkNear(projector, expectedProjector.at((i * 3U) + j), 1.0e-10);
+      checkNear(reconstructed, input.at((i * 3U) + j), 1.0e-10);
+    }
+  }
+}
+
 void complexAlgorithmsHandleDeterministicDenseRegimes() {
   std::array<Complex, 25U> hermitian{};
   for (Index row = 0U; row < 5U; ++row) {
@@ -589,7 +680,7 @@ void complexAlgorithmsHandleDeterministicDenseRegimes() {
 
 } // namespace
 
-int main() {
+int main() try {
   complexProductsUseBothComponentsAndCorrectShapes();
   stridedViewsAndZeroContractedExtentAreSupported();
   conjugateTransposeConjugatesAndIsAnInvolution();
@@ -597,5 +688,10 @@ int main() {
   complexSolveHandlesMultipleRightHandSidesAndRankPolicy();
   hermitianEigenUsesComplexPhaseAndChecksAdmissionSeparately();
   complexSvdReconstructsRankOneTallAndWideMatrices();
+  complexSvdCutoffNeighborsAndUnitaryCluster();
   complexAlgorithmsHandleDeterministicDenseRegimes();
+  return 0;
+} catch (const std::exception& error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }

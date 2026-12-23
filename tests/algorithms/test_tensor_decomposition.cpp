@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <exception>
 #include <iostream>
 #include <limits>
 #include <span>
@@ -191,6 +192,55 @@ void truncatedOrthogonalComponentsAndRepeatedSpectrum() {
   VSS_CHECK(std::sqrt(tied_error_squared) <= std::sqrt(3.0) + 1e-10);
 }
 
+void rectangularRepeatedModeTailBound() {
+  const std::array<Extent, 3> shape{2U, 3U, 2U};
+  const std::array<Scalar, 12> values{3, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0};
+  const auto input = makeTensor(shape, values);
+  // Independently form each mode's unfolding Gram matrix. The two
+  // nonzero rows are orthogonal with squared singular values 9 and 9.
+  constexpr std::array<Extent, 3> strides{6U, 2U, 1U};
+  Scalar discardedSquared = 0.0;
+  for (Extent mode = 0U; mode < shape.size(); ++mode) {
+    std::array<std::array<Scalar, 3>, 3> gram{};
+    for (Extent a = 0U; a < values.size(); ++a) {
+      for (Extent b = 0U; b < values.size(); ++b) {
+        bool sameColumn = true;
+        for (Extent other = 0U; other < shape.size(); ++other) {
+          if (other != mode && (a / strides.at(other)) % shape.at(other) !=
+                                   (b / strides.at(other)) % shape.at(other)) {
+            sameColumn = false;
+          }
+        }
+        if (sameColumn) {
+          const Extent rowA = (a / strides.at(mode)) % shape.at(mode);
+          const Extent rowB = (b / strides.at(mode)) % shape.at(mode);
+          gram.at(rowA).at(rowB) += values.at(a) * values.at(b);
+        }
+      }
+    }
+    for (Extent a = 0U; a < shape.at(mode); ++a) {
+      for (Extent b = 0U; b < shape.at(mode); ++b) {
+        VSS_CHECK(gram.at(a).at(b) == (a == b && a < 2U ? 9.0 : 0.0));
+      }
+    }
+    discardedSquared += gram[1U][1U];
+  }
+  VSS_CHECK(discardedSquared == 27.0);
+  const auto factors =
+      tuckerHOSVD(input, std::array<Extent, 3>{1U, 1U, 1U}, policy(), ample);
+  VSS_CHECK(factors.hasValue());
+  const auto rebuilt = reconstructTucker(factors.value(), ample);
+  VSS_CHECK(rebuilt.hasValue());
+  Scalar squaredError = 0.0;
+  for (Extent i = 0U; i < values.size(); ++i) {
+    const Scalar difference = values.at(i) - tensorValues(rebuilt.value())[i];
+    squaredError = std::fma(difference, difference, squaredError);
+  }
+  VSS_CHECK(squaredError <= discardedSquared + 1.0e-10);
+  VSS_CHECK(std::abs(factors.value().residual_norm - std::sqrt(squaredError)) <
+            1.0e-10);
+}
+
 void scalarEmptyAndInvalidInputs() {
   const auto scalar =
       makeTensor(std::span<const Extent>{}, std::array<Scalar, 1>{-2.5});
@@ -293,7 +343,8 @@ void exactPeakElementAndByteCaps() {
       low = middle + 1;
     }
   }
-  VSS_CHECK(succeedsWithElements(low).hasValue());
+  const auto admittedElements = succeedsWithElements(low);
+  VSS_CHECK(admittedElements.hasValue());
   VSS_CHECK(low > 0);
   const auto below_elements = succeedsWithElements(low - 1);
   VSS_CHECK(!below_elements.hasValue());
@@ -316,7 +367,23 @@ void exactPeakElementAndByteCaps() {
       low = middle + 1;
     }
   }
-  VSS_CHECK(succeedsWithBytes(low).hasValue());
+  const auto admittedBytes = succeedsWithBytes(low);
+  VSS_CHECK(admittedBytes.hasValue());
+  for (const auto* admitted :
+       {&admittedElements.value(), &admittedBytes.value()}) {
+    const auto reconstructed = reconstructTucker(*admitted, ample);
+    VSS_CHECK(reconstructed.hasValue());
+    Scalar squaredError = 0.0;
+    for (Extent i = 0U; i < input.size(); ++i) {
+      const Scalar difference =
+          tensorValues(input)[i] - tensorValues(reconstructed.value())[i];
+      squaredError = std::fma(difference, difference, squaredError);
+    }
+    // Eight discarded diagonal entries have squared sum 1²+...+8².
+    VSS_CHECK(std::abs(squaredError - 204.0) < 1.0e-9);
+    VSS_CHECK(std::abs(admitted->residual_norm - std::sqrt(squaredError)) <
+              1.0e-10);
+  }
   VSS_CHECK(low > 0);
   const auto below_bytes = succeedsWithBytes(low - 1);
   VSS_CHECK(!below_bytes.hasValue());
@@ -325,14 +392,19 @@ void exactPeakElementAndByteCaps() {
 
 } // namespace
 
-int main() {
+int main() try {
   fullRankRectangularRoundTrip();
   fullRankAboveThinSvdExtent();
   unequalRankOneOuterProduct();
   modePermutationRoundTrip();
   truncatedOrthogonalComponentsAndRepeatedSpectrum();
+  rectangularRepeatedModeTailBound();
   scalarEmptyAndInvalidInputs();
   exactPeakElementAndByteCaps();
+  return 0;
+} catch (const std::exception& error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }
 
 // VSS-MATH-TRACEABILITY: C105 CASE-C105.tucker-full-rank-reconstruction

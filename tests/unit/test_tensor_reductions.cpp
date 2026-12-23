@@ -85,15 +85,19 @@ int main() {
   for (Extent i = 0; i < empty_norm.value().size(); ++i) {
     VSS_CHECK(values(empty_norm.value())[i] == 0);
   }
-  VSS_CHECK(reduceTensor(empty_reduced, std::array<Index, 1>{1},
-                         ReductionKind::mean, ample)
-                .status()
-                .code() == ErrorCode::InsufficientSamples);
-
   const auto no_outputs =
       makeTensor(std::array<Extent, 2>{0, 2}, std::span<const Scalar>{});
-  const auto empty_mean = reduceTensor(no_outputs, std::array<Index, 1>{1},
-                                       ReductionKind::mean, ample);
-  VSS_CHECK(empty_mean.hasValue());
-  VSS_CHECK(empty_mean.value().size() == 0);
+  for (const auto kind :
+       {ReductionKind::mean, ReductionKind::minimum, ReductionKind::maximum}) {
+    const auto unavailable =
+        reduceTensor(empty_reduced, std::array<Index, 1>{1}, kind, ample);
+    VSS_CHECK(!unavailable.hasValue());
+    VSS_CHECK(unavailable.status().code() == ErrorCode::InsufficientSamples);
+    const auto empty =
+        reduceTensor(no_outputs, std::array<Index, 1>{1}, kind, ample);
+    VSS_CHECK(empty.hasValue());
+    VSS_CHECK(empty.value().shape().rank() == 1);
+    VSS_CHECK(empty.value().shape().extent(0) == 0);
+    VSS_CHECK(empty.value().size() == 0);
+  }
 }

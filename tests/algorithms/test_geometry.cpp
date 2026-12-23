@@ -141,6 +141,13 @@ void normalizationDifferential() {
       normalizeVectorDerivatives(normalizedInput.view(), Limits{10U, 80U, 0U});
   VSS_CHECK(!capped && capped.status().code() == ErrorCode::ResourceLimit);
 
+  // The second derivative cannot be represented at this scale.
+  const Scalar unrepresentableScale = std::scalbn(1.0, -600);
+  const auto derivativeOverflow = normalizeVectorDerivatives(
+      vector({2.0 * unrepresentableScale, 0.0}).view(), limits);
+  VSS_CHECK(!derivativeOverflow &&
+            derivativeOverflow.status().code() == ErrorCode::NonFiniteResult);
+
   const Scalar large = std::numeric_limits<Scalar>::max() * 0.9;
   const auto largeScale =
       normalizeVectorDerivatives(vector({large, large}).view(), limits);
@@ -310,6 +317,82 @@ void rigidGeometryAndLocalCovariance() {
     VSS_CHECK(std::abs(leftY - 1.0) <= tolerance &&
               std::abs(leftZ) <= tolerance);
   }
+  // The exact quarter-turn distinguishes right perturbations from left ones.
+  Matrix quarterPoints(3U, 3U, 0.0);
+  quarterPoints.at(0U, 0U) = 1.0;
+  quarterPoints.at(1U, 1U) = 2.0;
+  quarterPoints.at(2U, 2U) = -3.0;
+  const auto transformedPoints = rigidTransform(
+      quarterPoints.view(), rotation.view(), translation.view(), tight, limits);
+  VSS_CHECK(transformedPoints);
+  if (transformedPoints) {
+    const std::array<std::array<Scalar, 3>, 3> expected{
+        {{{2.0, 1.0, 0.0}}, {{0.0, 0.0, 0.0}}, {{2.0, 0.0, -3.0}}}};
+    for (Extent i = 0U; i < 3U; ++i) {
+      for (Extent j = 0U; j < 3U; ++j) {
+        VSS_CHECK(transformedPoints.value().at(i, j) == expected.at(i).at(j));
+      }
+    }
+  }
+  Matrix reflection(3U, 3U, 0.0);
+  reflection.at(0U, 0U) = -1.0;
+  reflection.at(1U, 1U) = 1.0;
+  reflection.at(2U, 2U) = 1.0;
+  const auto reflected = rigidTransform(quarterPoints.view(), reflection.view(),
+                                        translation.view(), tight, limits);
+  VSS_CHECK(!reflected &&
+            reflected.status().code() == ErrorCode::InvalidDomain);
+
+  const auto quarterJac = rigidResidualJacobian(vector({1.0, 0.0, 0.0}).view(),
+                                                rotation.view(), limits);
+  VSS_CHECK(quarterJac);
+  if (quarterJac) {
+    const std::array<std::array<Scalar, 6>, 3> expected{
+        {{{0, 0, -1, 1, 0, 0}}, {{0, 0, 0, 0, 1, 0}}, {{0, -1, 0, 0, 0, 1}}}};
+    for (Extent row = 0U; row < 3U; ++row) {
+      for (Extent col = 0U; col < 6U; ++col) {
+        VSS_CHECK(quarterJac.value().at(row, col) == expected.at(row).at(col));
+      }
+    }
+    const Scalar h = std::scalbn(1.0, -15);
+    Matrix point(1U, 3U, 0.0);
+    point.at(0U, 0U) = 1.0;
+    Vector origin(3U, 0.0);
+    for (Extent axis = 0U; axis < 3U; ++axis) {
+      auto perturbed = [&](Scalar angle) {
+        Matrix q(3U, 3U, 0.0);
+        const Extent a = (axis + 1U) % 3U;
+        const Extent b = (axis + 2U) % 3U;
+        q.at(axis, axis) = 1.0;
+        q.at(a, a) = std::cos(angle);
+        q.at(b, b) = std::cos(angle);
+        q.at(a, b) = -std::sin(angle);
+        q.at(b, a) = std::sin(angle);
+        Matrix rq(3U, 3U, 0.0);
+        for (Extent col = 0U; col < 3U; ++col) {
+          rq.at(0U, col) = -q.at(1U, col);
+          rq.at(1U, col) = q.at(0U, col);
+          rq.at(2U, col) = q.at(2U, col);
+        }
+        return rigidTransform(point.view(), rq.view(), origin.view(), tight,
+                              limits);
+      };
+      const auto plus = perturbed(h);
+      const auto minus = perturbed(-h);
+      VSS_CHECK(plus && minus);
+      if (plus && minus) {
+        for (Extent row = 0U; row < 3U; ++row) {
+          const Scalar difference =
+              (plus.value().at(0U, row) - minus.value().at(0U, row)) /
+              (2.0 * h);
+          const Scalar tolerance =
+              h * h / 6.0 + 32.0 * std::numeric_limits<Scalar>::epsilon() / h;
+          VSS_CHECK(std::abs(difference - quarterJac.value().at(row, axis)) <=
+                    tolerance);
+        }
+      }
+    }
+  }
   const auto wrongShape = rigidTransform(Matrix(1U, 2U).view(), rotation.view(),
                                          translation.view(), tight, limits);
   VSS_CHECK(!wrongShape &&
@@ -326,6 +409,17 @@ void rigidGeometryAndLocalCovariance() {
       localCoordinateCovariance(j.view(), cov.view(), limits);
   VSS_CHECK(transformed && transformed.value().at(0U, 0U) == 13.0 &&
             transformed.value().at(0U, 1U) == -5.0);
+  VSS_CHECK(transformed.value().at(1U, 0U) == -5.0 &&
+            transformed.value().at(1U, 1U) == 13.0);
+  const Scalar diagonal = transformed.value().at(0U, 0U);
+  const Scalar offDiagonal = transformed.value().at(0U, 1U);
+  VSS_CHECK(diagonal + offDiagonal == 8.0);
+  VSS_CHECK(diagonal - offDiagonal == 18.0);
+  Matrix wrongCovariance(3U, 3U, 0.0);
+  const auto wrongDimensions =
+      localCoordinateCovariance(j.view(), wrongCovariance.view(), limits);
+  VSS_CHECK(!wrongDimensions &&
+            wrongDimensions.status().code() == ErrorCode::DimensionMismatch);
   Matrix invalid(2U, 2U);
   invalid.at(0U, 0U) = 1.0;
   invalid.at(1U, 1U) = -1.0;
@@ -579,6 +673,36 @@ void centralMomentAffineTransform() {
   VSS_CHECK(result.value().terms.view()[0U].values.at(0U) == 0.0);
   VSS_CHECK(result.value().terms.view()[1U].values.at(0U) == 20.0);
   VSS_CHECK(result.value().terms.view()[2U].values.at(0U) == 32.0);
+  // Scalar affine expectations and central covariance use different rules.
+  terms[1U].values.at(0U) = 2.0 / 3.0;
+  const auto scalarTerms = Array<MomentTerm>::copy(terms, limits);
+  VSS_CHECK(scalarTerms);
+  MomentEstimate scalarSource = source;
+  scalarSource.terms = scalarTerms.value();
+  scalarSource.population_mean = Vector(1U, 0.0);
+  Vector scalarOffset(1U, 4.0);
+  const auto scalarResult = transformMoments(
+      scalarSource, a.view(), scalarOffset.view(), request, limits);
+  VSS_CHECK(scalarResult);
+  if (!scalarResult || !scalarResult.value().population_mean.has_value()) {
+    VSS_CHECK(false);
+    return;
+  }
+  const Vector transformedMean =
+      scalarResult.value().population_mean.value_or(Vector{});
+  VSS_CHECK(transformedMean.size() == 1U && transformedMean.at(0U) == 4.0);
+  VSS_CHECK(std::abs(scalarResult.value().terms.view()[1U].values.at(0U) -
+                     8.0 / 3.0) < 1.0e-14);
+
+  const std::array<Extent, 1U> scalarShape{1U};
+  const auto inputShape = TensorShape::create(scalarShape);
+  VSS_CHECK(inputShape);
+  auto scalarTensor = Tensor::create(inputShape.value(), 3.0, TensorLimits(1U));
+  VSS_CHECK(scalarTensor);
+  const auto mapped = applyAffine(scalarTensor.value(), a.view(),
+                                  scalarOffset.view(), scalarShape, limits);
+  const std::array<Index, 1U> coordinate{0U};
+  VSS_CHECK(mapped && mapped.value().at(coordinate) == 10.0);
   Matrix projection(1U, 1U, 0.5);
   const MomentRequest contracted{.orders = 0x0bU,
                                  .representation =
