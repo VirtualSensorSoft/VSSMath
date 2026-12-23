@@ -212,6 +212,84 @@ void filterCovarianceRetainsCorrelatedAndJointCrossChannelTerms() {
   close(jointOutput.value().at(1U, 1U), 2.0);
 }
 
+void temporalMeansPreserveTimeMajorJointCovariance() {
+  const Vector times{std::array<Scalar, 2U>{0.0, 1.0}};
+  const Vector target{std::array<Scalar, 1U>{0.5}};
+  Matrix values(2U, 2U);
+  values.at(0U, 0U) = 1.0;
+  values.at(0U, 1U) = 4.0;
+  values.at(1U, 0U) = 3.0;
+  values.at(1U, 1U) = 8.0;
+  Index calls = 0U;
+  const linear::LinearMap map{
+      .rows = 1U,
+      .columns = 2U,
+      .apply =
+          [&](ConstVectorView channel) {
+            ++calls;
+            return Result<Vector>::success(Vector(std::array<Scalar, 1U>{
+                0.5 * (channel.at(0U) + channel.at(1U))}));
+          },
+      .transpose = {}};
+  const auto series = linearTransformSeries(
+      SeriesView{times.view(), values.view(), {}, std::nullopt},
+      LinearSeriesSpec{map, target.view()}, callbackAmple);
+  VSS_CHECK(series);
+  VSS_CHECK(calls == 2U);
+  if (series) {
+    close(series.value().times.at(0U), 0.5);
+    close(series.value().rows.at(0U, 0U), 2.0);
+    close(series.value().rows.at(0U, 1U), 6.0);
+  }
+  Matrix joint(4U, 4U);
+  const std::array<std::array<Scalar, 4U>, 4U> entries{
+      {{{4.0, 0.0, 2.0, 1.0}},
+       {{0.0, 4.0, 1.0, 2.0}},
+       {{2.0, 1.0, 4.0, 0.0}},
+       {{1.0, 2.0, 0.0, 4.0}}}};
+  for (Index i = 0U; i < 4U; ++i) {
+    for (Index j = 0U; j < 4U; ++j) {
+      joint.at(i, j) = entries.at(i).at(j);
+    }
+  }
+  Matrix stacked(2U, 4U, 0.0);
+  stacked.at(0U, 0U) = 0.5;
+  stacked.at(0U, 2U) = 0.5;
+  stacked.at(1U, 1U) = 0.5;
+  stacked.at(1U, 3U) = 0.5;
+  const auto covariance = filterCovariance(stacked.view(), joint.view(), ample);
+  VSS_CHECK(covariance);
+  if (covariance) {
+    close(covariance.value().at(0U, 0U), 3.0);
+    close(covariance.value().at(0U, 1U), 0.5);
+    close(covariance.value().at(1U, 0U), 0.5);
+    close(covariance.value().at(1U, 1U), 3.0);
+  }
+}
+
+void linearTransformSeriesRejectsMissingEvenAtZeroCoefficient() {
+  const Vector times{std::array<Scalar, 3U>{0.0, 1.0, 2.0}};
+  const Vector target{std::array<Scalar, 1U>{1.0}};
+  Matrix values(3U, 2U, 1.0);
+  const std::array<std::uint8_t, 3U> valid{1U, 0U, 1U};
+  Index calls = 0U;
+  const linear::LinearMap map{
+      .rows = 1U,
+      .columns = 3U,
+      .apply =
+          [&](ConstVectorView x) {
+            ++calls;
+            return Result<Vector>::success(
+                Vector(std::array<Scalar, 1U>{0.5 * (x.at(0U) + x.at(2U))}));
+          },
+      .transpose = {}};
+  const auto result = linearTransformSeries(
+      SeriesView{times.view(), values.view(), valid, std::nullopt},
+      LinearSeriesSpec{map, target.view()}, callbackAmple);
+  VSS_CHECK(!result && result.status().code() == ErrorCode::InvalidDomain);
+  VSS_CHECK(calls == 0U);
+}
+
 void filterCovarianceAcceptsSingularSupportAndRejectsInvalidInputs() {
   Matrix filter(1U, 2U);
   filter.at(0U, 0U) = 1.0;
@@ -780,6 +858,8 @@ void iirEmptyCascadeIsIdentityAndFailuresAreAtomic() {
 } // namespace
 
 int main() {
+  temporalMeansPreserveTimeMajorJointCovariance();
+  linearTransformSeriesRejectsMissingEvenAtZeroCoefficient();
   filterCovariancePreservesSharedStencilCorrelation();
   overlappingSeriesTransformRetainsSharedInputCovariance();
   filterCovarianceRetainsCorrelatedAndJointCrossChannelTerms();
