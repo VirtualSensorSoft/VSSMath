@@ -107,5 +107,3 @@ int main() {
   }
   return EXIT_SUCCESS;
 }
-
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.skew-normal.evaluate
