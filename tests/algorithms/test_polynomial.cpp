@@ -1,6 +1,7 @@
 #include "Test.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <exception>
@@ -14,6 +15,7 @@
 #include <vss/math/Limits.hpp>
 #include <vss/math/Polynomial.hpp>
 #include <vss/math/Vector.hpp>
+#include <vss/math/linear/QR.hpp>
 
 namespace {
 
@@ -75,6 +77,59 @@ void chebyshevAndAffineScaling() {
   near(reversed_matrix.value().at(0U, 2U), 1.0);
 }
 
+void basisRegressionReferences() {
+  const Vector coordinates = vector({-1.0, 0.5, 2.0});
+  const BasisSpec chebyshev{BasisKind::chebyshev_first, 0.0, 1.0};
+  const auto grid = basisMatrix(coordinates.view(), 2U, chebyshev, generous);
+  VSS_CHECK(grid);
+  const Vector coefficients = vector({1.0, 2.0, 3.0});
+  constexpr std::array<Scalar, 3U> expected{1.0, -0.5, 7.0};
+  for (Index row = 0U; row < coordinates.size(); ++row) {
+    near(grid.value().at(row, 2U), expected.at(row));
+    Scalar action = 0.0;
+    for (Index column = 0U; column < coefficients.size(); ++column) {
+      action += grid.value().at(row, column) * coefficients.at(column);
+    }
+    const auto value =
+        evaluatePolynomial(coefficients.view(), coordinates.at(row), chebyshev);
+    VSS_CHECK(value);
+    near(value.value(), action);
+  }
+
+  const Vector x = vector({1.0, 3.0, 5.0});
+  const BasisSpec affine{BasisKind::power, 2.0, 2.0};
+  const auto design = basisMatrix(x.view(), 2U, affine, generous);
+  VSS_CHECK(design);
+  near(design.value().at(0U, 0U), 1.0);
+  near(design.value().at(0U, 1U), -0.5);
+  near(design.value().at(0U, 2U), 0.25);
+  fail(basisMatrix(x.view(), 2U, affine,
+                   {.elements = 8U, .bytes = generousBytes, .evaluations = 0U}),
+       ErrorCode::ResourceLimit);
+  const Vector ordinaryX = vector({0.0, 1.0, 2.0});
+  const auto ordinaryDesign = basisMatrix(ordinaryX.view(), 2U, {}, generous);
+  VSS_CHECK(ordinaryDesign);
+  const auto qr = linear::factorizeQR(ordinaryDesign.value().view());
+  VSS_CHECK(qr);
+  const Vector y = vector({1.0, 6.0, 17.0});
+  const auto fit = qr.value().leastSquares(y.view());
+  VSS_CHECK(fit);
+  for (Index i = 0U; i < coefficients.size(); ++i) {
+    near(fit.value().solution().at(i), coefficients.at(i));
+  }
+  const auto prediction =
+      evaluatePolynomial(fit.value().solution().view(), 2.0, {});
+  VSS_CHECK(prediction);
+  near(prediction.value(), 17.0);
+
+  const Scalar maximum = std::numeric_limits<Scalar>::max();
+  const Vector half = vector({0.0, maximum / 4.0});
+  const auto extreme = evaluatePolynomial(
+      half.view(), maximum, {BasisKind::power, -maximum, maximum});
+  VSS_CHECK(extreme);
+  near(extreme.value() / maximum, 0.5);
+}
+
 void dimensionsLimitsAndErrors() {
   const Vector empty;
   const auto empty_matrix = basisMatrix(empty.view(), 3U, {}, generous);
@@ -125,6 +180,7 @@ void scaledAffineDifferenceAndCancellation() {
 
 int main() try {
   powerBasisAndEvaluation();
+  basisRegressionReferences();
   chebyshevAndAffineScaling();
   dimensionsLimitsAndErrors();
   scaledAffineDifferenceAndCancellation();
