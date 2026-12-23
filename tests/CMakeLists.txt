@@ -179,6 +179,9 @@ vss_math_add_algorithm_test(test_smoothing algorithms/test_smoothing.cpp
 vss_math_add_algorithm_test(test_scientific_extras
                              algorithms/test_scientific_extras.cpp
                              math.scientific_extras)
+vss_math_add_algorithm_test(test_rigid_geometry_contract
+                             algorithms/test_rigid_geometry_contract.cpp
+                             math.geometry.rigid_contract)
 vss_math_add_algorithm_test(test_geometry algorithms/test_geometry.cpp
                             math.geometry)
 vss_math_add_algorithm_test(test_differentiation_extensions
