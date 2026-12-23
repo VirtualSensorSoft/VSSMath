@@ -418,6 +418,9 @@ void descriptiveSummaryCases() {
       unlimited);
   VSS_CHECK(summary);
   if (summary) {
+    checkNear(summary.value().minimum.at(0U), 1.0);
+    checkNear(summary.value().maximum.at(0U), 4.0);
+    checkNear(summary.value().standard_deviation.at(0U), std::sqrt(14.0) / 3.0);
     checkNear(summary.value().range.at(0U), 3.0);
     checkNear(summary.value().sum.at(0U), 7.0);
     checkNear(summary.value().mean.at(0U), 7.0 / 3.0);
@@ -444,6 +447,7 @@ void descriptiveSummaryCases() {
     VSS_CHECK(iid.value().variance_status.view()[0U] ==
               ErrorCode::InsufficientSamples);
     VSS_CHECK(iid.value().variance.at(0U) == 0.0);
+    VSS_CHECK(iid.value().standard_deviation.at(0U) == 0.0);
     VSS_CHECK(iid.value().mean.at(0U) == 5.0);
   }
 
@@ -563,10 +567,26 @@ void descriptiveSummaryCases() {
     checkNear(importanceSummary.value().variance.at(0U), 19.0 / 4.0);
     checkNear(importanceSummary.value().quantiles.at(0U, 0U), 2.0);
     checkNear(rescaledImportanceSummary.value().mean.at(0U), 2.5);
+    checkNear(rescaledImportanceSummary.value().rms.at(0U), std::sqrt(11.0));
+    checkNear(rescaledImportanceSummary.value().variance.at(0U), 19.0 / 4.0);
+    checkNear(rescaledImportanceSummary.value().standard_deviation.at(0U),
+              std::sqrt(19.0) / 2.0);
+    checkNear(rescaledImportanceSummary.value().quantiles.at(0U, 0U), 2.0);
+    VSS_CHECK(rescaledImportanceSummary.value().diagnostics.premises.find(
+                  "no target-distribution unbiasedness claimed") !=
+              std::string::npos);
     VSS_CHECK(importanceSummary.value().diagnostics.premises.find(
                   "no target-distribution unbiasedness claimed") !=
               std::string::npos);
   }
+
+  const auto knownCenter = vss::math::statistics::descriptiveSummary(
+      population, noWeights,
+      {.quantile_probabilities = {},
+       .variance_mode = vss::math::statistics::VarianceMode::known_center},
+      unlimited);
+  VSS_CHECK(!knownCenter);
+  VSS_CHECK(knownCenter.status().code() == ErrorCode::InvalidDomain);
 
   const auto resourceLimited = vss::math::statistics::descriptiveSummary(
       pairSample, noWeights,
