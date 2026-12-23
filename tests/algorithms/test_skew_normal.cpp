@@ -1,8 +1,10 @@
 #include "Test.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <vss/math/Core.hpp>
@@ -16,7 +18,13 @@ namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
 ProbabilityPolicy policy() {
-  return {{1.0e-13, 1.0e-13, 1000U, 10000U, std::nullopt}, 10000U, 2.0e-9};
+  return {.iteration = {.abs = 1.0e-13,
+                        .rel = 1.0e-13,
+                        .max_iterations = 1000U,
+                        .max_evaluations = 10000U,
+                        .bracket = std::nullopt},
+          .max_draws = 10000U,
+          .abs_log_error = 2.0e-9};
 }
 // Independent SciPy 1.16.3 skew-normal CDFs at z = -2,-1,0,1,2.
 constexpr std::array<std::array<Scalar, 5>, 5> reference{{
@@ -34,7 +42,7 @@ constexpr std::array<std::array<Scalar, 5>, 5> reference{{
 }};
 // Independent composite Simpson integral of the standardized skew density.
 long double skewIntegral(long double alpha, long double z) {
-  constexpr int steps = 8192;
+  constexpr int steps = 32768;
   constexpr long double lower = -14.0L;
   const long double h = (z - lower) / steps;
   const auto pdf = [alpha](long double x) {
@@ -44,14 +52,12 @@ long double skewIntegral(long double alpha, long double z) {
   };
   long double sum = pdf(lower) + pdf(z);
   for (int i = 1; i < steps; ++i) {
-    sum += (i % 2 == 0 ? 2.0L : 4.0L) * pdf(lower + i * h);
+    sum += (i % 2 == 0 ? 2.0L : 4.0L) * pdf(lower + (i * h));
   }
   return sum * h / 3.0L;
 }
 
 void independentQuantiles() {
-  constexpr Limits limits{16U, 1024U, 100U};
-  static_cast<void>(limits);
   for (const Scalar alpha : {-8.0, -1.0, 0.0, 1.0, 8.0}) {
     for (const Scalar scale : {0.5, 1.0, 2.0}) {
       const auto law = skewNormal(0.0, scale, alpha);
@@ -60,7 +66,13 @@ void independentQuantiles() {
       if (!law || !reflected) {
         continue;
       }
-      for (const Scalar p : {0.01, 0.25, 0.5, 0.75, 0.99}) {
+      const auto lower = quantile(law.value(), 0.0, policy());
+      const auto upper = quantile(law.value(), 1.0, policy());
+      constexpr auto infinity = std::numeric_limits<Scalar>::infinity();
+      VSS_CHECK(lower && lower.value() == -infinity);
+      VSS_CHECK(upper && upper.value() == infinity);
+      for (const Scalar p :
+           {0x1p-12, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0 - 0x1p-12}) {
         const auto q = quantile(law.value(), p, policy());
         const auto mirror = quantile(reflected.value(), 1.0 - p, policy());
         VSS_CHECK(q && mirror);
@@ -68,7 +80,19 @@ void independentQuantiles() {
           continue;
         }
         const long double z = q.value() / scale;
-        VSS_CHECK(std::abs(skewIntegral(alpha, z) - p) <= 3.0e-10L);
+        // Integrate the smaller tail directly, using reflection for survival.
+        const long double tail =
+            p <= 0.5 ? skewIntegral(alpha, z) : skewIntegral(-alpha, -z);
+        const long double target = p <= 0.5 ? p : 1.0 - p;
+        VSS_CHECK(tail > 0.0L);
+        if (tail > 0.0L) {
+          VSS_CHECK(std::abs(std::log(tail) - std::log(target)) <= 2.0e-9L);
+        }
+        // Bracket in standardized coordinates, with width scaled to |z|.
+        const long double h = 2.0e-8L * std::max(1.0L, std::abs(z));
+        const auto lo = skewIntegral(alpha, z - h);
+        const auto hi = skewIntegral(alpha, z + h);
+        VSS_CHECK(lo <= p && hi >= p);
         VSS_CHECK(std::abs(q.value() + mirror.value()) <= 2.0e-9 * scale);
       }
     }
@@ -76,7 +100,7 @@ void independentQuantiles() {
 }
 
 void skewGrid() {
-  constexpr Limits limits{16U, 1024U, 100U};
+  constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
   constexpr std::array<Scalar, 5> shapes{-8.0, -1.0, 0.0, 1.0, 8.0};
   constexpr std::array<Scalar, 5> coordinates{-2.0, -1.0, 0.0, 1.0, 2.0};
   VSS_CHECK(skewNormal(0.0, 0.0, 1.0).status().code() ==
@@ -95,12 +119,12 @@ void skewGrid() {
       const auto v = variance(law.value(), policy(), limits);
       VSS_CHECK(m.hasValue() && v.hasValue());
       if (m && v) {
-        VSS_CHECK(std::abs(m.value() -
-                           scale * delta * std::sqrt(2.0 / std::numbers::pi)) <=
+        VSS_CHECK(std::abs(m.value() - (scale * delta *
+                                        std::sqrt(2.0 / std::numbers::pi))) <=
                   1.0e-12);
-        VSS_CHECK(std::abs(v.value() - scale * scale *
-                                           (1.0 - 2.0 * delta * delta /
-                                                      std::numbers::pi)) <=
+        VSS_CHECK(std::abs(v.value() - (scale * scale *
+                                        (1.0 - (2.0 * delta * delta /
+                                                std::numbers::pi)))) <=
                   1.0e-12);
       }
       for (Index j = 0; j < coordinates.size(); ++j) {
