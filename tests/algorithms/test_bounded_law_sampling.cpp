@@ -114,6 +114,3 @@ int main(int argc, char** argv) {
     VSS_CHECK(false);
   }
 }
-
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.uniform.sample
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.triangular.sample
