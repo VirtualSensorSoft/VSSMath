@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <vss/math/Core.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
@@ -10,8 +11,13 @@
 namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
-constexpr ProbabilityPolicy policy{
-    {1e-13, 1e-13, 1000U, 10000U, std::nullopt}, 10000U, 2e-9};
+constexpr ProbabilityPolicy policy{.iteration = {.abs = 1e-13,
+                                                 .rel = 1e-13,
+                                                 .max_iterations = 1000U,
+                                                 .max_evaluations = 10000U,
+                                                 .bracket = std::nullopt},
+                                   .max_draws = 10000U,
+                                   .abs_log_error = 2e-9};
 constexpr Scalar inf = std::numeric_limits<Scalar>::infinity();
 
 void check(const Distribution& law, Scalar x, Scalar density, Scalar cdf,
@@ -120,9 +126,10 @@ void remainingFamilies() {
     check(bin.value(), 1.0, 0.5, 0.75, true);
     check(bin.value(), 2.0, 0.25, 1.0, true);
     check(bin.value(), 2.5, 0.0, 1.0, false);
-    const Scalar norm = std::erf(1.0 / std::sqrt(2.0));
+    const Scalar norm = std::erf(1.0 / std::numbers::sqrt2);
     const Scalar endpoint =
-        std::exp(-0.5) / (std::sqrt(2.0 * std::acos(-1.0)) * norm);
+        std::exp(-0.5) /
+        (std::numbers::sqrt2 * std::sqrt(std::numbers::pi) * norm);
     check(trunc.value(), -1.0, endpoint, 0.0, true);
     check(trunc.value(), 1.0, endpoint, 1.0, true);
   }
@@ -154,8 +161,12 @@ void infiniteLimits() {
 } // namespace
 
 int main() {
-  bounded();
-  positiveAndDiscrete();
-  infiniteLimits();
-  remainingFamilies();
+  try {
+    bounded();
+    positiveAndDiscrete();
+    infiniteLimits();
+    remainingFamilies();
+  } catch (...) {
+    return 1;
+  }
 }
