@@ -677,7 +677,9 @@ void centralMomentAffineTransform() {
     VSS_CHECK(false);
     return;
   }
-  VSS_CHECK(scalarResult.value().population_mean.value().at(0U) == 4.0);
+  const Vector transformedMean =
+      scalarResult.value().population_mean.value_or(Vector{});
+  VSS_CHECK(transformedMean.size() == 1U && transformedMean.at(0U) == 4.0);
   VSS_CHECK(std::abs(scalarResult.value().terms.view()[1U].values.at(0U) -
                      8.0 / 3.0) < 1.0e-14);
 
