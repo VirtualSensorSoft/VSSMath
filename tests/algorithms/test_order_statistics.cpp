@@ -444,6 +444,10 @@ void descriptiveSummaryCases() {
       unlimited);
   VSS_CHECK(iid);
   if (iid) {
+    checkNear(iid.value().sum.at(0U), 5.0);
+    checkNear(iid.value().minimum.at(0U), 5.0);
+    checkNear(iid.value().maximum.at(0U), 5.0);
+    checkNear(iid.value().rms.at(0U), 5.0);
     VSS_CHECK(iid.value().variance_status.view()[0U] ==
               ErrorCode::InsufficientSamples);
     VSS_CHECK(iid.value().variance.at(0U) == 0.0);
