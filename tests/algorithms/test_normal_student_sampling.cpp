@@ -2,6 +2,7 @@
 #include "Test.hpp"
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -94,7 +95,12 @@ void qualify(const Result<Distribution>& law, Scalar location, Scalar scale,
       return;
     }
     const Scalar x = value.value();
-    VSS_CHECK(x == repeated.value() && std::isfinite(x));
+    const bool sameBits = std::bit_cast<std::uint64_t>(x) ==
+                          std::bit_cast<std::uint64_t>(repeated.value());
+    VSS_CHECK(sameBits && std::isfinite(x));
+    if (!std::isfinite(x)) {
+      return;
+    }
     std::size_t bin = 0U;
     while (bin < boundaries.size() && boundaries.at(bin) < x) {
       ++bin;
@@ -109,6 +115,12 @@ void qualify(const Result<Distribution>& law, Scalar location, Scalar scale,
                               sampling_qualification::settings().draws)) -
                          (1.0 / bins)) <= delta + referenceError);
     }
+    const auto draws =
+        static_cast<Scalar>(sampling_qualification::settings().draws);
+    const Scalar power =
+        1.0 -
+        std::exp(-2.0 * draws * std::pow(0.02 - delta - referenceError, 2));
+    VSS_CHECK(power >= 0.99);
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
