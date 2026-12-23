@@ -93,7 +93,9 @@ void qualify(bool convolution) {
       return;
     }
     const Scalar x = a.value();
-    VSS_CHECK(std::isfinite(x) && x == b.value());
+    const bool sameBits = std::bit_cast<std::uint64_t>(x) ==
+                          std::bit_cast<std::uint64_t>(b.value());
+    VSS_CHECK(std::isfinite(x) && sameBits);
     if (!std::isfinite(x)) {
       return;
     }
@@ -114,6 +116,14 @@ void qualify(bool convolution) {
                               sampling_qualification::settings().draws)) -
                          (1.0 / bins)) <= delta + referenceError);
     }
+    // A bin whose probability differs by 0.02 is detected with at least
+    // this Hoeffding lower bound under the alternative.
+    const auto draws =
+        static_cast<Scalar>(sampling_qualification::settings().draws);
+    const Scalar power =
+        1.0 -
+        std::exp(-2.0 * draws * std::pow(0.02 - delta - referenceError, 2));
+    VSS_CHECK(power >= 0.99);
   }
   const auto next = expected.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
