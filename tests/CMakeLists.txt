@@ -574,3 +574,7 @@ vss_math_add_algorithm_test(test_composite_evaluation_contract
 vss_math_add_algorithm_test(test_scalar_support_endpoints
                              algorithms/test_scalar_support_endpoints.cpp
                              math.probability.scalar_support_endpoints)
+
+vss_math_add_algorithm_test(test_composite_limits
+                             algorithms/test_composite_limits.cpp
+                             math.probability.composite_limits)

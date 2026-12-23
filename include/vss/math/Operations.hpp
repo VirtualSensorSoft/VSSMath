@@ -42,6 +42,8 @@ namespace vss::math {
 /// @param lhs Borrowed left matrix.
 /// @param rhs Borrowed right matrix with identical shape.
 /// @return The sum of pairwise products, or a diagnostic failure.
+/// @note Complexity: O(n) time and O(1) auxiliary storage. This reduction
+///       allocates no shape scratch and has no caller-configurable byte cap.
 [[nodiscard]] Result<Scalar> frobeniusInner(ConstMatrixView lhs,
                                             ConstMatrixView rhs);
 
@@ -54,6 +56,9 @@ namespace vss::math {
 /// @param lhs Borrowed left tensor.
 /// @param rhs Borrowed right tensor with identical rank and extents.
 /// @return The sum of pairwise products, or a diagnostic failure.
+/// @note Complexity: O(n + r) time and O(1) auxiliary storage for rank r.
+///       Shape comparison uses borrowed extents without allocating scratch.
+///       This overload has no caller-configurable byte cap.
 [[nodiscard]] Result<Scalar> frobeniusInner(const Tensor& lhs,
                                             const Tensor& rhs);
 
