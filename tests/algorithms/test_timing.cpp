@@ -437,7 +437,9 @@ void delayedGainPropagatesJointUncertainty() {
   const auto zeroGain = responseAt(0.0, 1.0, 1.0);
   VSS_CHECK(dc && zeroGain);
   if (dc && zeroGain) {
-    close(std::abs(dc.value().response.view()[0U] - std::complex<Scalar>{2.0, 0.0}), 0.0);
+    close(std::abs(dc.value().response.view()[0U] -
+                   std::complex<Scalar>{2.0, 0.0}),
+          0.0);
     close(std::abs(zeroGain.value().response.view()[0U]), 0.0);
   }
 }
