@@ -228,10 +228,37 @@ void sobolPrefixRangeAndProvenance() {
   }
 }
 
+void sobolCompleteDigitalShiftGridHasExactMean() {
+  const auto design =
+      sobolDesign(1U, 2U, 0U, false,
+                  Limits{.elements = 4U, .bytes = 8192U, .evaluations = 0U});
+  VSS_CHECK(design.hasValue());
+  if (!design) {
+    return;
+  }
+  // Restrict the public 52-bit coordinates to a four-bit grid. Enumerate
+  // every distinct shift of this four-point grid, in units of 1/16.
+  unsigned total = 0U;
+  for (unsigned shift = 0U; shift < 4U; ++shift) {
+    unsigned gridSum = 0U;
+    for (Index row = 0U; row < 4U; ++row) {
+      const auto coordinate =
+          static_cast<unsigned>(design.value().points.at(row, 0U) * 16.0);
+      gridSum += coordinate ^ shift;
+    }
+    VSS_CHECK(gridSum == 24U + (4U * shift));
+    total += gridSum;
+  }
+  // Average over entire shifted grids, each with four points.
+  VSS_CHECK(total == 120U);
+  VSS_CHECK(static_cast<Scalar>(total) / (4.0 * 4.0 * 16.0) == 15.0 / 32.0);
+}
+
 void sobolEdgesAndFullTable() {
   constexpr auto maxIndex = std::numeric_limits<std::uint64_t>::max();
-  const auto last =
-      sobolDesignRange(1U, maxIndex, 1U, 0U, false, Limits{1U, 8192U, 0U});
+  const auto last = sobolDesignRange(
+      1U, maxIndex, 1U, 0U, false,
+      Limits{.elements = 1U, .bytes = 8192U, .evaluations = 0U});
   VSS_CHECK(last.hasValue());
   if (last) {
     const auto coordinate =
@@ -242,12 +269,14 @@ void sobolEdgesAndFullTable() {
       sobolDesignRange(1U, maxIndex, 2U, 0U, false, Limits{2U, 8192U, 0U});
   VSS_CHECK(!overflow.hasValue());
   VSS_CHECK(overflow.status().code() == ErrorCode::IndexOutOfRange);
-  const auto zero =
-      sobolDesignRange(1U, 0U, 0U, 0U, false, Limits{1U, 8192U, 0U});
+  const auto zero = sobolDesignRange(
+      1U, 0U, 0U, 0U, false,
+      Limits{.elements = 1U, .bytes = 8192U, .evaluations = 0U});
   VSS_CHECK(!zero.hasValue());
   VSS_CHECK(zero.status().code() == ErrorCode::InvalidExtent);
   const auto invalidDimension =
-      sobolDesign(0U, 0U, 0U, false, Limits{1U, 8192U, 0U});
+      sobolDesign(0U, 0U, 0U, false,
+                  Limits{.elements = 1U, .bytes = 8192U, .evaluations = 0U});
   VSS_CHECK(!invalidDimension.hasValue());
   VSS_CHECK(invalidDimension.status().code() == ErrorCode::InvalidExtent);
   const auto unsupportedDimension =
@@ -255,7 +284,8 @@ void sobolEdgesAndFullTable() {
   VSS_CHECK(!unsupportedDimension.hasValue());
   VSS_CHECK(unsupportedDimension.status().code() == ErrorCode::InvalidDomain);
   const auto unsupportedBits =
-      sobolDesign(1U, 53U, 0U, false, Limits{1U, 8192U, 0U});
+      sobolDesign(1U, 53U, 0U, false,
+                  Limits{.elements = 1U, .bytes = 8192U, .evaluations = 0U});
   VSS_CHECK(!unsupportedBits.hasValue());
   VSS_CHECK(unsupportedBits.status().code() == ErrorCode::InvalidDomain);
   const auto elementLimit =
@@ -290,6 +320,7 @@ int main() try {
   validationAndLimitPreflight();
   sobolPrefixRangeAndProvenance();
   sobolEdgesAndFullTable();
+  sobolCompleteDigitalShiftGridHasExactMean();
   return 0;
 } catch (...) {
   return 1;
