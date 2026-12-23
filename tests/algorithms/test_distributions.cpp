@@ -1829,6 +1829,18 @@ void convolutionRegimes() {
 
   const auto gaussian = normal(0.0, 1.0);
   const auto coin = bernoulli(0.5);
+  VSS_CHECK(coin.hasValue());
+  if (coin) {
+    const std::array<Distribution, 2> coins{coin.value(), coin.value()};
+    // Two products for the first atom table and four for the second.
+    const auto withinBudget =
+        finiteConvolution(coins, policy(), {32U, 1024U, 6U});
+    const auto overBudget =
+        finiteConvolution(coins, policy(), {32U, 1024U, 5U});
+    VSS_CHECK(withinBudget.hasValue());
+    VSS_CHECK(!overBudget &&
+              overBudget.status().code() == ErrorCode::ResourceLimit);
+  }
   const std::array<Distribution, 2> normalAndCoin{gaussian.value(),
                                                   coin.value()};
   const auto shiftedMixture = finiteConvolution(normalAndCoin, policy());
