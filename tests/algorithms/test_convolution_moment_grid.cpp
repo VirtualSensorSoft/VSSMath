@@ -75,6 +75,27 @@ void convolutionMomentGrid() {
                 1.0e-12 * expectedVariance);
     }
   }
+  for (const Scalar p : {0.0, 0.25, 0.5, 1.0}) {
+    const auto a = bernoulli(p);
+    const auto b = bernoulli(0.75);
+    VSS_CHECK(a && b);
+    if (!a || !b) {
+      continue;
+    }
+    const std::array<Distribution, 2> terms{a.value(), b.value()};
+    const auto sum = finiteConvolution(terms, policy);
+    VSS_CHECK(sum);
+    if (!sum) {
+      continue;
+    }
+    const auto m = mean(sum.value(), policy, limits);
+    const auto v = variance(sum.value(), policy, limits);
+    VSS_CHECK(m && v);
+    if (m && v) {
+      VSS_CHECK(std::abs(m.value() - (p + 0.75)) < 1e-12);
+      VSS_CHECK(std::abs(v.value() - (p * (1.0 - p) + 0.1875)) < 1e-12);
+    }
+  }
 }
 } // namespace
 
