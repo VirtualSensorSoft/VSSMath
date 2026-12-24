@@ -369,6 +369,56 @@ void hermitianEigenUsesComplexPhaseAndChecksAdmissionSeparately() {
   VSS_CHECK(emptyEigen.hasValue());
 }
 
+void hermitianResidualsAndAdmissionBoundary() {
+  const std::array<Complex, 4> nominal{
+      {{2.0, 0.0}, {0.0, 1.0}, {0.0, -1.0}, {2.0, 0.0}}};
+  const auto result = eigenHermitian(view(nominal, 2U, 2U, 2U, 1U),
+                                     {.absolute = 0.0, .relative = 1e-14},
+                                     solvePolicy(), generousLimits());
+  VSS_CHECK(result);
+  if (result) {
+    const auto& eigen = result.value();
+    VSS_CHECK(eigen.vectors.rows == 2U && eigen.vectors.columns == 2U);
+    for (Index col = 0U; col < 2U; ++col) {
+      double residualSquared = 0.0;
+      for (Index row = 0U; row < 2U; ++row) {
+        Complex residual{};
+        for (Index k = 0U; k < 2U; ++k) {
+          residual += nominal.at(row * 2U + k) *
+                      eigen.vectors.values.view()[k * 2U + col];
+        }
+        residual -=
+            eigen.values.at(col) * eigen.vectors.values.view()[row * 2U + col];
+        residualSquared += std::norm(residual);
+      }
+      VSS_CHECK(std::sqrt(residualSquared) < 1e-12);
+      for (Index other = 0U; other < 2U; ++other) {
+        Complex gram{};
+        for (Index row = 0U; row < 2U; ++row) {
+          gram += std::conj(eigen.vectors.values.view()[row * 2U + col]) *
+                  eigen.vectors.values.view()[row * 2U + other];
+        }
+        checkNear(gram, col == other ? Complex{1.0, 0.0} : Complex{}, 1e-12);
+      }
+    }
+  }
+  // An imaginary diagonal produces exactly ||A-A*||_F = 2 |Im A_00|.
+  for (const double imaginary :
+       {std::nextafter(0.125, 0.0), 0.125,
+        std::nextafter(0.125, std::numeric_limits<double>::infinity())}) {
+    const std::array<Complex, 4> matrix{{{2.0, imaginary}, {}, {}, {3.0, 0.0}}};
+    const auto admitted = eigenHermitian(view(matrix, 2U, 2U, 2U, 1U),
+                                         {.absolute = 0.25, .relative = 0.0},
+                                         solvePolicy(), generousLimits());
+    if (imaginary <= 0.125) {
+      VSS_CHECK(admitted);
+    } else {
+      VSS_CHECK(!admitted &&
+                admitted.status().code() == ErrorCode::NotSymmetric);
+    }
+  }
+}
+
 void complexSvdReconstructsRankOneTallAndWideMatrices() {
   const std::array<Complex, 6> tall{
       {{1.0, 0.0}, {0.0, 1.0}, {0.0, 0.0}, {2.0, 0.0}, {0.0, 2.0}, {0.0, 0.0}}};
@@ -687,6 +737,7 @@ int main() try {
   invalidInputsAndInsufficientLimitsFailWithoutResults();
   complexSolveHandlesMultipleRightHandSidesAndRankPolicy();
   hermitianEigenUsesComplexPhaseAndChecksAdmissionSeparately();
+  hermitianResidualsAndAdmissionBoundary();
   complexSvdReconstructsRankOneTallAndWideMatrices();
   complexSvdCutoffNeighborsAndUnitaryCluster();
   complexAlgorithmsHandleDeterministicDenseRegimes();
