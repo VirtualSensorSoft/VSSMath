@@ -19,6 +19,7 @@ def select(paths, mapping):
     if not paths:
         return full('empty or unavailable diff')
     changed = set()
+    implementation_changed = False
     for path in paths:
         exact = [name for name, item in mapping.items() if path in item.get('test_paths', [])]
         matches = [(len(prefix), name) for name, item in mapping.items()
@@ -33,6 +34,7 @@ def select(paths, mapping):
         if len(owners) != 1 or 'core' in owners:
             return full('shared or ambiguous: ' + path)
         changed.update(owners)
+        implementation_changed = True
     while True:
         expanded = changed | {name for name, item in mapping.items()
                               if changed.intersection(item['depends'])}
@@ -43,7 +45,9 @@ def select(paths, mapping):
                       | set(BASELINE))
     regex = '^(' + '|'.join(re.escape(p) for p in prefixes) + ')$'
     return dict(version=1, full=False, documentation_only=changed == {'documentation'},
-                components=sorted(changed), qualification='probability' in changed,
+                # Registered tests do not change sampler implementation or shared
+                # references. Unknown test inputs still select full validation.
+                components=sorted(changed), qualification=implementation_changed and 'probability' in changed,
                 reason='classified changes', regex=regex)
 
 
