@@ -515,6 +515,13 @@ void sourceContributionBudget() {
   VSS_CHECK(independent.hasValue());
   VSS_CHECK(std::abs(independent.value().covariance.at(0U, 0U) - 2.0) <
             1.0e-12);
+  const auto independentTerms = independent.value().terms.view();
+  VSS_CHECK(independentTerms.size() == 3U);
+  if (independentTerms.size() == 3U) {
+    VSS_CHECK(independentTerms[1U].left == 10U &&
+              independentTerms[1U].right == 20U);
+    VSS_CHECK(independentTerms[1U].contribution.at(0U, 0U) == 0.0);
+  }
 }
 
 void reversedRectangularSourceCrossBlock() {
@@ -553,6 +560,46 @@ void reversedRectangularSourceCrossBlock() {
     for (Index j = 0U; j < 2U; ++j) {
       VSS_CHECK(std::abs(terms[1U].contribution.at(i, j) -
                          expectedCross.at(i, j)) < 1.0e-12);
+    }
+  }
+}
+
+void signedRectangularSourceReference() {
+  const std::array<Index, 2> firstCoordinates{1U, 0U};
+  const std::array<Index, 1> secondCoordinates{2U};
+  const Matrix first = matrix({{4.0, 1.0}, {1.0, 2.0}});
+  const Matrix second = matrix({{3.0}});
+  const Matrix reversedCross = matrix({{1.0, -1.0}});
+  const std::array<SourceBlock, 2> sources{
+      {{.id = 10U, .coordinates = firstCoordinates, .covariance = first.view()},
+       {.id = 20U,
+        .coordinates = secondCoordinates,
+        .covariance = second.view()}}};
+  const std::array<SourceCrossBlock, 1> cross{
+      {{.left = 20U, .right = 10U, .covariance = reversedCross.view()}}};
+  const Matrix jacobian = matrix({{1.0, 0.0, 1.0}, {0.0, 1.0, 0.0}});
+  const auto result = covariance::uncertaintyContributionBudget(
+      jacobian.view(), sources, cross, DependencePolicy::exact_joint,
+      Limits{
+          .elements = 512U, .bytes = 512U * sizeof(Scalar), .evaluations = 0U});
+  VSS_CHECK(result);
+  if (!result) {
+    return;
+  }
+  const Matrix total = matrix({{3.0, 2.0}, {2.0, 4.0}});
+  const Matrix pair = matrix({{-2.0, 1.0}, {1.0, 0.0}});
+  const auto terms = result.value().terms.view();
+  VSS_CHECK(terms.size() == 3U);
+  if (terms.size() != 3U) {
+    return;
+  }
+  VSS_CHECK(terms[1U].left == 10U && terms[1U].right == 20U);
+  for (Index i = 0U; i < 2U; ++i) {
+    for (Index j = 0U; j < 2U; ++j) {
+      VSS_CHECK(std::abs(result.value().covariance.at(i, j) - total.at(i, j)) <
+                1.0e-12);
+      VSS_CHECK(std::abs(terms[1U].contribution.at(i, j) - pair.at(i, j)) <
+                1.0e-12);
     }
   }
 }
@@ -863,6 +910,7 @@ void sigmaPointRules() {
   VSS_CHECK(linear.hasValue());
   VSS_CHECK(linear.value().mean.at(0U) == 7.0);
   VSS_CHECK(linear.value().covariance.at(0U, 0U) == 36.0);
+  VSS_CHECK(linear.value().method == Approximation::sigma_points);
 
   const Vector zeroCenter{1U, 0.0};
   const differentiation::VectorFunction square = [](ConstVectorView x) {
@@ -972,6 +1020,7 @@ void seededBernoulliMonteCarlo() {
     VSS_CHECK(std::abs(empiricalVariance - (mean * (1.0 - mean))) < 1.0e-12);
     VSS_CHECK(result.value().monte_carlo_error.size() == 1U);
     VSS_CHECK(std::isfinite(result.value().monte_carlo_error.at(0U)));
+    VSS_CHECK(result.value().monte_carlo_error.at(0U) >= 0.0);
   }
 }
 
@@ -1032,6 +1081,7 @@ int main() {
   cubicDerivativeTensorLayout();
   selectedMomentCoverageIsExact();
   sourceContributionBudget();
+  signedRectangularSourceReference();
   reversedRectangularSourceCrossBlock();
   sourceBudgetRejectsDuplicateAndInvalidJoint();
   dependentCorrectionBudgetIsOrderInvariant();
