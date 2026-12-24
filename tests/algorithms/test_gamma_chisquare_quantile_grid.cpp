@@ -62,9 +62,9 @@ void checkQuantiles(const Distribution& law, Index shapeIndex, Scalar scale) {
     const auto value = evaluate(law, q.value(), policy);
     VSS_CHECK(value);
     if (value) {
-      const Scalar actualLogTail =
-          p <= 0.5 ? value.value().log_tails.log_cdf
-                   : value.value().log_tails.log_survival;
+      const Scalar actualLogTail = p <= 0.5
+                                       ? value.value().log_tails.log_cdf
+                                       : value.value().log_tails.log_survival;
       const Scalar expectedLogTail = p <= 0.5 ? std::log(p) : std::log1p(-p);
       VSS_CHECK(std::abs(actualLogTail - expectedLogTail) <= 2.0e-9);
     }
