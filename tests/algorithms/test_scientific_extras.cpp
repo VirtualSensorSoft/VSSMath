@@ -217,6 +217,75 @@ void smoothCompositeEntropy() {
                            2.0e-9 + 2.0e-9 * std::abs(mixtureReference));
 }
 
+void klSupportBoundaryProfiles() {
+  const auto uniform = probability::uniform(0.0, 1.0);
+  VSS_CHECK(uniform);
+  constexpr probability::IntervalSupport support{
+      .lower = 0.0, .upper = 1.0, .include_lower = true, .include_upper = true};
+  for (const Scalar shape : {1.25, 1.5, 3.0}) {
+    const auto power = probability::beta(shape, 1.0);
+    VSS_CHECK(power);
+    const auto kl = numericalKLDivergence(uniform.value(), power.value(),
+                                          support, deepProbabilityPolicy());
+    // q(x) = shape * x^(shape-1), and E_uniform[log(x)] = -1.
+    const Scalar reference = shape - 1.0 - std::log(shape);
+    VSS_CHECK(kl && std::abs(kl.value() - reference) <=
+                        2.0e-9 + 2.0e-9 * std::abs(reference));
+  }
+  // E_uniform[log(x)] = -1 and E_uniform[log(x)^2] = 2.
+  for (const auto& [mean, deviation] :
+       {std::pair{1.0, 2.0}, std::pair{-1.0, 0.75}}) {
+    const auto lognormal = probability::lognormal(mean, deviation);
+    VSS_CHECK(lognormal);
+    const auto lognormalKl = numericalKLDivergence(
+        uniform.value(), lognormal.value(), support, deepProbabilityPolicy());
+    const Scalar reference =
+        -1.0 + std::log(deviation * std::sqrt(2.0 * std::numbers::pi)) +
+        (2.0 + 2.0 * mean + mean * mean) / (2.0 * deviation * deviation);
+    VSS_CHECK(lognormalKl && std::abs(lognormalKl.value() - reference) <=
+                                 2.0e-9 + 2.0e-9 * std::abs(reference));
+  }
+  const auto narrowLognormal = probability::lognormal(-1.0, 0.75);
+  VSS_CHECK(narrowLognormal);
+  const auto underflow = probability::evaluate(
+      narrowLognormal.value(), 0x1p-100, deepProbabilityPolicy());
+  VSS_CHECK(underflow && underflow.value().density_or_mass == 0.0 &&
+            std::isfinite(underflow.value().log_density_or_mass));
+  const auto widerUniform = probability::uniform(-1.0, 1.0);
+  VSS_CHECK(widerUniform);
+  const auto outsideSupport =
+      numericalKLDivergence(widerUniform.value(), narrowLognormal.value(),
+                            {.lower = -1.0,
+                             .upper = 1.0,
+                             .include_lower = true,
+                             .include_upper = true},
+                            deepProbabilityPolicy());
+  VSS_CHECK(outsideSupport && std::isinf(outsideSupport.value()) &&
+            outsideSupport.value() > 0.0);
+
+  // Touching supports cover the unit interval. Any positive gap has
+  // positive p-mass and therefore gives infinite KL.
+  for (const Scalar gap : {0.0, 0x1p-12, 0x1p-20}) {
+    const auto left = probability::uniform(0.0, 0.5 - gap);
+    const auto right = probability::uniform(0.5 + gap, 1.0);
+    VSS_CHECK(left && right);
+    const std::array<probability::WeightedLaw, 2> terms{{
+        {.law = left.value(), .weight = 0.5},
+        {.law = right.value(), .weight = 0.5},
+    }};
+    const auto mixture = probability::mixture(terms, deepProbabilityPolicy());
+    VSS_CHECK(mixture);
+    const auto kl = numericalKLDivergence(uniform.value(), mixture.value(),
+                                          support, deepProbabilityPolicy());
+    VSS_CHECK(kl);
+    if (gap == 0.0) {
+      VSS_CHECK(std::abs(kl.value()) <= 2.0e-9);
+    } else {
+      VSS_CHECK(std::isinf(kl.value()) && kl.value() > 0.0);
+    }
+  }
+}
+
 void probabilityLogIntegrals() {
   const auto bernoulli = probability::bernoulli(0.5);
   const auto uniform = probability::uniform(0.0, 2.0);
@@ -693,6 +762,7 @@ int main() try {
   matrixExponentialIdentities();
   pValueAdjustment();
   smoothCompositeEntropy();
+  klSupportBoundaryProfiles();
   probabilityLogIntegrals();
   return 0;
 } catch (const std::exception& error) {
