@@ -1966,6 +1966,22 @@ void lognormalAndWeibullGrids() {
 }
 
 // Independent SciPy 1.16.3 beta references.
+constexpr ReplayFixture betaReplayFixture{
+    .prefixBits = {0x3FE2FEEB5C4F5000ULL, 0x3FD4FCE6D0B27800ULL,
+                   0x3FD020CB7E260000ULL, 0x3FEA60BBB9DAA800ULL},
+    .nextWordAfterScreen = 0xB6571830B00FCBF4ULL};
+
+// Beta shape pairs in row-major order. Seeds are the first eight SHA-256
+// bytes, big-endian, of P07-v1, beta, little-endian binary64 shapes and sample,
+// separated by NULs. The replay fixture is for Beta(1,1).
+constexpr std::array<std::uint64_t, 16> betaSampleSeeds{
+    0x0E9AE20324931051ULL, 0x0C2F96231A9D5777ULL, 0xB2276BB5FBD13839ULL,
+    0x2465635A07DF04C8ULL, 0x29E3D1025AD40F16ULL, 0x81F34EBBE8490FABULL,
+    0xE6BB74B38A6CCFBEULL, 0x3FD64839DB18B8A0ULL, 0x3619239E570ACA1AULL,
+    0x484CBE2E11396DC6ULL, 0xB889077BBC58BA73ULL, 0x6EF7F2E30D8CE116ULL,
+    0x1E7681C9944A6D38ULL, 0xB8F69E0C117FF379ULL, 0x2E50837E5C0B16E4ULL,
+    0x2A51990C6BD7EE8AULL};
+
 struct BetaReference final {
   std::array<Scalar, 7> quantiles;
   std::array<Scalar, 15> bins;
@@ -2252,8 +2268,9 @@ void betaGridConstructionEvaluationAndMoments() {
         VSS_CHECK(probabilityMatches(
             v.value(), (a * b) / ((total * total) * (total + 1.0))));
       }
-      sampleGridCell(law.value(), (0x4245544100000000ULL + (ai * 4U)) + bi, 0.0,
-                     1.0, ref.bins);
+      const Index cell = (ai * shapes.size()) + bi;
+      sampleGridCell(law.value(), betaSampleSeeds.at(cell), 0.0, 1.0, ref.bins,
+                     a == 1.0 && b == 1.0 ? &betaReplayFixture : nullptr);
     }
   }
 }
