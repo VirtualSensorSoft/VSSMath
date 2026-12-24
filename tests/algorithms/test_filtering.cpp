@@ -379,18 +379,54 @@ void filterCovariancePreservesSmallRepresentableVariance() {
 }
 
 void filterCovarianceChecksElementAndByteBudgetsBeforeWork() {
-  Matrix filter(1U, 1U, 1.0);
-  Matrix covariance(1U, 1U, 1.0);
+  Matrix filter(2U, 3U, 0.0);
+  filter.at(0U, 0U) = 0.5;
+  filter.at(0U, 1U) = 0.5;
+  filter.at(1U, 1U) = 0.5;
+  filter.at(1U, 2U) = 0.5;
+  Matrix covariance(3U, 3U, 0.0);
+  for (Index i = 0U; i < 3U; ++i) {
+    covariance.at(i, i) = 1.0;
+  }
+  // The preflight charges four n-by-n scalar arrays, three n-entry
+  // metadata arrays, an m-by-n scaled intermediate and m-by-m output.
+  struct ScaledWorkspaceEntry {
+    long double fraction;
+    int exponent;
+  };
+  constexpr std::size_t n = 3U;
+  constexpr std::size_t m = 2U;
+  constexpr std::size_t eigenElements = (4U * n * n) + (3U * n);
+  constexpr std::size_t elements = eigenElements + (m * n) + (m * m);
+  constexpr std::size_t bytes = ((eigenElements + (m * m)) * sizeof(Scalar)) +
+                                ((m * n) * sizeof(ScaledWorkspaceEntry)) +
+                                (n * sizeof(Index));
+  const auto admitted = filterCovariance(
+      filter.view(), covariance.view(),
+      Limits{.elements = elements, .bytes = bytes, .evaluations = 0U});
+  VSS_CHECK(admitted);
+  if (admitted) {
+    close(admitted.value().at(0U, 0U), 0.5);
+    close(admitted.value().at(0U, 1U), 0.25);
+    close(admitted.value().at(1U, 0U), 0.25);
+    close(admitted.value().at(1U, 1U), 0.5);
+  }
   const auto elementLimited = filterCovariance(
       filter.view(), covariance.view(),
-      Limits{.elements = 8U, .bytes = 1024U, .evaluations = 0U});
+      Limits{.elements = elements - 1U, .bytes = bytes, .evaluations = 0U});
   const auto byteLimited = filterCovariance(
       filter.view(), covariance.view(),
-      Limits{.elements = 1024U, .bytes = 1U, .evaluations = 0U});
+      Limits{.elements = elements, .bytes = bytes - 1U, .evaluations = 0U});
   VSS_CHECK(!elementLimited &&
             elementLimited.status().code() == ErrorCode::ResourceLimit);
   VSS_CHECK(!byteLimited &&
             byteLimited.status().code() == ErrorCode::ResourceLimit);
+  filter.at(0U, 0U) = std::numeric_limits<Scalar>::quiet_NaN();
+  const auto preflight = filterCovariance(
+      filter.view(), covariance.view(),
+      Limits{.elements = elements - 1U, .bytes = bytes, .evaluations = 0U});
+  VSS_CHECK(!preflight &&
+            preflight.status().code() == ErrorCode::ResourceLimit);
 }
 
 void linearTransformSeriesRejectsInvalidSupportBeforeCallback() {
