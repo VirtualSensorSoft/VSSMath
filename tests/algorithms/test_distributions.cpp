@@ -1850,7 +1850,7 @@ void convolutionRegimes() {
       const auto value = evaluate(shiftedMixture.value(), x, policy());
       VSS_CHECK(value.hasValue());
       if (value) {
-        const Scalar scale = std::sqrt(2.0);
+        const Scalar scale = std::numbers::sqrt2;
         const Scalar cdf =
             0.25 * (std::erfc(-x / scale) + std::erfc((1.0 - x) / scale));
         const Scalar survival =
