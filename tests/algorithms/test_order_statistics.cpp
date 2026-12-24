@@ -397,6 +397,61 @@ void positiveMeanExtremes() {
   }
 }
 
+void summaryFixedIidBoundaries() {
+  using namespace vss::math;
+  using namespace vss::math::statistics;
+  Matrix values(2U, 1U);
+  values.at(0U, 0U) = 1.0;
+  values.at(1U, 0U) = 5.0;
+  const SampleView sample{
+      .rows = values.view(), .observation_shape = {}, .valid = {}};
+  const Vector masses = vector({1.0, 3.0});
+  const Vector scaled = vector({10.0, 30.0});
+  const Vector singleton = vector({0.0, 5.0});
+  const SummarySpec spec{.quantile_probabilities = {},
+                         .variance_mode = VarianceMode::iid_sample};
+  const auto summarize = [&](const Vector& weights) {
+    return descriptiveSummary(sample,
+                              {.rule = WeightRule::fixed_iid,
+                               .rowWeights = weights.view(),
+                               .componentWeights = std::nullopt,
+                               .frequencyCounts = {}},
+                              spec, unlimited);
+  };
+  const auto base = summarize(masses);
+  const auto rescaled = summarize(scaled);
+  const auto single = summarize(singleton);
+  VSS_CHECK(base && rescaled && single);
+  if (base && rescaled) {
+    for (const auto* result : {&base.value(), &rescaled.value()}) {
+      checkNear(result->mean.at(0U), 4.0);
+      checkNear(result->variance.at(0U), 8.0);
+      checkNear(result->standard_deviation.at(0U), std::sqrt(8.0));
+      VSS_CHECK(result->variance_status.view()[0U] == ErrorCode::None);
+      VSS_CHECK(result->diagnostics.global.effective_count.has_value());
+      checkNear(result->diagnostics.global.effective_count.value_or(0.0), 1.6);
+    }
+  }
+  if (single) {
+    checkNear(single.value().mean.at(0U), 5.0);
+    checkNear(single.value().minimum.at(0U), 5.0);
+    VSS_CHECK(single.value().variance_status.view()[0U] ==
+              ErrorCode::InsufficientSamples);
+    VSS_CHECK(single.value().variance.at(0U) == 0.0);
+    VSS_CHECK(single.value().standard_deviation.at(0U) == 0.0);
+  }
+  const std::array<std::uint64_t, 2U> overflowCounts{
+      std::numeric_limits<std::uint64_t>::max(), 1U};
+  const auto overflow = descriptiveSummary(sample,
+                                           {.rule = WeightRule::frequency,
+                                            .rowWeights = std::nullopt,
+                                            .componentWeights = std::nullopt,
+                                            .frequencyCounts = overflowCounts},
+                                           spec, unlimited);
+  VSS_CHECK(!overflow);
+  VSS_CHECK(overflow.status().code() == ErrorCode::SizeOverflow);
+}
+
 void summaryWeightAndSpreadCases() {
   using namespace vss::math;
   using namespace vss::math::statistics;
@@ -465,6 +520,7 @@ void summaryWeightAndSpreadCases() {
 }
 
 void descriptiveSummaryCases() {
+  summaryFixedIidBoundaries();
   const Matrix values(3U, 1U);
   Matrix sampleValues(values);
   sampleValues.at(0U, 0U) = 1.0;
@@ -707,6 +763,7 @@ int main() try {
   harmonicMeanCases();
   positiveMeanExtremes();
   robustOrderSummaryCases();
+  summaryFixedIidBoundaries();
   summaryWeightAndSpreadCases();
   descriptiveSummaryCases();
   return 0;
