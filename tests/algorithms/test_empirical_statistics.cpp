@@ -278,7 +278,7 @@ void reflectedGaussianMatchesIndependentImagesAndRejectsInvalidPolicies() {
 
   // Integrate each reference image analytically on the reflecting interval.
   const auto imageIntegral = [h](long double center) {
-    const long double scale = std::sqrt(2.0L) * h;
+    const long double scale = std::numbers::sqrt2_v<long double> * h;
     return 0.5L *
            (std::erf((1.0L - center) / scale) - std::erf(-center / scale));
   };
