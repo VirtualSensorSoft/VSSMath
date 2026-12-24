@@ -200,6 +200,17 @@ void probabilityLogIntegrals() {
   const auto klNormal = numericalKLDivergence(n1.value(), n0.value(), allReal,
                                               probabilityPolicy());
   VSS_CHECK(klNormal && std::abs(klNormal.value() - 0.5) < 1e-14);
+  const auto identicalNormal = numericalKLDivergence(
+      n0.value(), n0.value(), allReal, probabilityPolicy());
+  VSS_CHECK(identicalNormal && identicalNormal.value() == 0.0);
+  const Scalar smallShift = std::ldexp(1.0, -20);
+  const auto nearbyNormal = probability::normal(smallShift, 1.0);
+  VSS_CHECK(nearbyNormal);
+  const auto nearZeroKl = numericalKLDivergence(
+      nearbyNormal.value(), n0.value(), allReal, probabilityPolicy());
+  VSS_CHECK(nearZeroKl && nearZeroKl.value() >= 0.0 &&
+            std::abs(nearZeroKl.value() - 0.5 * smallShift * smallShift) <
+                1e-18);
   auto movedFrom = probability::normal(0.0, 1.0);
   VSS_CHECK(movedFrom);
   const probability::Distribution movedLaw(std::move(movedFrom.value()));
@@ -229,6 +240,20 @@ void probabilityLogIntegrals() {
                             deepProbabilityPolicy());
   VSS_CHECK(boundaryZeroKl &&
             std::abs(boundaryZeroKl.value() - (2.0 - std::log(6.0))) < 2.0e-9);
+  // The lognormal density vanishes at zero only. Under Uniform(0,1),
+  // integrating log(x) and log(x)^2 gives KL = log(2*pi)/2.
+  const auto lognormal = probability::lognormal(0.0, 1.0);
+  VSS_CHECK(lognormal);
+  const auto lognormalBoundaryKl =
+      numericalKLDivergence(uniform01.value(), lognormal.value(),
+                            {.lower = 0.0,
+                             .upper = 1.0,
+                             .include_lower = true,
+                             .include_upper = true},
+                            deepProbabilityPolicy());
+  VSS_CHECK(lognormalBoundaryKl && std::isfinite(lognormalBoundaryKl.value()) &&
+            std::abs(lognormalBoundaryKl.value() -
+                     0.5 * std::log(2.0 * std::numbers::pi)) < 4.0e-9);
   const auto leftUniform = probability::uniform(0.0, 0.4);
   const auto rightUniform = probability::uniform(0.6, 1.0);
   VSS_CHECK(leftUniform && rightUniform);
@@ -577,16 +602,6 @@ void probabilityLogIntegrals() {
                                                    deepProbabilityPolicy());
   VSS_CHECK(nestedGammaEntropy &&
             std::abs(nestedGammaEntropy.value() - 1.000067421724897) < 4.0e-9);
-  ProbabilityPolicy nestedEvaluationCap = deepProbabilityPolicy();
-  nestedEvaluationCap.iteration.max_evaluations = 31U;
-  const auto deniedNested = numericalEntropy(nestedGamma.value(),
-                                             {.lower = 0.0,
-                                              .upper = 3.0,
-                                              .include_lower = true,
-                                              .include_upper = true},
-                                             nestedEvaluationCap);
-  VSS_CHECK(!deniedNested &&
-            deniedNested.status().code() == ErrorCode::ResourceLimit);
   const auto nestedPoissonOuter = probability::poisson(1.0);
   VSS_CHECK(nestedPoissonOuter);
   const std::array<probability::Distribution, 2> poissonTerms{
@@ -612,6 +627,23 @@ void probabilityLogIntegrals() {
                                                deepProbabilityPolicy());
   VSS_CHECK(poissonEntropy &&
             std::abs(poissonEntropy.value() - 1.065923226102197) < 4.0e-9);
+  constexpr probability::IntervalSupport nestedSupport{
+      .lower = 0.0, .upper = 3.0, .include_lower = true, .include_upper = true};
+  for (const auto* law : {&nestedGamma.value(), &nestedPoisson.value()}) {
+    ProbabilityPolicy evaluationCap = deepProbabilityPolicy();
+    evaluationCap.iteration.max_evaluations = 31U;
+    const auto deniedEvaluation =
+        numericalEntropy(*law, nestedSupport, evaluationCap);
+    VSS_CHECK(!deniedEvaluation &&
+              deniedEvaluation.status().code() == ErrorCode::ResourceLimit);
+  }
+  // The Gamma density requires adaptive refinement at the default tolerance.
+  ProbabilityPolicy subdivisionCap = deepProbabilityPolicy();
+  subdivisionCap.iteration.max_iterations = 1U;
+  const auto deniedSubdivision =
+      numericalEntropy(nestedGamma.value(), nestedSupport, subdivisionCap);
+  VSS_CHECK(!deniedSubdivision &&
+            deniedSubdivision.status().code() == ErrorCode::NoConvergence);
 }
 } // namespace
 
