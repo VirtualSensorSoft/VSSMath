@@ -563,7 +563,7 @@ void sharedBiasMonteCarloCoverageIsQualified() {
   checkRate(offset.jointCoverage, 0.95);
   checkRate(offset.diagonalOnlyCoverage, 0.855949126325);
   std::cout
-      << "C027 shared-bias P08 seeds=0x31b97a420e6d5c81,0xa54ff53a5f1d36f1 "
+      << "shared-bias coverage seeds=0x31b97a420e6d5c81,0xa54ff53a5f1d36f1 "
       << "N=131072 centered=" << centered.nonpositive << ','
       << centered.jointCoverage << ',' << centered.diagonalOnlyCoverage
       << " offset=" << offset.nonpositive << ',' << offset.jointCoverage << ','
