@@ -34,9 +34,9 @@ void skewNormalMoments() {
         if (!law || !reflected) {
           continue;
         }
-        const Scalar delta = shape / std::sqrt(1.0 + shape * shape);
+        const Scalar delta = shape / std::sqrt(1.0 + (shape * shape));
         const Scalar expectedMean =
-            location + scale * delta * std::sqrt(2.0 / std::numbers::pi);
+            location + (scale * delta * std::sqrt(2.0 / std::numbers::pi));
         const Scalar expectedVariance =
             scale * scale * (1.0 - 2.0 * delta * delta / std::numbers::pi);
         const auto m = mean(law.value(), policy, limits);
