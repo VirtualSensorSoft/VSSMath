@@ -140,6 +140,12 @@ void negativeBinomialQuantileBoundaries() {
     Scalar mass = std::exp2(-r);
     Scalar cumulative = mass;
     for (Index k = 0U; k < 5U; ++k) {
+      const auto at = evaluate(law.value(), static_cast<Scalar>(k), policy());
+      VSS_CHECK(at);
+      if (at) {
+        VSS_CHECK(std::abs(at.value().cdf - cumulative) <= 2.0e-16);
+        VSS_CHECK(std::abs(at.value().survival - (1.0 - cumulative)) <= 2.0e-16);
+      }
       const Scalar below = std::nextafter(cumulative, 0.0);
       const Scalar above = std::nextafter(cumulative, 1.0);
       const auto qBelow = quantile(law.value(), below, policy());

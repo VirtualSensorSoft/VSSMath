@@ -2394,14 +2394,32 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
            {logFirst, logComplement},
            integerCoordinate});
     }
-    auto lower = incompleteBeta(successes, k + 1.0, probability, policy);
-    auto upper = incompleteBeta(k + 1.0, successes, 1.0 - probability, policy);
-    if (!lower || !upper) {
-      const Status& status = !lower ? lower.status() : upper.status();
-      return Result<TailValues>::failure(status.code(),
-                                         std::string(status.message()));
+    if (probability == 0.5 && successes <= 52.0 &&
+        std::floor(successes) == successes && k <= 52.0 - successes) {
+      // The integer-success CDF is a dyadic binomial tail. Sum its
+      // numerator exactly so evaluation agrees with quantile at a jump.
+      const auto r = static_cast<std::uint64_t>(successes);
+      const auto count = static_cast<std::uint64_t>(k);
+      const auto trials = r + count;
+      std::uint64_t coefficient = 1U;
+      std::uint64_t numerator = 1U;
+      for (std::uint64_t j = 0U; j < count; ++j) {
+        coefficient = coefficient * (trials - j) / (j + 1U);
+        numerator += coefficient;
+      }
+      const Scalar cdf = std::ldexp(static_cast<Scalar>(numerator),
+                                    -static_cast<int>(trials));
+      tails = {std::log(cdf), std::log1p(-cdf)};
+    } else {
+      auto lower = incompleteBeta(successes, k + 1.0, probability, policy);
+      auto upper = incompleteBeta(k + 1.0, successes, 1.0 - probability, policy);
+      if (!lower || !upper) {
+        const Status& status = !lower ? lower.status() : upper.status();
+        return Result<TailValues>::failure(status.code(),
+                                           std::string(status.message()));
+      }
+      tails = {lower.value().log_cdf, upper.value().log_cdf};
     }
-    tails = {lower.value().log_cdf, upper.value().log_cdf};
     if (integerCoordinate) {
       auto first = logGamma(successes + k, policy);
       auto second = logGamma(k + 1.0, policy);
