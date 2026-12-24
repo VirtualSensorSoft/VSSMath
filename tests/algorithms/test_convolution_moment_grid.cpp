@@ -5,6 +5,7 @@
 #include <cmath>
 #include <optional>
 #include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/probability/Distribution.hpp>
 #include <vss/math/probability/DistributionMoments.hpp>
@@ -76,11 +77,44 @@ void convolutionMomentGrid() {
     }
   }
 }
+void convolutionRangeChecks() {
+  const auto shifted = normal(1.0e12, 0.25);
+  const auto coin = bernoulli(0.5);
+  VSS_CHECK(shifted && coin);
+  if (shifted && coin) {
+    const std::array<Distribution, 2> terms{shifted.value(), coin.value()};
+    const auto sum = finiteConvolution(terms, policy);
+    VSS_CHECK(sum);
+    if (sum) {
+      const auto center = mean(sum.value(), policy, limits);
+      const auto spread = variance(sum.value(), policy, limits);
+      VSS_CHECK(center && center.value() == 1.0e12 + 0.5);
+      VSS_CHECK(spread && std::abs(spread.value() - 0.3125) <= 1.0e-12);
+    }
+  }
+  const auto left = normal(0.0, 1.0e154);
+  const auto right = normal(0.0, 1.0e154);
+  VSS_CHECK(left && right);
+  if (!left || !right) {
+    return;
+  }
+  const std::array<Distribution, 2> terms{left.value(), right.value()};
+  const auto sum = finiteConvolution(terms, policy);
+  VSS_CHECK(sum);
+  if (!sum) {
+    return;
+  }
+  const auto center = mean(sum.value(), policy, limits);
+  VSS_CHECK(center && center.value() == 0.0);
+  const auto spread = variance(sum.value(), policy, limits);
+  VSS_CHECK(!spread && spread.status().code() == ErrorCode::NonFiniteResult);
+}
 } // namespace
 
 int main() {
   try {
     convolutionMomentGrid();
+    convolutionRangeChecks();
   } catch (...) {
     return 1;
   }
