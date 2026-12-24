@@ -114,6 +114,112 @@ matrixFromArray(const std::array<vss::math::Scalar, N>& values,
   return result;
 }
 
+bool verifyInstalledGeometryAnchors() {
+  using namespace vss::math;
+  using Rotation =
+      Result<Vector> (*)(ConstVectorView, ConstMatrixView, Tolerance, Limits);
+  using Normalize = Result<VectorDifferential> (*)(ConstVectorView, Limits);
+  using Wrap = Result<Scalar> (*)(Scalar, Scalar, Scalar);
+  using LocalCovariance =
+      Result<Matrix> (*)(ConstMatrixView, ConstMatrixView, Limits);
+  static_assert(std::is_same_v<decltype(&rotationTransform), Rotation>);
+  static_assert(
+      std::is_same_v<decltype(&normalizeVectorDerivatives), Normalize>);
+  static_assert(std::is_same_v<decltype(&wrappedAngularResidual), Wrap>);
+  static_assert(
+      std::is_same_v<decltype(&localCoordinateCovariance), LocalCovariance>);
+  constexpr Limits limits{256U, 16384U, 100U};
+  constexpr Tolerance tolerance{1.0e-13, 1.0e-13};
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  const Vector input{std::array{2.0, 0.0}};
+  const Vector zero{std::array{0.0, 0.0}};
+  const Vector nonfinite{std::array{infinity, 0.0}};
+  const auto wrapped = wrappedAngularResidual(5.0, 355.0, 360.0);
+  const auto tie = wrappedAngularResidual(180.0, 0.0, 360.0);
+  if (!require(wrapped && wrapped.value() == 10.0 && tie &&
+                   tie.value() == -180.0,
+               "installed wrapped residual failed") ||
+      !requireError(wrappedAngularResidual(infinity, 0.0, 360.0),
+                    ErrorCode::NonFiniteInput,
+                    "installed angle input failed") ||
+      !requireError(wrappedAngularResidual(1.0, 0.0, 0.0),
+                    ErrorCode::InvalidDomain,
+                    "installed angle period failed")) {
+    return false;
+  }
+  Matrix rotation(2U, 2U, 0.0);
+  rotation.at(0U, 1U) = -1.0;
+  rotation.at(1U, 0U) = 1.0;
+  Matrix reflection(2U, 2U, 0.0);
+  reflection.at(0U, 0U) = 1.0;
+  reflection.at(1U, 1U) = -1.0;
+  const auto rotated =
+      rotationTransform(input.view(), rotation.view(), tolerance, limits);
+  if (!require(rotated && rotated.value().size() == 2U &&
+                   std::abs(rotated.value().at(0U)) < 1.0e-14 &&
+                   std::abs(rotated.value().at(1U) - 2.0) < 1.0e-14,
+               "installed rotation failed") ||
+      !requireError(
+          rotationTransform(input.view(), reflection.view(), tolerance, limits),
+          ErrorCode::InvalidDomain, "installed reflection failed") ||
+      !requireError(rotationTransform(nonfinite.view(), rotation.view(),
+                                      tolerance, limits),
+                    ErrorCode::NonFiniteInput,
+                    "installed rotation input failed") ||
+      !requireError(rotationTransform(input.view(), rotation.view(), tolerance,
+                                      Limits{1U, 8U, 0U}),
+                    ErrorCode::ResourceLimit,
+                    "installed rotation limit failed")) {
+    return false;
+  }
+  const auto normalized = normalizeVectorDerivatives(input.view(), limits);
+  const std::array<Index, 3U> hessianIndex{0U, 1U, 1U};
+  if (!require(normalized && normalized.value().value.size() == 2U &&
+                   normalized.value().value.at(0U) == 1.0 &&
+                   normalized.value().value.at(1U) == 0.0 &&
+                   normalized.value().jacobian.at(1U, 1U) == 0.5 &&
+                   normalized.value().hessian &&
+                   normalized.value().hessian->at(hessianIndex) == -0.25,
+               "installed normalization differential failed") ||
+      !requireError(normalizeVectorDerivatives(zero.view(), limits),
+                    ErrorCode::InvalidDomain, "installed zero norm failed") ||
+      !requireError(normalizeVectorDerivatives(nonfinite.view(), limits),
+                    ErrorCode::NonFiniteInput, "installed norm input failed") ||
+      !requireError(
+          normalizeVectorDerivatives(input.view(), Limits{1U, 8U, 0U}),
+          ErrorCode::ResourceLimit, "installed norm limit failed")) {
+    return false;
+  }
+
+  Matrix jacobian(2U, 2U, 1.0);
+  jacobian.at(1U, 1U) = -1.0;
+  Matrix covariance(2U, 2U, 0.0);
+  covariance.at(0U, 0U) = 4.0;
+  covariance.at(1U, 1U) = 9.0;
+  const auto mapped =
+      localCoordinateCovariance(jacobian.view(), covariance.view(), limits);
+  Matrix wrong(3U, 3U, 0.0);
+  Matrix overflowJacobian(2U, 2U, 0.0);
+  overflowJacobian.at(0U, 0U) = std::numeric_limits<Scalar>::max() / 2.0;
+  overflowJacobian.at(1U, 1U) = 1.0;
+  Matrix unit(2U, 2U, 0.0);
+  unit.at(0U, 0U) = 1.0;
+  unit.at(1U, 1U) = 1.0;
+  return require(mapped && mapped.value().at(0U, 0U) == 13.0 &&
+                     mapped.value().at(0U, 1U) == -5.0 &&
+                     mapped.value().at(1U, 0U) == -5.0 &&
+                     mapped.value().at(1U, 1U) == 13.0,
+                 "installed local covariance failed") &&
+         requireError(
+             localCoordinateCovariance(jacobian.view(), wrong.view(), limits),
+             ErrorCode::DimensionMismatch,
+             "installed covariance dimensions failed") &&
+         requireError(localCoordinateCovariance(overflowJacobian.view(),
+                                                unit.view(), limits),
+                      ErrorCode::NonFiniteResult,
+                      "installed covariance range failed");
+}
+
 bool verifyRobustOrderStatisticContracts() {
   using namespace vss::math;
 
@@ -963,21 +1069,6 @@ bool verifyInstalledGeometryAndAffineContracts() {
 
   constexpr Limits ample{256U, 16384U, 0U};
   constexpr Tolerance tolerance{1.0e-12, 1.0e-12};
-  Matrix rotation(2U, 2U, 0.0);
-  rotation.at(0U, 1U) = -1.0;
-  rotation.at(1U, 0U) = 1.0;
-  const Vector point{std::array{2.0, 0.0}};
-  const auto turned =
-      rotationTransform(point.view(), rotation.view(), tolerance, ample);
-  const auto normalized = normalizeVectorDerivatives(point.view(), ample);
-  const auto wrapped = wrappedAngularResidual(5.0, 355.0, 360.0);
-  if (!require(turned.hasValue() && turned.value().at(1U) == 2.0 &&
-                   normalized.hasValue() && wrapped.hasValue() &&
-                   wrapped.value() == 10.0,
-               "installed rotation, normalization or angle API failed")) {
-    return false;
-  }
-
   Matrix identity(3U, 3U, 0.0);
   for (Extent i = 0U; i < 3U; ++i) {
     identity.at(i, i) = 1.0;
@@ -1414,7 +1505,8 @@ int main() {
     }
   }
 
-  if (!verifyRobustOrderStatisticContracts() ||
+  if (!verifyInstalledGeometryAnchors() ||
+      !verifyRobustOrderStatisticContracts() ||
       !verifyPopulationCovarianceContracts() || !verifyCorrelationContracts()) {
     return 1;
   }
