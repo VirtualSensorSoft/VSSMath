@@ -744,21 +744,39 @@ void probabilityLogIntegrals() {
             std::abs(poissonEntropy.value() - 1.065923226102197) < 4.0e-9);
   constexpr probability::IntervalSupport nestedSupport{
       .lower = 0.0, .upper = 3.0, .include_lower = true, .include_upper = true};
-  for (const auto* law : {&nestedGamma.value(), &nestedPoisson.value()}) {
-    ProbabilityPolicy evaluationCap = deepProbabilityPolicy();
-    evaluationCap.iteration.max_evaluations = 31U;
-    const auto deniedEvaluation =
-        numericalEntropy(*law, nestedSupport, evaluationCap);
-    VSS_CHECK(!deniedEvaluation &&
-              deniedEvaluation.status().code() == ErrorCode::ResourceLimit);
+  ProbabilityPolicy evaluationCap = deepProbabilityPolicy();
+  evaluationCap.iteration.max_evaluations = 31U;
+  const auto deniedEvaluation =
+      numericalEntropy(nestedGamma.value(), nestedSupport, evaluationCap);
+  VSS_CHECK(!deniedEvaluation &&
+            deniedEvaluation.status().code() == ErrorCode::ResourceLimit);
+  // Poisson count terms share the evaluation ledger with quadrature nodes.
+  // At this budget a translated count term exhausts the ledger mid-panel.
+  const auto deniedCountWork =
+      numericalEntropy(nestedPoisson.value(), nestedSupport, evaluationCap);
+  VSS_CHECK(!deniedCountWork &&
+            deniedCountWork.status().code() == ErrorCode::ResourceLimit);
+  VSS_CHECK(deniedCountWork.status().message() ==
+            "nested entropy work ledger exhausted");
+  // The bounded truncation overload rejects insufficient storage before
+  // constructing the outer law, for both nested profiles.
+  constexpr Limits byteCap{.elements = 100U, .bytes = 0U, .evaluations = 100U};
+  for (const auto* sum : {&gammaSum.value(), &poissonSum.value()}) {
+    const auto deniedBytes = probability::truncatedDistribution(
+        *sum, nestedSupport, deepProbabilityPolicy(), byteCap);
+    VSS_CHECK(!deniedBytes &&
+              deniedBytes.status().code() == ErrorCode::ResourceLimit);
   }
-  // The Gamma density requires adaptive refinement at the default tolerance.
+  // A tighter tolerance forces refinement in both profiles.
   ProbabilityPolicy subdivisionCap = deepProbabilityPolicy();
+  subdivisionCap.iteration.abs = 1.0e-14;
   subdivisionCap.iteration.max_iterations = 1U;
-  const auto deniedSubdivision =
-      numericalEntropy(nestedGamma.value(), nestedSupport, subdivisionCap);
-  VSS_CHECK(!deniedSubdivision &&
-            deniedSubdivision.status().code() == ErrorCode::NoConvergence);
+  for (const auto* law : {&nestedGamma.value(), &nestedPoisson.value()}) {
+    const auto deniedSubdivision =
+        numericalEntropy(*law, nestedSupport, subdivisionCap);
+    VSS_CHECK(!deniedSubdivision &&
+              deniedSubdivision.status().code() == ErrorCode::NoConvergence);
+  }
 }
 } // namespace
 
