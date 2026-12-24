@@ -2,9 +2,12 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
+#include <span>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
+#include <vss/math/Result.hpp>
 #include <vss/math/probability/Distribution.hpp>
 
 int main() {
@@ -15,16 +18,19 @@ int main() {
   const auto check = [](const Result<Distribution>& law, Family family,
                         std::span<const Scalar> parameters) {
     VSS_CHECK(law);
-    if (!law)
+    if (!law) {
       return;
+    }
     VSS_CHECK(law.value().family() == family);
     VSS_CHECK(law.value().measure() == Measure::real_density);
     const auto actual = law.value().parameters();
     VSS_CHECK(actual.size() == parameters.size());
-    if (actual.size() != parameters.size())
+    if (actual.size() != parameters.size()) {
       return;
-    for (std::size_t i = 0; i < actual.size(); ++i)
+    }
+    for (std::size_t i = 0; i < actual.size(); ++i) {
       VSS_CHECK(actual[i] == parameters[i]);
+    }
   };
   for (const Scalar shape : {0.25, 1., 2., 16., 64.}) {
     for (const Scalar scale : {0.25, 1., 4.}) {
