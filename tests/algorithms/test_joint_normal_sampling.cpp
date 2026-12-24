@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -283,9 +284,72 @@ void jointSamplerReplayAndLimits() {
     VSS_CHECK(first.next() == expected.next());
   }
 }
+struct JointStreamReference {
+  bool student;
+  Index kind;
+  std::uint64_t seed;
+  std::array<std::array<Scalar, 2>, 4> prefix;
+  std::uint64_t next;
+};
+
+#include "JointNormalStreamReferences.inc"
+
+void jointIndependentStreams() {
+  const std::array<Scalar, 2> center{1.0, -2.0};
+  const auto location = ConstVectorView::create(center, 2U);
+  VSS_CHECK(location);
+  if (!location) {
+    return;
+  }
+  constexpr Limits limits{
+      .elements = 128U, .bytes = 4096U, .evaluations = 10000U};
+  for (const auto& reference : jointStreams) {
+    Matrix scale(2U, 2U, 0.0);
+    if (reference.kind == 1U) {
+      scale.at(0U, 0U) = 4.0;
+    } else if (reference.kind == 2U) {
+      scale.at(0U, 0U) = 1.0;
+      scale.at(1U, 1U) = 4.0;
+    } else if (reference.kind == 3U) {
+      for (Index i = 0U; i < 2U; ++i) {
+        for (Index j = 0U; j < 2U; ++j) {
+          scale.at(i, j) = 1.0;
+        }
+      }
+    }
+    const auto law =
+        reference.student
+            ? multivariateStudentT(location.value(), scale.view(), 2.0, solve,
+                                   limits)
+            : multivariateNormal(location.value(), scale.view(), solve, limits);
+    VSS_CHECK(law);
+    if (!law) {
+      continue;
+    }
+    Rng first(reference.seed);
+    Rng replay(reference.seed);
+    for (const auto& expected : reference.prefix) {
+      const auto a = sample(law.value(), first, probability, limits);
+      const auto b = sample(law.value(), replay, probability, limits);
+      VSS_CHECK(a && b);
+      if (!a || !b) {
+        break;
+      }
+      VSS_CHECK(a.value().size() == 2U && b.value().size() == 2U);
+      for (Index i = 0U; i < 2U; ++i) {
+        VSS_CHECK(a.value().at(i) == b.value().at(i));
+        VSS_CHECK(std::abs(a.value().at(i) - expected.at(i)) <=
+                  2e-8 * (1.0 + std::abs(expected.at(i))));
+      }
+    }
+    VSS_CHECK(first.next() == reference.next);
+    VSS_CHECK(replay.next() == reference.next);
+  }
+}
 } // namespace
 
 int main(int argc, char** argv) {
+  jointIndependentStreams();
   jointSamplerReplayAndLimits();
   jointSamplerBoundaries();
   if (!sampling_qualification::settings(argc, argv).valid) {
