@@ -144,7 +144,8 @@ void negativeBinomialQuantileBoundaries() {
       VSS_CHECK(at);
       if (at) {
         VSS_CHECK(std::abs(at.value().cdf - cumulative) <= 2.0e-16);
-        VSS_CHECK(std::abs(at.value().survival - (1.0 - cumulative)) <= 2.0e-16);
+        VSS_CHECK(std::abs(at.value().survival - (1.0 - cumulative)) <=
+                  2.0e-16);
       }
       const Scalar below = std::nextafter(cumulative, 0.0);
       const Scalar above = std::nextafter(cumulative, 1.0);

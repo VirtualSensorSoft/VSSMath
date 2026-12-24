@@ -2407,12 +2407,13 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
         coefficient = coefficient * (trials - j) / (j + 1U);
         numerator += coefficient;
       }
-      const Scalar cdf = std::ldexp(static_cast<Scalar>(numerator),
-                                    -static_cast<int>(trials));
+      const Scalar cdf =
+          std::ldexp(static_cast<Scalar>(numerator), -static_cast<int>(trials));
       tails = {std::log(cdf), std::log1p(-cdf)};
     } else {
       auto lower = incompleteBeta(successes, k + 1.0, probability, policy);
-      auto upper = incompleteBeta(k + 1.0, successes, 1.0 - probability, policy);
+      auto upper =
+          incompleteBeta(k + 1.0, successes, 1.0 - probability, policy);
       if (!lower || !upper) {
         const Status& status = !lower ? lower.status() : upper.status();
         return Result<TailValues>::failure(status.code(),
