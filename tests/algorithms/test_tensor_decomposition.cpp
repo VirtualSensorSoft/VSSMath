@@ -321,7 +321,7 @@ void scalarEmptyAndInvalidInputs() {
 void independentlyAccountedTuckerWorkspace() {
   std::array<Scalar, 4096> values{};
   for (Index i = 0U; i < 16U; ++i) {
-    values[i * 273U] = static_cast<Scalar>(i + 1U);
+    values.at(i * 273U) = static_cast<Scalar>(i + 1U);
   }
   const auto input = makeTensor(std::array<Extent, 3>{16U, 16U, 16U}, values);
   constexpr std::array<Extent, 3> ranks{8U, 8U, 8U};
@@ -334,11 +334,11 @@ void independentlyAccountedTuckerWorkspace() {
   // At the last unfolding, all three 16x8 factors, the input
   // unfolding, three Matrix handles and three coordinates coexist.
   constexpr std::size_t elements =
-      wide + indices + output + 3U * 128U + 4096U + 3U + 3U;
-  constexpr std::size_t bytes = wide * sizeof(long double) +
-                                indices * sizeof(Index) +
-                                (output + 3U * 128U + 4096U) * sizeof(Scalar) +
-                                3U * sizeof(Matrix) + 3U * sizeof(Index);
+      wide + indices + output + std::size_t{3} * 128U + 4096U + 3U + 3U;
+  constexpr std::size_t bytes =
+      wide * sizeof(long double) + indices * sizeof(Index) +
+      (output + std::size_t{3} * 128U + 4096U) * sizeof(Scalar) +
+      3U * sizeof(Matrix) + 3U * sizeof(Index);
   const auto admitted =
       tuckerHOSVD(input, ranks, policy(),
                   {.elements = elements, .bytes = bytes, .evaluations = 0U});
