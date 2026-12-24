@@ -228,6 +228,155 @@ void sobolPrefixRangeAndProvenance() {
   }
 }
 
+bool sameProvenance(const SamplingDesignProvenance& a,
+                    const SamplingDesignProvenance& b) {
+  return a.kind == b.kind && a.algorithm_version == b.algorithm_version &&
+         a.coordinate_bits == b.coordinate_bits &&
+         a.direction_bits == b.direction_bits &&
+         a.digital_shift == b.digital_shift && a.seed == b.seed &&
+         a.direction_table_sha256 == b.direction_table_sha256 &&
+         a.first_index == b.first_index && a.dimension == b.dimension &&
+         a.count == b.count;
+}
+
+std::uint64_t coordinateWord(Scalar value) {
+  return static_cast<std::uint64_t>(value * 0x1p52);
+}
+
+// Independently tabulated with SciPy 1.16.3's unscrambled Joe–Kuo D6
+// Sobol generator (bits=52). Entries are exact units of 1/16.
+constexpr std::array<std::array<unsigned, 8>, 9> sobolReference{{
+    {{0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U}},
+    {{8U, 8U, 8U, 8U, 8U, 8U, 8U, 8U}},
+    {{12U, 4U, 4U, 4U, 12U, 12U, 4U, 12U}},
+    {{4U, 12U, 12U, 12U, 4U, 4U, 12U, 4U}},
+    {{6U, 6U, 10U, 14U, 6U, 2U, 6U, 14U}},
+    {{14U, 14U, 2U, 6U, 14U, 10U, 14U, 6U}},
+    {{10U, 2U, 14U, 10U, 10U, 14U, 2U, 2U}},
+    {{2U, 10U, 6U, 2U, 2U, 6U, 10U, 10U}},
+    {{3U, 5U, 15U, 7U, 9U, 5U, 7U, 15U}},
+}};
+
+// High 52 bits of independently computed xoshiro256** words for seed 42.
+constexpr std::array<std::uint64_t, 8> shiftReference{
+    377685245215468ULL,  1706775315665171ULL, 3062643252502089ULL,
+    4164446803999542ULL, 4466687738785477ULL, 3466598347184021ULL,
+    3239252663314013ULL, 3828097711259232ULL};
+
+void sobolRangeShiftAndInteriorMetadata() {
+  constexpr Limits limits{
+      .elements = 256U, .bytes = 131072U, .evaluations = 0U};
+  const auto pinned = sobolDesign(2U, 2U, 42U, true, limits);
+  const auto replay = sobolDesign(2U, 2U, 42U, true, limits);
+  const auto changed = sobolDesign(2U, 2U, 43U, true, limits);
+  VSS_CHECK(pinned && replay && changed);
+  if (!pinned || !replay || !changed) {
+    return;
+  }
+  VSS_CHECK(pinned.value().provenance && replay.value().provenance &&
+            changed.value().provenance);
+  if (pinned.value().provenance && replay.value().provenance &&
+      changed.value().provenance) {
+    VSS_CHECK(
+        sameProvenance(*pinned.value().provenance, *replay.value().provenance));
+    VSS_CHECK(changed.value().provenance->seed == 43U);
+  }
+  bool differs = false;
+  for (Index row = 0U; row < 4U; ++row) {
+    for (Index column = 0U; column < 2U; ++column) {
+      const auto word = coordinateWord(pinned.value().points.at(row, column));
+      VSS_CHECK(word == coordinateWord(replay.value().points.at(row, column)));
+      differs = differs ||
+                word != coordinateWord(changed.value().points.at(row, column));
+    }
+  }
+  VSS_CHECK(differs);
+
+  const auto range42 = sobolDesignRange(3U, 11U, 5U, 42U, true, limits);
+  const auto replay42 = sobolDesignRange(3U, 11U, 5U, 42U, true, limits);
+  const auto range43 = sobolDesignRange(3U, 11U, 5U, 43U, true, limits);
+  VSS_CHECK(range42 && replay42 && range43);
+  if (range42 && replay42 && range43) {
+    VSS_CHECK(range42.value().provenance && replay42.value().provenance &&
+              range43.value().provenance);
+    if (range42.value().provenance && replay42.value().provenance &&
+        range43.value().provenance) {
+      VSS_CHECK(sameProvenance(*range42.value().provenance,
+                               *replay42.value().provenance));
+      VSS_CHECK(range43.value().provenance->seed == 43U);
+    }
+    bool changedRange = false;
+    for (Index row = 0U; row < 5U; ++row) {
+      for (Index column = 0U; column < 3U; ++column) {
+        const auto word =
+            coordinateWord(range42.value().points.at(row, column));
+        VSS_CHECK(word ==
+                  coordinateWord(replay42.value().points.at(row, column)));
+        changedRange =
+            changedRange ||
+            word != coordinateWord(range43.value().points.at(row, column));
+      }
+    }
+    VSS_CHECK(changedRange);
+  }
+
+  for (const Index dimension : {4U, 8U}) {
+    for (const bool shifted : {false, true}) {
+      const auto prefix = sobolDesign(dimension, 4U, 42U, shifted, limits);
+      const auto range =
+          sobolDesignRange(dimension, 3U, 6U, 42U, shifted, limits);
+      const auto again =
+          sobolDesignRange(dimension, 3U, 6U, 42U, shifted, limits);
+      VSS_CHECK(prefix && range && again);
+      if (!prefix || !range || !again) {
+        continue;
+      }
+      VSS_CHECK(range.value().points.rows() == 6U);
+      VSS_CHECK(range.value().points.columns() == dimension);
+      VSS_CHECK(range.value().provenance && again.value().provenance);
+      if (range.value().provenance && again.value().provenance) {
+        const auto& meta = *range.value().provenance;
+        VSS_CHECK(sameProvenance(meta, *again.value().provenance));
+        VSS_CHECK(meta.kind == SamplingDesignKind::sobol);
+        VSS_CHECK(meta.algorithm_version == 1U);
+        VSS_CHECK(meta.coordinate_bits == 52U && meta.direction_bits == 64U);
+        VSS_CHECK(meta.digital_shift == shifted);
+        VSS_CHECK(meta.first_index == 3U && meta.count == 6U);
+        VSS_CHECK(meta.dimension == dimension);
+        VSS_CHECK(shifted ? meta.seed == 42U : !meta.seed.has_value());
+        VSS_CHECK(!meta.direction_table_sha256.empty());
+      }
+      for (Index row = 0U; row < 9U; ++row) {
+        for (Index column = 0U; column < dimension; ++column) {
+          const auto unshifted =
+              static_cast<std::uint64_t>(sobolReference.at(row).at(column))
+              << 48U;
+          const auto expected =
+              unshifted ^ (shifted ? shiftReference.at(column) : 0U);
+          VSS_CHECK(coordinateWord(prefix.value().points.at(row, column)) ==
+                    expected);
+        }
+      }
+      for (Index row = 0U; row < 6U; ++row) {
+        for (Index column = 0U; column < dimension; ++column) {
+          const auto word =
+              coordinateWord(range.value().points.at(row, column));
+          const auto unshifted =
+              static_cast<std::uint64_t>(sobolReference.at(row + 3U).at(column))
+              << 48U;
+          const auto expected =
+              unshifted ^ (shifted ? shiftReference.at(column) : 0U);
+          VSS_CHECK(word == expected);
+          VSS_CHECK(word ==
+                    coordinateWord(prefix.value().points.at(row + 3U, column)));
+          VSS_CHECK(word ==
+                    coordinateWord(again.value().points.at(row, column)));
+        }
+      }
+    }
+  }
+}
+
 void sobolCompleteDigitalShiftGridHasExactMean() {
   const auto design =
       sobolDesign(1U, 2U, 0U, false,
@@ -321,6 +470,7 @@ int main() try {
   sobolPrefixRangeAndProvenance();
   sobolEdgesAndFullTable();
   sobolCompleteDigitalShiftGridHasExactMean();
+  sobolRangeShiftAndInteriorMetadata();
   return 0;
 } catch (...) {
   return 1;
