@@ -11,7 +11,7 @@ namespace sampling_qualification {
 using vss::math::Index;
 inline constexpr Index fullDraws = 131072U;
 inline constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
-inline constexpr std::uint64_t experimentSeed(Index experiment) {
+constexpr std::uint64_t experimentSeed(Index experiment) {
   return rootSeed + static_cast<std::uint64_t>(experiment);
 }
 
