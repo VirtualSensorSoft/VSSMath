@@ -4723,6 +4723,26 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
     if (state.family == Family::bernoulli) {
       return Result<Scalar>::success(probability <= 1.0 - p[0] ? 0.0 : 1.0);
     }
+    // For integer successes at p=1/2, F(k) is the upper half of
+    // Binomial(r+k,1/2), equivalently sum_{j=0}^k C(r+k,j)/2^(r+k).
+    // Compare exact dyadic steps directly while the numerator fits binary64.
+    if (state.family == Family::negative_binomial && p[1] == 0.5 &&
+        p[0] <= 52.0 && std::floor(p[0]) == p[0]) {
+      const auto successes = static_cast<std::uint64_t>(p[0]);
+      for (std::uint64_t k = 0U; k + successes <= 52U; ++k) {
+        const auto trials = successes + k;
+        std::uint64_t coefficient = 1U;
+        std::uint64_t cumulative = 1U;
+        for (std::uint64_t j = 0U; j < k; ++j) {
+          coefficient = coefficient * (trials - j) / (j + 1U);
+          cumulative += coefficient;
+        }
+        if (std::ldexp(static_cast<Scalar>(cumulative),
+                       -static_cast<int>(trials)) >= probability) {
+          return Result<Scalar>::success(static_cast<Scalar>(k));
+        }
+      }
+    }
     // For small symmetric binomials the cumulative masses are exact dyadic
     // fractions. Compare them directly so a probability immediately above a
     // step cannot be rounded onto the preceding atom by the beta evaluator.

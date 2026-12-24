@@ -108,6 +108,55 @@ void checkCountLaw(const Distribution& law,
   VSS_CHECK(rng.next() == next && replay.next() == next);
 }
 
+void negativeBinomialQuantileBoundaries() {
+  // At p=1 the law is the singleton zero. Otherwise its support is
+  // unbounded, including for noninteger success parameters.
+  for (const Scalar r : {0.5, 1.0, 2.0, 8.0}) {
+    for (const Scalar p : {0.1, 0.25, 0.5, 1.0}) {
+      const auto law = negativeBinomial(r, p);
+      VSS_CHECK(law);
+      if (!law) {
+        continue;
+      }
+      const auto lower = quantile(law.value(), 0.0, policy());
+      const auto upper = quantile(law.value(), 1.0, policy());
+      VSS_CHECK(lower && upper);
+      if (lower && upper) {
+        VSS_CHECK(lower.value() == 0.0);
+        VSS_CHECK(p == 1.0 ? upper.value() == 0.0
+                           : std::isinf(upper.value()) && upper.value() > 0.0);
+      }
+    }
+  }
+
+  // Integer r and p=1/2 give exactly representable dyadic CDF steps.
+  // Compute them by the independent negative-binomial mass recurrence.
+  for (const Scalar r : {1.0, 2.0, 8.0}) {
+    const auto law = negativeBinomial(r, 0.5);
+    VSS_CHECK(law);
+    if (!law) {
+      continue;
+    }
+    Scalar mass = std::exp2(-r);
+    Scalar cumulative = mass;
+    for (Index k = 0U; k < 5U; ++k) {
+      const Scalar below = std::nextafter(cumulative, 0.0);
+      const Scalar above = std::nextafter(cumulative, 1.0);
+      const auto qBelow = quantile(law.value(), below, policy());
+      const auto qAt = quantile(law.value(), cumulative, policy());
+      const auto qAbove = quantile(law.value(), above, policy());
+      VSS_CHECK(qBelow && qAt && qAbove);
+      if (qBelow && qAt && qAbove) {
+        VSS_CHECK(qBelow.value() == static_cast<Scalar>(k));
+        VSS_CHECK(qAt.value() == static_cast<Scalar>(k));
+        VSS_CHECK(qAbove.value() == static_cast<Scalar>(k + 1U));
+      }
+      mass *= (r + static_cast<Scalar>(k)) / (2.0 * static_cast<Scalar>(k + 1U));
+      cumulative += mass;
+    }
+  }
+}
+
 void countGrids() {
   VSS_CHECK(poisson(-1.0).status().code() == ErrorCode::InvalidDomain);
   VSS_CHECK(negativeBinomial(1.0, 0.0).status().code() ==
@@ -173,8 +222,11 @@ void countGrids() {
 int main() {
   try {
     countGrids();
+    negativeBinomialQuantileBoundaries();
   } catch (...) {
     return EXIT_FAILURE;
   }
   return EXIT_SUCCESS;
 }
+
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.negative-binomial.quantile
