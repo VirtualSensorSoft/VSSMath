@@ -7,6 +7,7 @@
 #include <exception>
 #include <iostream>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <tuple>
@@ -748,6 +749,118 @@ void complexSvdSeparatedSpectrumAndCutoff() {
   }
 }
 
+void complexClusterSubspacesHaveInvariantCertificates() {
+  const std::array<Complex, 6> rankOne{
+      {{1.0, 0.0}, {0.0, 1.0}, {}, {2.0, 0.0}, {0.0, 2.0}, {}}};
+  const auto rankOneSvd = factorComplexSVD(view(rankOne, 2U, 3U, 3U, 1U),
+                                           solvePolicy(), generousLimits());
+  VSS_CHECK(rankOneSvd);
+  if (rankOneSvd) {
+    const auto& factors = rankOneSvd.value();
+    VSS_CHECK(factors.rank == 1U);
+    Complex leftGram{};
+    Complex rightGram{};
+    for (Index row = 0U; row < 2U; ++row) {
+      leftGram += std::conj(factors.left.values.view()[row * 2U]) *
+                  factors.left.values.view()[row * 2U];
+    }
+    for (Index col = 0U; col < 3U; ++col) {
+      rightGram += factors.right_adjoint.values.view()[col] *
+                   std::conj(factors.right_adjoint.values.view()[col]);
+    }
+    checkNear(leftGram, {1.0, 0.0}, 1e-12);
+    checkNear(rightGram, {1.0, 0.0}, 1e-12);
+  }
+
+  // Rotate a tied singular block by the complex unitary [[1,i],[i,1]]/sqrt(2).
+  const double a = 3.0 / std::numbers::sqrt2_v<double>;
+  const std::array<Complex, 9> rotated{
+      {{a, 0.0}, {0.0, a}, {}, {0.0, a}, {a, 0.0}, {}, {}, {}, {1.0, 0.0}}};
+  auto policy = solvePolicy();
+  policy.rank_abs = 2.0;
+  policy.rank_rel = 0.0;
+  const auto svd =
+      factorComplexSVD(view(rotated, 3U, 3U, 3U, 1U), policy, generousLimits());
+  VSS_CHECK(svd);
+  if (svd) {
+    const auto& factors = svd.value();
+    VSS_CHECK(factors.rank == 2U);
+    for (Index i = 0U; i < 3U; ++i) {
+      for (Index j = 0U; j < 3U; ++j) {
+        Complex leftProjector{};
+        Complex rightProjector{};
+        Complex reconstructed{};
+        Complex leftGram{};
+        Complex rightGram{};
+        for (Index k = 0U; k < 3U; ++k) {
+          const Complex ui = factors.left.values.view()[(i * 3U) + k];
+          const Complex uj = factors.left.values.view()[(j * 3U) + k];
+          const Complex vi = factors.right_adjoint.values.view()[(k * 3U) + i];
+          const Complex vj = factors.right_adjoint.values.view()[(k * 3U) + j];
+          reconstructed += ui * factors.singular.at(k) * vj;
+          if (k < 2U) {
+            leftProjector += ui * std::conj(uj);
+            rightProjector += std::conj(vi) * vj;
+          }
+          leftGram += std::conj(factors.left.values.view()[(k * 3U) + i]) *
+                      factors.left.values.view()[(k * 3U) + j];
+          rightGram +=
+              factors.right_adjoint.values.view()[(i * 3U) + k] *
+              std::conj(factors.right_adjoint.values.view()[(j * 3U) + k]);
+        }
+        const Complex projector =
+            i == j && i < 2U ? Complex{1.0, 0.0} : Complex{};
+        const Complex identity = i == j ? Complex{1.0, 0.0} : Complex{};
+        checkNear(leftProjector, projector, 1e-12);
+        checkNear(rightProjector, projector, 1e-12);
+        checkNear(leftGram, identity, 1e-12);
+        checkNear(rightGram, identity, 1e-12);
+        checkNear(reconstructed, rotated.at((i * 3U) + j), 1e-12);
+      }
+    }
+  }
+
+  // A near-cluster of eigenvalues 2 and 2+1e-10 has a known invariant
+  // projector after a complex rotation in the first and third coordinates.
+  const std::array<Complex, 9> hermitian{{{0.08, 0.0},
+                                          {},
+                                          {0.0, -1.44},
+                                          {},
+                                          {2.0 + 1e-10, 0.0},
+                                          {},
+                                          {0.0, 1.44},
+                                          {},
+                                          {0.92, 0.0}}};
+  const std::array<Complex, 9> expected{{{0.36, 0.0},
+                                         {},
+                                         {0.0, -0.48},
+                                         {},
+                                         {1.0, 0.0},
+                                         {},
+                                         {0.0, 0.48},
+                                         {},
+                                         {0.64, 0.0}}};
+  const auto eigen = eigenHermitian(view(hermitian, 3U, 3U, 3U, 1U),
+                                    solvePolicy(), generousLimits());
+  VSS_CHECK(eigen);
+  if (eigen) {
+    const auto& result = eigen.value();
+    checkNear({result.values.at(0U), 0.0}, {-1.0, 0.0}, 1e-12);
+    checkNear({result.values.at(1U), 0.0}, {2.0, 0.0}, 1e-12);
+    checkNear({result.values.at(2U), 0.0}, {2.0 + 1e-10, 0.0}, 1e-12);
+    for (Index i = 0U; i < 3U; ++i) {
+      for (Index j = 0U; j < 3U; ++j) {
+        Complex projector{};
+        for (Index k = 1U; k < 3U; ++k) {
+          projector += result.vectors.values.view()[(i * 3U) + k] *
+                       std::conj(result.vectors.values.view()[(j * 3U) + k]);
+        }
+        checkNear(projector, expected.at((i * 3U) + j), 1e-10);
+      }
+    }
+  }
+}
+
 void complexAlgorithmsHandleDeterministicDenseRegimes() {
   std::array<Complex, 25U> hermitian{};
   for (Index row = 0U; row < 5U; ++row) {
@@ -813,6 +926,7 @@ int main() try {
   complexSvdReconstructsRankOneTallAndWideMatrices();
   complexSvdCutoffNeighborsAndUnitaryCluster();
   complexSvdSeparatedSpectrumAndCutoff();
+  complexClusterSubspacesHaveInvariantCertificates();
   complexAlgorithmsHandleDeterministicDenseRegimes();
   return 0;
 } catch (const std::exception& error) {
