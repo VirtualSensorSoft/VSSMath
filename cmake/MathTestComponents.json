@@ -38,6 +38,7 @@
       "tests/algorithms/test_symmetric_eigen.cpp",
       "tests/algorithms/test_total_least_squares.cpp",
       "tests/algorithms/test_triangular_solve.cpp",
+      "tests/algorithms/test_tucker_projectors.cpp",
       "tests/unit/test_factorization_options.cpp",
       "tests/unit/test_linear_solve.cpp",
       "tests/unit/test_structured_products.cpp"
@@ -62,7 +63,8 @@
       "math.svd",
       "math.symmetric_eigen",
       "math.total_least_squares",
-      "math.triangular_solve"
+      "math.triangular_solve",
+      "math.tucker_projectors"
     ],
     "targets": [
       "test_cholesky",
@@ -84,7 +86,8 @@
       "test_svd",
       "test_symmetric_eigen",
       "test_total_least_squares",
-      "test_triangular_solve"
+      "test_triangular_solve",
+      "test_tucker_projectors"
     ]
   },
   "probability": {
