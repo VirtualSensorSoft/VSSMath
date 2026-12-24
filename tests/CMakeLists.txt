@@ -342,6 +342,12 @@ vss_math_add_algorithm_test(test_laplace_evaluation_grid
 vss_math_add_algorithm_test(test_lognormal_quantile_tail_grid
                              algorithms/test_lognormal_quantile_tail_grid.cpp
                              math.probability.lognormal_quantile_tail_grid)
+vss_math_add_algorithm_test(test_gamma_chisquare_quantile_grid
+                             algorithms/test_gamma_chisquare_quantile_grid.cpp
+                             math.probability.gamma_chisquare_quantile_grid)
+vss_math_add_algorithm_test(test_fisher_quantile_grid
+                             algorithms/test_fisher_quantile_grid.cpp
+                             math.probability.fisher_quantile_grid)
 vss_math_add_algorithm_test(test_weibull_quantile_grid
                              algorithms/test_weibull_quantile_grid.cpp
                              math.probability.weibull_quantile_grid)
