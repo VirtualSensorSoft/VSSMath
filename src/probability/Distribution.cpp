@@ -4739,8 +4739,14 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
 
   const bool integerLaw = state.measure == Measure::integer_mass;
   if (integerLaw) {
-    if (state.family == Family::bernoulli) {
-      return Result<Scalar>::success(probability <= 1.0 - p[0] ? 0.0 : 1.0);
+    if (state.family == Family::bernoulli ||
+        (state.family == Family::binomial && state.integerParameter == 1U)) {
+      const Scalar success = state.family == Family::bernoulli ? p[0] : p[1];
+      // Subtract the larger operand from one to preserve the exact step
+      // comparison even when the smaller operand is subnormal.
+      const bool atZero = probability >= 0.5 ? success <= 1.0 - probability
+                                             : probability <= 1.0 - success;
+      return Result<Scalar>::success(atZero ? 0.0 : 1.0);
     }
     // For integer successes at p=1/2, F(k) is the upper tail of
     // Binomial(r+k,1/2), equivalently sum_{j=0}^k C(r+k,j)/2^(r+k).
@@ -4762,23 +4768,41 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
         }
       }
     }
-    // For small symmetric binomials the cumulative masses are exact dyadic
-    // fractions. Compare them directly so a probability immediately above a
-    // step cannot be rounded onto the preceding atom by the beta evaluator.
-    if (state.family == Family::binomial && p[1] == 0.5 &&
-        state.integerParameter <= 52U) {
+    // When the dyadic mass denominator fits exactly in binary64, form
+    // integer masses directly. This preserves CDF step comparisons at adjacent
+    // representable probabilities without relying on rounded beta tails.
+    if (state.family == Family::binomial && state.integerParameter <= 52U &&
+        p[1] > 0.0 && p[1] < 1.0) {
       const auto trials = state.integerParameter;
-      std::uint64_t coefficient = 1U;
-      std::uint64_t cumulative = 1U;
-      for (std::uint64_t k = 0U; k < trials; ++k) {
-        if (std::ldexp(static_cast<Scalar>(cumulative),
-                       -static_cast<int>(trials)) >= probability) {
-          return Result<Scalar>::success(static_cast<Scalar>(k));
-        }
-        coefficient = coefficient * (trials - k) / (k + 1U);
-        cumulative += coefficient;
+      unsigned bits = 0U;
+      Scalar scaled = p[1];
+      while (std::floor(scaled) != scaled && bits < 52U &&
+             trials * (bits + 1U) <= 52U) {
+        scaled *= 2.0;
+        ++bits;
       }
-      return Result<Scalar>::success(static_cast<Scalar>(trials));
+      if (std::floor(scaled) == scaled && trials * bits <= 52U) {
+        const auto numerator = static_cast<std::uint64_t>(scaled);
+        const auto denominator = std::uint64_t{1} << bits;
+        std::array<std::uint64_t, 53> masses{};
+        masses[0] = 1U;
+        for (std::uint64_t i = 0U; i < trials; ++i) {
+          for (std::uint64_t k = i + 1U; k > 0U; --k) {
+            masses.at(k) = masses.at(k) * (denominator - numerator) +
+                           masses.at(k - 1U) * numerator;
+          }
+          masses[0] *= denominator - numerator;
+        }
+        std::uint64_t cumulative = 0U;
+        for (std::uint64_t k = 0U; k < trials; ++k) {
+          cumulative += masses.at(k);
+          if (std::ldexp(static_cast<Scalar>(cumulative),
+                         -static_cast<int>(trials * bits)) >= probability) {
+            return Result<Scalar>::success(static_cast<Scalar>(k));
+          }
+        }
+        return Result<Scalar>::success(static_cast<Scalar>(trials));
+      }
     }
     std::uint64_t lower = 0U;
     std::uint64_t upper = 1U;
