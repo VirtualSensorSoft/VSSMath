@@ -2077,6 +2077,8 @@ int main() {
       transformSourceRequest, transformLimits);
   static_assert(std::is_same_v<decltype(transformSource),
                                const Result<statistics::MomentEstimate>>);
+  static_assert(!std::is_same_v<decltype(transformSource),
+                                const Result<statistics::Estimate<Matrix>>>);
   using ComponentMoment = Result<Scalar> (MultivariateMoments::*)(Index) const;
   static_assert(
       std::is_same_v<decltype(&MultivariateMoments::componentSkewness),
@@ -2099,6 +2101,18 @@ int main() {
                    transformSource.value().terms.view().size() == 3U &&
                    transformSource.value().diagnostics.global.positive == 3U,
                "installed source moment estimate API failed")) {
+    return 1;
+  }
+  const auto centralTerms = transformSource.value().terms.view();
+  if (!require(centralTerms[0U].order == 2U && centralTerms[1U].order == 3U &&
+                   centralTerms[2U].order == 4U &&
+                   centralTerms[0U].layout ==
+                       statistics::MomentRepresentation::dense &&
+                   centralTerms[1U].layout ==
+                       statistics::MomentRepresentation::dense &&
+                   centralTerms[2U].layout ==
+                       statistics::MomentRepresentation::dense,
+               "installed central moment orders/layouts were not retained")) {
     return 1;
   }
   const std::array<Index, 1U> selectedCoordinate{0U};
