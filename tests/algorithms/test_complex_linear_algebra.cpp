@@ -404,7 +404,7 @@ void hermitianResidualsAndAdmissionBoundary() {
         Complex residual{};
         for (Index k = 0U; k < 2U; ++k) {
           residual +=
-              nominal[row * 2U + k] * eigen.vectors.values.view()[k * 2U + col];
+              nominal.at(row * 2U + k) * eigen.vectors.values.view()[k * 2U + col];
         }
         residual -=
             eigen.values.at(col) * eigen.vectors.values.view()[row * 2U + col];
