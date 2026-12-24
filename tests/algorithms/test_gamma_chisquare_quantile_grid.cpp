@@ -5,6 +5,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <stdexcept>
 #include <vss/math/Core.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/probability/Distribution.hpp>
@@ -22,6 +23,57 @@ constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                    .abs_log_error = 2.0e-9};
 constexpr std::array<Scalar, 7> probabilities{0x1p-12, 0.01, 0.25,         0.5,
                                               0.75,    0.99, 1.0 - 0x1p-12};
+constexpr std::array<Scalar, 5> shapes{0.25, 1.0, 2.0, 16.0, 64.0};
+
+// Independent regularized gamma tails for checking the quantile enclosure.
+// The lower series and upper continued fraction use long-double arithmetic.
+struct GammaTails {
+  long double lower;
+  long double upper;
+};
+
+GammaTails gammaTails(long double a, long double x) {
+  const long double factor = std::exp((a * std::log(x)) - x - std::lgamma(a));
+  constexpr long double tolerance = 1.0e-18L;
+  if (x < a + 1.0L) {
+    long double term = 1.0L / a;
+    long double sum = term;
+    for (int n = 1; n <= 10000; ++n) {
+      term *= x / (a + n);
+      sum += term;
+      if (std::abs(term) <= tolerance * std::abs(sum)) {
+        const long double lower = factor * sum;
+        return {.lower = lower, .upper = 1.0L - lower};
+      }
+    }
+  } else {
+    constexpr long double tiny = 1.0e-100L;
+    long double b = x + 1.0L - a;
+    long double c = 1.0L / tiny;
+    long double d = 1.0L / b;
+    long double h = d;
+    for (int n = 1; n <= 10000; ++n) {
+      const long double numerator = -static_cast<long double>(n) * (n - a);
+      b += 2.0L;
+      d = (numerator * d) + b;
+      c = b + (numerator / c);
+      if (std::abs(d) < tiny) {
+        d = tiny;
+      }
+      if (std::abs(c) < tiny) {
+        c = tiny;
+      }
+      d = 1.0L / d;
+      const long double change = d * c;
+      h *= change;
+      if (std::abs(change - 1.0L) <= tolerance) {
+        const long double upper = factor * h;
+        return {.lower = 1.0L - upper, .upper = upper};
+      }
+    }
+  }
+  throw std::runtime_error("independent gamma reference did not converge");
+}
 // Unit-scale Gamma inverse references from 65-digit regularized lower-gamma
 // evaluation and bisection. Chi-square(nu) = Gamma(nu/2, scale=2).
 constexpr std::array<std::array<Scalar, 7>, 5> reference{{
@@ -59,6 +111,16 @@ void checkQuantiles(const Distribution& law, Index shapeIndex, Scalar scale) {
     VSS_CHECK(std::abs(standardized - expected) <= 2.0e-8 * expected);
 
     const Scalar p = probabilities.at(i);
+    const long double shape = shapes.at(shapeIndex);
+    const long double z = standardized;
+    const auto lo = gammaTails(shape, z * (1.0L - 4.0e-8L));
+    const auto hi = gammaTails(shape, z * (1.0L + 4.0e-8L));
+    VSS_CHECK(lo.lower <= p && hi.lower >= p);
+    const auto referenceTail = gammaTails(shape, z);
+    const long double smaller =
+        p <= 0.5 ? referenceTail.lower : referenceTail.upper;
+    const long double target = p <= 0.5 ? p : 1.0L - p;
+    VSS_CHECK(std::abs(std::log(smaller) - std::log(target)) <= 2.0e-9L);
     const auto value = evaluate(law, q.value(), policy);
     VSS_CHECK(value);
     if (value) {
@@ -72,7 +134,6 @@ void checkQuantiles(const Distribution& law, Index shapeIndex, Scalar scale) {
 }
 
 void gammaAndChiSquareQuantiles() {
-  constexpr std::array<Scalar, 5> shapes{0.25, 1.0, 2.0, 16.0, 64.0};
   for (Index i = 0; i < shapes.size(); ++i) {
     for (const Scalar scale : {0.25, 1.0, 4.0}) {
       const auto law = probability::gamma(shapes.at(i), scale);
