@@ -354,6 +354,9 @@ vss_math_add_algorithm_test(test_beta_tail_grid
 vss_math_add_algorithm_test(test_fisher_quantile_grid
                              algorithms/test_fisher_quantile_grid.cpp
                              math.probability.fisher_quantile_grid)
+vss_math_add_algorithm_test(test_weibull_moment_grid
+                             algorithms/test_weibull_moment_grid.cpp
+                             math.probability.weibull_moment_grid)
 vss_math_add_algorithm_test(test_weibull_quantile_grid
                              algorithms/test_weibull_quantile_grid.cpp
                              math.probability.weibull_quantile_grid)
@@ -372,6 +375,9 @@ vss_math_add_algorithm_test(test_fisher_evaluation_grid
 vss_math_add_algorithm_test(test_lognormal_evaluation_grid
                              algorithms/test_lognormal_evaluation_grid.cpp
                              math.probability.lognormal_evaluation_grid)
+vss_math_add_algorithm_test(test_skew_normal_moment_grid
+                             algorithms/test_skew_normal_moment_grid.cpp
+                             math.probability.skew_normal_moment_grid)
 vss_math_add_algorithm_test(test_skew_normal_tail_grid
                              algorithms/test_skew_normal_tail_grid.cpp
                              math.probability.skew_normal_tail_grid)
