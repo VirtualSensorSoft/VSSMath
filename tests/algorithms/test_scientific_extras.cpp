@@ -175,6 +175,48 @@ ProbabilityPolicy deepProbabilityPolicy() {
   return value;
 }
 
+void smoothCompositeEntropy() {
+  const auto centered = probability::normal(0.0, 1.0);
+  const auto positive = probability::normal(1.0, 2.0);
+  const auto negative = probability::normal(-1.0, 2.0);
+  VSS_CHECK(centered && positive && negative);
+  const std::array<probability::Distribution, 2> positiveTerms{
+      centered.value(), positive.value()};
+  const std::array<probability::Distribution, 2> negativeTerms{
+      centered.value(), negative.value()};
+  const auto positiveSum =
+      probability::finiteConvolution(positiveTerms, deepProbabilityPolicy());
+  const auto negativeSum =
+      probability::finiteConvolution(negativeTerms, deepProbabilityPolicy());
+  VSS_CHECK(positiveSum && negativeSum);
+  const std::array<probability::WeightedLaw, 2> terms{{
+      {.law = positiveSum.value(), .weight = 0.5},
+      {.law = negativeSum.value(), .weight = 0.5},
+  }};
+  const auto mixture = probability::mixture(terms, deepProbabilityPolicy());
+  VSS_CHECK(mixture);
+  const probability::IntervalSupport allReal{
+      .lower = -std::numeric_limits<Scalar>::infinity(),
+      .upper = std::numeric_limits<Scalar>::infinity(),
+      .include_lower = true,
+      .include_upper = true};
+  // Both sums have variance 1^2 + 2^2 = 5, so their entropies agree.
+  const Scalar sumReference =
+      0.5 * std::log(2.0 * std::numbers::pi * std::numbers::e * 5.0);
+  for (const auto* law : {&positiveSum.value(), &negativeSum.value()}) {
+    const auto entropy =
+        numericalEntropy(*law, allReal, deepProbabilityPolicy());
+    VSS_CHECK(entropy && std::abs(entropy.value() - sumReference) < 2.0e-9);
+  }
+  // Independent high-precision integral of -f(x) log f(x), where f is the
+  // equally weighted mixture of N(1,5) and N(-1,5), using variance notation.
+  constexpr Scalar mixtureReference = 2.3147481763848325515;
+  const auto entropy =
+      numericalEntropy(mixture.value(), allReal, deepProbabilityPolicy());
+  VSS_CHECK(entropy && std::abs(entropy.value() - mixtureReference) <=
+                           2.0e-9 + 2.0e-9 * std::abs(mixtureReference));
+}
+
 void probabilityLogIntegrals() {
   const auto bernoulli = probability::bernoulli(0.5);
   const auto uniform = probability::uniform(0.0, 2.0);
@@ -650,6 +692,7 @@ void probabilityLogIntegrals() {
 int main() try {
   matrixExponentialIdentities();
   pValueAdjustment();
+  smoothCompositeEntropy();
   probabilityLogIntegrals();
   return 0;
 } catch (const std::exception& error) {
