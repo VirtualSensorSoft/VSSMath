@@ -1,7 +1,6 @@
 #include "Test.hpp"
 
 #include <array>
-#include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <optional>
@@ -43,6 +42,8 @@ std::array<long double, 4097> poissonMasses(Scalar rate) {
 }
 
 void poissonQuantileGrid() {
+  constexpr std::array<Scalar, 9> targets{
+      0.0, 0x1p-12, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0 - 0x1p-12, 1.0};
   for (const Scalar rate : {0.0, 1.0, 2.0, 15.0, 1000.0}) {
     const auto law = poisson(rate);
     VSS_CHECK(law);
@@ -59,33 +60,31 @@ void poissonQuantileGrid() {
                     : upper.value() == std::numeric_limits<Scalar>::infinity());
     }
     if (rate == 0.0) {
-      const auto q = quantile(law.value(), 0.5, policy);
-      VSS_CHECK(q && q.value() == 0.0);
+      for (const Scalar p : targets) {
+        const auto q = quantile(law.value(), p, policy);
+        VSS_CHECK(q && q.value() == 0.0);
+      }
       continue;
     }
     const auto masses = poissonMasses(rate);
-    const auto mode = static_cast<std::size_t>(rate);
-    const auto spread = static_cast<std::size_t>(std::sqrt(rate));
-    const std::array<std::size_t, 5> counts{
-        0U, 1U, mode >= spread ? mode - spread : 0U, mode, mode + spread};
-    for (const auto k : counts) {
-      long double below = 0.0L;
-      for (std::size_t i = 0U; i < k; ++i) {
-        below += masses.at(i);
+    for (const Scalar p : targets) {
+      if (p == 0.0 || p == 1.0) {
+        continue;
       }
-      const long double at = below + masses.at(k);
-      const long double next = at + masses.at(k + 1U);
-      // Mid-step probabilities stay clear of rounded CDF boundaries.
-      const auto pAt = static_cast<Scalar>((below + at) / 2.0L);
-      const auto pNext = static_cast<Scalar>((at + next) / 2.0L);
-      if (pAt > 0.0 && pAt < 1.0) {
-        const auto q = quantile(law.value(), pAt, policy);
-        VSS_CHECK(q && q.value() == static_cast<Scalar>(k));
+      // The first cumulative mass at or above p defines the quantile.
+      std::size_t k = 0U;
+      long double previous = 0.0L;
+      long double cumulative = masses.at(0U);
+      while (cumulative < static_cast<long double>(p) &&
+             k + 1U < masses.size()) {
+        previous = cumulative;
+        ++k;
+        cumulative += masses.at(k);
       }
-      if (pNext > 0.0 && pNext < 1.0 && static_cast<long double>(pNext) > at) {
-        const auto q = quantile(law.value(), pNext, policy);
-        VSS_CHECK(q && q.value() == static_cast<Scalar>(k + 1U));
-      }
+      VSS_CHECK(previous < static_cast<long double>(p));
+      VSS_CHECK(cumulative >= static_cast<long double>(p));
+      const auto q = quantile(law.value(), p, policy);
+      VSS_CHECK(q && q.value() == static_cast<Scalar>(k));
     }
   }
 }
