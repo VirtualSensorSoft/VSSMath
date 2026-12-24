@@ -272,6 +272,9 @@ vss_math_add_algorithm_test(test_mixture_quantiles
 vss_math_add_algorithm_test(test_positive_and_discrete_anchors
                              algorithms/test_positive_and_discrete_anchors.cpp
                              math.probability.positive_and_discrete_anchors)
+vss_math_add_algorithm_test(test_binomial_tail_steps
+                             algorithms/test_binomial_tail_steps.cpp
+                             math.probability.binomial_tail_steps)
 vss_math_add_algorithm_test(test_discrete_grids
                              algorithms/test_discrete_grids.cpp
                              math.probability.discrete_grids)
