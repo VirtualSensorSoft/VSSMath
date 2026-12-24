@@ -7,6 +7,7 @@
 #include <exception>
 #include <iostream>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <tuple>
@@ -770,7 +771,7 @@ void complexClusterSubspacesHaveInvariantCertificates() {
   }
 
   // Rotate a tied singular block by the complex unitary [[1,i],[i,1]]/sqrt(2).
-  const double a = 3.0 / std::sqrt(2.0);
+  const double a = 3.0 / std::numbers::sqrt2_v<double>;
   const std::array<Complex, 9> rotated{
       {{a, 0.0}, {0.0, a}, {}, {0.0, a}, {a, 0.0}, {}, {}, {}, {1.0, 0.0}}};
   auto policy = solvePolicy();
@@ -790,20 +791,20 @@ void complexClusterSubspacesHaveInvariantCertificates() {
         Complex leftGram{};
         Complex rightGram{};
         for (Index k = 0U; k < 3U; ++k) {
-          const Complex ui = factors.left.values.view()[i * 3U + k];
-          const Complex uj = factors.left.values.view()[j * 3U + k];
-          const Complex vi = factors.right_adjoint.values.view()[k * 3U + i];
-          const Complex vj = factors.right_adjoint.values.view()[k * 3U + j];
+          const Complex ui = factors.left.values.view()[(i * 3U) + k];
+          const Complex uj = factors.left.values.view()[(j * 3U) + k];
+          const Complex vi = factors.right_adjoint.values.view()[(k * 3U) + i];
+          const Complex vj = factors.right_adjoint.values.view()[(k * 3U) + j];
           reconstructed += ui * factors.singular.at(k) * vj;
           if (k < 2U) {
             leftProjector += ui * std::conj(uj);
             rightProjector += std::conj(vi) * vj;
           }
-          leftGram += std::conj(factors.left.values.view()[k * 3U + i]) *
-                      factors.left.values.view()[k * 3U + j];
+          leftGram += std::conj(factors.left.values.view()[(k * 3U) + i]) *
+                      factors.left.values.view()[(k * 3U) + j];
           rightGram +=
-              factors.right_adjoint.values.view()[i * 3U + k] *
-              std::conj(factors.right_adjoint.values.view()[j * 3U + k]);
+              factors.right_adjoint.values.view()[(i * 3U) + k] *
+              std::conj(factors.right_adjoint.values.view()[(j * 3U) + k]);
         }
         const Complex projector =
             i == j && i < 2U ? Complex{1.0, 0.0} : Complex{};
@@ -812,7 +813,7 @@ void complexClusterSubspacesHaveInvariantCertificates() {
         checkNear(rightProjector, projector, 1e-12);
         checkNear(leftGram, identity, 1e-12);
         checkNear(rightGram, identity, 1e-12);
-        checkNear(reconstructed, rotated[i * 3U + j], 1e-12);
+        checkNear(reconstructed, rotated.at((i * 3U) + j), 1e-12);
       }
     }
   }
@@ -849,10 +850,10 @@ void complexClusterSubspacesHaveInvariantCertificates() {
       for (Index j = 0U; j < 3U; ++j) {
         Complex projector{};
         for (Index k = 1U; k < 3U; ++k) {
-          projector += result.vectors.values.view()[i * 3U + k] *
-                       std::conj(result.vectors.values.view()[j * 3U + k]);
+          projector += result.vectors.values.view()[(i * 3U) + k] *
+                       std::conj(result.vectors.values.view()[(j * 3U) + k]);
         }
-        checkNear(projector, expected[i * 3U + j], 1e-10);
+        checkNear(projector, expected.at((i * 3U) + j), 1e-10);
       }
     }
   }
