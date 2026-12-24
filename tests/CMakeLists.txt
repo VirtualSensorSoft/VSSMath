@@ -539,6 +539,9 @@ set_property(TEST
   math.algorithm_comparison
   APPEND PROPERTY LABELS ci-once-per-full)
 
+vss_math_add_algorithm_test(test_poisson_quantile_grid
+                             algorithms/test_poisson_quantile_grid.cpp
+                             math.probability.poisson_quantile_grid)
 vss_math_add_algorithm_test(test_count_grids
                              algorithms/test_count_grids.cpp
                              math.probability.count_grids)
