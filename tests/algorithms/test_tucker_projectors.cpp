@@ -2,8 +2,7 @@
 
 #include <array>
 #include <cmath>
-#include <span>
-#include <utility>
+#include <vss/math/Core.hpp>
 #include <vss/math/Limits.hpp>
 #include <vss/math/Matrix.hpp>
 #include <vss/math/Tensor.hpp>
@@ -24,7 +23,8 @@ void retainedProjectorAndTailBound() {
       Tensor::create(dimensions.value(), 0.0, TensorLimits{values.size()});
   VSS_CHECK(tensor);
   for (Extent i = 0U; i < values.size(); ++i) {
-    tensor.value().data()[i] = values[i];
+    const std::array<Index, 3> index{i / 6U, (i / 2U) % 3U, i % 2U};
+    tensor.value().at(index) = values.at(i);
   }
   SolvePolicy policy{};
   policy.rank_abs = 1e-14;
@@ -40,7 +40,7 @@ void retainedProjectorAndTailBound() {
       tensor.value(), std::array<Extent, 3>{2U, 2U, 2U}, policy, limits);
   VSS_CHECK(full);
   VSS_CHECK(full.value().axes.view().size() == 3U);
-  const Matrix& leading = full.value().axes.view()[1U];
+  const Matrix& leading = full.value().axes.view().subspan(1U, 1U).front();
   VSS_CHECK(leading.rows() == 3U && leading.columns() == 2U);
   for (Extent row = 0U; row < 3U; ++row) {
     for (Extent col = 0U; col < 3U; ++col) {
@@ -61,7 +61,8 @@ void retainedProjectorAndTailBound() {
   VSS_CHECK(rebuilt && rebuilt.value().size() == values.size());
   Scalar squaredError = 0.0;
   for (Extent i = 0U; i < values.size(); ++i) {
-    const Scalar difference = values[i] - rebuilt.value().data()[i];
+    const std::array<Index, 3> index{i / 6U, (i / 2U) % 3U, i % 2U};
+    const Scalar difference = values.at(i) - rebuilt.value().at(index);
     squaredError = std::fma(difference, difference, squaredError);
   }
   VSS_CHECK(squaredError <= 18.0 + 1e-10);
