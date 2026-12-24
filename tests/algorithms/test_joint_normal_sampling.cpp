@@ -316,11 +316,11 @@ void jointIndependentStreams() {
         }
       }
     }
-    const auto law = reference.student
-                         ? multivariateStudentT(location.value(), scale.view(),
-                                                2.0, solve, limits)
-                         : multivariateNormal(location.value(), scale.view(),
-                                              solve, limits);
+    const auto law =
+        reference.student
+            ? multivariateStudentT(location.value(), scale.view(), 2.0, solve,
+                                   limits)
+            : multivariateNormal(location.value(), scale.view(), solve, limits);
     VSS_CHECK(law);
     if (!law) {
       continue;
