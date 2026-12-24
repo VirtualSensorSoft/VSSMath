@@ -752,7 +752,8 @@ void complexClusterSubspacesHaveInvariantCertificates() {
   if (rankOneSvd) {
     const auto& factors = rankOneSvd.value();
     VSS_CHECK(factors.rank == 1U);
-    Complex leftGram{}, rightGram{};
+    Complex leftGram{};
+    Complex rightGram{};
     for (Index row = 0U; row < 2U; ++row) {
       leftGram += std::conj(factors.left.values.view()[row * 2U]) *
                   factors.left.values.view()[row * 2U];
@@ -780,8 +781,11 @@ void complexClusterSubspacesHaveInvariantCertificates() {
     VSS_CHECK(factors.rank == 2U);
     for (Index i = 0U; i < 3U; ++i) {
       for (Index j = 0U; j < 3U; ++j) {
-        Complex leftProjector{}, rightProjector{}, reconstructed{};
-        Complex leftGram{}, rightGram{};
+        Complex leftProjector{};
+        Complex rightProjector{};
+        Complex reconstructed{};
+        Complex leftGram{};
+        Complex rightGram{};
         for (Index k = 0U; k < 3U; ++k) {
           const Complex ui = factors.left.values.view()[i * 3U + k];
           const Complex uj = factors.left.values.view()[j * 3U + k];
