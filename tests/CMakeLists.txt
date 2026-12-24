@@ -415,6 +415,9 @@ vss_math_add_algorithm_test(test_svd algorithms/test_svd.cpp math.svd)
 vss_math_add_algorithm_test(test_tensor_decomposition
                              algorithms/test_tensor_decomposition.cpp
                              math.tensor_decomposition)
+vss_math_add_algorithm_test(test_tucker_projectors
+                             algorithms/test_tucker_projectors.cpp
+                             math.tucker_projectors)
 vss_math_add_algorithm_test(test_ldlt algorithms/test_ldlt.cpp math.ldlt)
 vss_math_add_test(test_tensor_reductions unit/test_tensor_reductions.cpp
                   math.tensor_reductions)
