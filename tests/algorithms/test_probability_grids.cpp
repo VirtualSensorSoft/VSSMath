@@ -1972,8 +1972,8 @@ constexpr ReplayFixture betaReplayFixture{
     .nextWordAfterScreen = 0xB6571830B00FCBF4ULL};
 
 // Beta shape pairs in row-major order. Seeds are the first eight SHA-256
-// bytes, big-endian, of P07-v1, beta, little-endian binary64 shapes and sample,
-// separated by NULs. The replay fixture is for Beta(1,1).
+// bytes, big-endian, of a domain tag, beta, little-endian binary64 shapes and
+// sample, separated by NULs. The replay fixture is for Beta(1,1).
 constexpr std::array<std::uint64_t, 16> betaSampleSeeds{
     0x0E9AE20324931051ULL, 0x0C2F96231A9D5777ULL, 0xB2276BB5FBD13839ULL,
     0x2465635A07DF04C8ULL, 0x29E3D1025AD40F16ULL, 0x81F34EBBE8490FABULL,
