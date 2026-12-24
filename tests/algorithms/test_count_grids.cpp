@@ -151,7 +151,8 @@ void negativeBinomialQuantileBoundaries() {
         VSS_CHECK(qAt.value() == static_cast<Scalar>(k));
         VSS_CHECK(qAbove.value() == static_cast<Scalar>(k + 1U));
       }
-      mass *= (r + static_cast<Scalar>(k)) / (2.0 * static_cast<Scalar>(k + 1U));
+      mass *=
+          (r + static_cast<Scalar>(k)) / (2.0 * static_cast<Scalar>(k + 1U));
       cumulative += mass;
     }
   }
@@ -228,5 +229,3 @@ int main() {
   }
   return EXIT_SUCCESS;
 }
-
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.negative-binomial.quantile

@@ -4723,7 +4723,7 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
     if (state.family == Family::bernoulli) {
       return Result<Scalar>::success(probability <= 1.0 - p[0] ? 0.0 : 1.0);
     }
-    // For integer successes at p=1/2, F(k) is the upper half of
+    // For integer successes at p=1/2, F(k) is the upper tail of
     // Binomial(r+k,1/2), equivalently sum_{j=0}^k C(r+k,j)/2^(r+k).
     // Compare exact dyadic steps directly while the numerator fits binary64.
     if (state.family == Family::negative_binomial && p[1] == 0.5 &&
