@@ -33,6 +33,15 @@ class SelectionTests(unittest.TestCase):
         self.assertIn('signal', probability['components'])
         self.assertIn('covariance', select('src/linear/LU.cpp')['components'])
         self.assertEqual(select('tests/algorithms/test_fourier.cpp')['components'], ['signal'])
+        summary_test = 'tests/algorithms/test_order_statistics.cpp'
+        probability_test = 'tests/algorithms/test_truncated_normal.cpp'
+        for path in (summary_test, probability_test):
+            plan = select(path)
+            self.assertFalse(plan['full'])
+            self.assertFalse(plan['qualification'])
+            self.assertRegex('math.probability.truncated_normal', plan['regex'])
+        self.assertTrue(select(summary_test, 'src/probability/Distribution.cpp')['qualification'])
+        self.assertTrue(select(probability_test, 'tests/algorithms/unknown_reference.cpp')['full'])
         for path in ('include/vss/math/Core.hpp', 'unknown.cpp', 'tests/unit/unknown.cpp',
                      'cmake/MathTestComponents.json', 'scripts/select-ci-tests.py'):
             self.assertTrue(select(path)['full'], path)
