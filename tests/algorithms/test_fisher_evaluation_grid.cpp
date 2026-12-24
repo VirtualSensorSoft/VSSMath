@@ -71,6 +71,18 @@ void fisherEvaluation() {
                 2.0e-13L + (2.0e-11L * upper));
       VSS_CHECK(std::abs(value.density_or_mass - std::exp(logDensity)) <=
                 2.0e-13L + (2.0e-11L * std::exp(logDensity)));
+      const auto reciprocal = fisherF(pair[1], pair[0]);
+      VSS_CHECK(reciprocal);
+      if (reciprocal) {
+        const auto swapped = evaluate(reciprocal.value(), 1.0 / x, policy);
+        VSS_CHECK(swapped);
+        if (swapped) {
+          VSS_CHECK(std::abs(value.log_tails.log_cdf -
+                             swapped.value().log_tails.log_survival) <= 2.0e-9);
+          VSS_CHECK(std::abs(value.log_tails.log_survival -
+                             swapped.value().log_tails.log_cdf) <= 2.0e-9);
+        }
+      }
     }
     const auto zero = evaluate(law.value(), 0.0, policy);
     const auto negative = evaluate(law.value(), -1.0, policy);
