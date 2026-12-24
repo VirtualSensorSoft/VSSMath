@@ -2,6 +2,8 @@
 
 #include <cmath>
 #include <limits>
+#include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
 #include <vss/math/probability/Distribution.hpp>
 
 int main() {
@@ -9,21 +11,24 @@ int main() {
   using namespace vss::math::probability;
   const Scalar inf = std::numeric_limits<Scalar>::infinity();
   const Scalar nan = std::numeric_limits<Scalar>::quiet_NaN();
-  for (const Scalar shape : {0.25, 1., 2., 16., 64.})
+  for (const Scalar shape : {0.25, 1., 2., 16., 64.}) {
     for (const Scalar scale : {0.25, 1., 4.}) {
       VSS_CHECK(gamma(shape, scale));
     }
+  }
   for (const Scalar degrees : {0.5, 2., 4., 32., 128.}) {
     VSS_CHECK(chiSquare(degrees));
   }
-  for (const Scalar a : {0.25, 1., 2., 16.})
+  for (const Scalar a : {0.25, 1., 2., 16.}) {
     for (const Scalar b : {0.25, 1., 2., 16.}) {
       VSS_CHECK(beta(a, b));
     }
-  for (const Scalar shape : {0.25, 1., 2., 8.})
+  }
+  for (const Scalar shape : {0.25, 1., 2., 8.}) {
     for (const Scalar scale : {0.25, 1., 4.}) {
       VSS_CHECK(weibull(shape, scale));
     }
+  }
   for (const Scalar invalid : {0., -1., inf, -inf, nan}) {
     const auto g1 = gamma(invalid, 1.);
     const auto g2 = gamma(1., invalid);
