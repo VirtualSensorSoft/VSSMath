@@ -318,6 +318,52 @@ void scalarEmptyAndInvalidInputs() {
             ErrorCode::NonFiniteInput);
 }
 
+void independentlyAccountedTuckerWorkspace() {
+  std::array<Scalar, 4096> values{};
+  for (Index i = 0U; i < 16U; ++i) {
+    values.at(i * 273U) = static_cast<Scalar>(i + 1U);
+  }
+  const auto input = makeTensor(std::array<Extent, 3>{16U, 16U, 16U}, values);
+  constexpr std::array<Extent, 3> ranks{8U, 8U, 8U};
+  // Every original unfolding is 16 by 256. Its thin SVD has
+  // 4096+4096+256 wide matrix entries, 256+32 wide scratch entries,
+  // 256+32 indices, and 4096+256+16 scalar output entries.
+  constexpr std::size_t wide = 4096U + 4096U + 256U + 256U + 32U;
+  constexpr std::size_t indices = 256U + 32U;
+  constexpr std::size_t output = 4096U + 256U + 16U;
+  // At the last unfolding, all three 16x8 factors, the input
+  // unfolding, three Matrix handles and three coordinates coexist.
+  constexpr std::size_t elements =
+      wide + indices + output + std::size_t{3} * 128U + 4096U + 3U + 3U;
+  constexpr std::size_t bytes =
+      wide * sizeof(long double) + indices * sizeof(Index) +
+      (output + std::size_t{3} * 128U + 4096U) * sizeof(Scalar) +
+      3U * sizeof(Matrix) + 3U * sizeof(Index);
+  const auto admitted =
+      tuckerHOSVD(input, ranks, policy(),
+                  {.elements = elements, .bytes = bytes, .evaluations = 0U});
+  VSS_CHECK(admitted);
+  if (admitted) {
+    const auto rebuilt = reconstructTucker(admitted.value(), ample);
+    VSS_CHECK(rebuilt);
+    if (rebuilt) {
+      Scalar squaredError = 0.0;
+      for (Index i = 0U; i < input.size(); ++i) {
+        const Scalar difference =
+            tensorValues(input)[i] - tensorValues(rebuilt.value())[i];
+        squaredError = std::fma(difference, difference, squaredError);
+      }
+      VSS_CHECK(std::abs(squaredError - 204.0) < 1e-9);
+      VSS_CHECK(std::abs(admitted.value().residual_norm -
+                         std::sqrt(squaredError)) < 1e-10);
+    }
+  }
+  const auto rejected = tuckerHOSVD(
+      input, ranks, policy(),
+      {.elements = elements - 1U, .bytes = bytes, .evaluations = 0U});
+  VSS_CHECK(!rejected && rejected.status().code() == ErrorCode::ResourceLimit);
+}
+
 void exactPeakElementAndByteCaps() {
   std::array<Scalar, 4096> values{};
   const auto valueView = std::span<Scalar>{values};
@@ -400,6 +446,7 @@ int main() try {
   truncatedOrthogonalComponentsAndRepeatedSpectrum();
   rectangularRepeatedModeTailBound();
   scalarEmptyAndInvalidInputs();
+  independentlyAccountedTuckerWorkspace();
   exactPeakElementAndByteCaps();
   return 0;
 } catch (const std::exception& error) {

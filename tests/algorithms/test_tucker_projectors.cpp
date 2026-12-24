@@ -71,5 +71,4 @@ void retainedProjectorAndTailBound() {
 }
 } // namespace
 
-// VSS-MATH-TRACEABILITY: C105 CASE-C105.tucker-truncated-error-bound
 int main() { retainedProjectorAndTailBound(); }
