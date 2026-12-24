@@ -33,6 +33,37 @@ std::optional<Verdict> qualify(std::int64_t y, std::int64_t lo, std::int64_t hi,
   }
   return Verdict::refine;
 }
+// The independent reference is the exact uniform CDF at x=1/2, in
+// 1/1024 units. Start with a conservative enclosure and tighten it without
+// consulting the implementation under test. The final zero radius is exact.
+enum class Qualification : std::uint8_t { pass, fail, no_convergence, invalid };
+
+struct QualificationResult {
+  Qualification status;
+  std::int64_t evaluations;
+};
+
+QualificationResult refineUniformMidpoint(std::int64_t y, std::int64_t absolute,
+                                          std::int64_t relative,
+                                          std::int64_t max_evaluations) {
+  constexpr std::int64_t reference = unit / 2;
+  std::int64_t radius = 64;
+  for (std::int64_t count = 0; count < max_evaluations; ++count) {
+    const auto verdict =
+        qualify(y, reference - radius, reference + radius, absolute, relative);
+    if (!verdict) {
+      return {Qualification::invalid, count + 1};
+    }
+    if (*verdict == Verdict::pass) {
+      return {Qualification::pass, count + 1};
+    }
+    if (*verdict == Verdict::fail) {
+      return {Qualification::fail, count + 1};
+    }
+    radius /= 2;
+  }
+  return {Qualification::no_convergence, max_evaluations};
+}
 } // namespace
 
 int main() {
@@ -79,6 +110,22 @@ int main() {
     VSS_CHECK(!qualify(0, 2, 1, 0, 0));
     VSS_CHECK(!qualify(0, 0, 1025, 0, 0));
     VSS_CHECK(!qualify(0, 0, 1, -1, 0));
+    // Exercise the bounded driver as well as the endpoint predicate.
+    const auto exact = refineUniformMidpoint(y, 0, 0, 8);
+    VSS_CHECK(exact.status == Qualification::pass && exact.evaluations == 8);
+    const auto exhausted = refineUniformMidpoint(y, 0, 0, 3);
+    VSS_CHECK(exhausted.status == Qualification::no_convergence &&
+              exhausted.evaluations == 3);
+    const auto rejected = refineUniformMidpoint(600, 8, 0, 8);
+    VSS_CHECK(rejected.status == Qualification::fail);
+    const auto relative = refineUniformMidpoint(y, 0, 64, 8);
+    VSS_CHECK(relative.status == Qualification::pass &&
+              relative.evaluations > 1);
+    const auto combined = refineUniformMidpoint(y, 2, 64, 8);
+    VSS_CHECK(combined.status == Qualification::pass &&
+              combined.evaluations > 1);
+    const auto invalid = refineUniformMidpoint(-1, 0, 0, 8);
+    VSS_CHECK(invalid.status == Qualification::invalid);
   } catch (...) {
     return 1;
   }
