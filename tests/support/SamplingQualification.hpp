@@ -1,6 +1,7 @@
 #ifndef VSS_SAMPLING_QUALIFICATION_HPP
 #define VSS_SAMPLING_QUALIFICATION_HPP
 
+#include <cstdint>
 #include <span>
 #include <sstream>
 #include <string_view>
@@ -9,6 +10,10 @@
 namespace sampling_qualification {
 using vss::math::Index;
 inline constexpr Index fullDraws = 131072U;
+inline constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
+inline constexpr std::uint64_t experimentSeed(Index experiment) {
+  return rootSeed + static_cast<std::uint64_t>(experiment);
+}
 
 struct Settings final {
   Index draws;

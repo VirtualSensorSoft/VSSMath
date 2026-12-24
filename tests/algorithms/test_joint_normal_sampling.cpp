@@ -23,7 +23,6 @@ using namespace vss::math::probability;
 
 constexpr Scalar delta = 0.008444020861;
 constexpr Scalar referenceError = 1.0e-8;
-constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
 constexpr ProbabilityPolicy probability{.iteration = {.abs = 1.0e-13,
                                                       .rel = 1.0e-13,
                                                       .max_iterations = 1000U,
@@ -102,9 +101,9 @@ void qualify(Index cell) {
     boundaries.at(j) = (lo + hi) * 0.5;
     VSS_CHECK(std::abs(normalCdf(boundaries.at(j)) - p) < 1.0e-14);
   }
-  Rng rng(rootSeed + 242U + cell);
-  Rng replay(rootSeed + 242U + cell);
-  Rng expected(rootSeed + 242U + cell);
+  Rng rng(sampling_qualification::experimentSeed(250U + cell));
+  Rng replay(sampling_qualification::experimentSeed(250U + cell));
+  Rng expected(sampling_qualification::experimentSeed(250U + cell));
   // Prespecified projections share draws. The union bound does not require
   // independence between projections. Each has its own 16-bin screen.
   constexpr Index maxProjections = 11U; // sum, 4 coordinates, 6 differences

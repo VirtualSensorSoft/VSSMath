@@ -116,7 +116,7 @@ void qualify(Index cell) {
   // Coordinates and their sum are prespecified projections. Empirical bins
   // are the exact ordered atoms, with their independently computed masses.
   std::array<std::array<Index, 16>, 5> counts{};
-  Rng rng(0x6319acbfULL + cell);
+  Rng rng(sampling_qualification::experimentSeed(cell));
   Rng replay = rng;
   Rng expectedState = rng;
   // Every empirical fixture has multiple distinct atoms. Student-t uses
