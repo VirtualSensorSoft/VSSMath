@@ -72,6 +72,7 @@
 #include <vss/math/statistics/Dependence.hpp>
 #include <vss/math/statistics/DependentInference.hpp>
 #include <vss/math/statistics/Descriptive.hpp>
+#include <vss/math/statistics/Diagnostics.hpp>
 #include <vss/math/statistics/Empirical.hpp>
 #include <vss/math/statistics/EstimatorDiagnostics.hpp>
 #include <vss/math/statistics/Missing.hpp>
@@ -875,6 +876,87 @@ bool verifyInstalledU06StatisticsContracts() {
                  "installed streaming or rolling quantile APIs failed");
 }
 
+bool verifyInstalledDiagnosticContracts() {
+  using namespace vss::math;
+  using namespace vss::math::statistics;
+  using namespace vss::math::probability;
+  using GoodnessFunction =
+      Result<TestResult> (*)(const SampleView&, const Distribution&,
+                             const GoodnessSpec&, Rng&, Limits);
+  static_assert(
+      std::is_same_v<decltype(&aic), Result<Scalar> (*)(Scalar, Index)>);
+  static_assert(
+      std::is_same_v<decltype(&bic), Result<Scalar> (*)(Scalar, Index, Index)>);
+  [[maybe_unused]] constexpr GoodnessFunction ksFunction = &ks;
+  [[maybe_unused]] constexpr GoodnessFunction adFunction = &andersonDarling;
+
+  const auto aicValue = aic(-10.0, 2U);
+  const auto bicValue = bic(-10.0, 2U, 4U);
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  const Scalar largest = std::numeric_limits<Scalar>::max();
+  if (!require(aicValue && aicValue.value() == 24.0 && bicValue &&
+                   std::abs(bicValue.value() - (20.0 + 2.0 * std::log(4.0))) <
+                       1.0e-12,
+               "installed information criteria failed") ||
+      !requireError(aic(infinity, 0U), ErrorCode::NonFiniteInput,
+                    "installed AIC input validation failed") ||
+      !requireError(aic(largest, 0U), ErrorCode::NonFiniteResult,
+                    "installed AIC range validation failed") ||
+      !requireError(bic(-1.0, 1U, 0U), ErrorCode::InvalidDomain,
+                    "installed BIC count validation failed") ||
+      !requireError(bic(infinity, 0U, 1U), ErrorCode::NonFiniteInput,
+                    "installed BIC input validation failed") ||
+      !requireError(bic(largest, 0U, 1U), ErrorCode::NonFiniteResult,
+                    "installed BIC range validation failed")) {
+    return false;
+  }
+
+  const auto uniformLaw = uniform(0.0, 1.0);
+  const auto discreteLaw = bernoulli(0.5);
+  if (!require(uniformLaw && discreteLaw, "installed goodness laws failed")) {
+    return false;
+  }
+  Matrix rows(2U, 1U);
+  rows.at(0U, 0U) = 0.25;
+  rows.at(1U, 0U) = 0.75;
+  const SampleView sample{rows.view(), {}, {}};
+  const GoodnessSpec statisticOnly{.statistic_only = true};
+  constexpr Limits limits{32U, 4096U, 100U};
+  Rng rng(22U);
+  const auto ksValue =
+      ksFunction(sample, uniformLaw.value(), statisticOnly, rng, limits);
+  const auto adValue =
+      adFunction(sample, uniformLaw.value(), statisticOnly, rng, limits);
+  const Scalar expectedAd =
+      -2.0 - 0.5 * std::log(1.0 / 16.0) - 1.5 * std::log(9.0 / 16.0);
+  if (!require(ksValue && ksValue.value().statistic == 0.25 &&
+                   !ksValue.value().p_value &&
+                   !ksValue.value().sampling_error && adValue &&
+                   std::abs(adValue.value().statistic - expectedAd) < 1.0e-12 &&
+                   !adValue.value().p_value && !adValue.value().sampling_error,
+               "installed continuous goodness statistics failed")) {
+    return false;
+  }
+  rows.at(0U, 0U) = 0.5;
+  rows.at(1U, 0U) = 0.5;
+  const auto tied =
+      ksFunction(sample, uniformLaw.value(), statisticOnly, rng, limits);
+  rows.at(0U, 0U) = 1.5;
+  const auto outside =
+      ksFunction(sample, uniformLaw.value(), statisticOnly, rng, limits);
+  rows.at(0U, 0U) = 0.0;
+  const auto boundary =
+      adFunction(sample, uniformLaw.value(), statisticOnly, rng, limits);
+  rows.at(1U, 0U) = 1.0;
+  const auto discrete =
+      adFunction(sample, discreteLaw.value(), statisticOnly, rng, limits);
+  return require(tied && tied.value().statistic == 0.5 && outside &&
+                     std::isinf(outside.value().statistic) && boundary &&
+                     std::isinf(boundary.value().statistic) && discrete &&
+                     discrete.value().statistic == 0.0,
+                 "installed goodness boundary or discrete statistic failed");
+}
+
 bool verifyInstalledGeometryAndAffineContracts() {
   using namespace vss::math;
 
@@ -1351,6 +1433,9 @@ int main() {
     return 1;
   }
   if (!verifyInstalledU06StatisticsContracts()) {
+    return 1;
+  }
+  if (!verifyInstalledDiagnosticContracts()) {
     return 1;
   }
   if (!verifyInstalledGeometryAndAffineContracts()) {
