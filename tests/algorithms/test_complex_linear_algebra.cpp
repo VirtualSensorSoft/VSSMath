@@ -652,7 +652,10 @@ void complexSvdSeparatedSpectrumAndCutoff() {
     checkNear({svd.singular.at(2U), 0.0}, {});
     for (Index i = 0U; i < 3U; ++i) {
       for (Index j = 0U; j < 3U; ++j) {
-        Complex reconstructed{}, leftGram{}, rightGram{}, projector{};
+        Complex reconstructed{};
+        Complex leftGram{};
+        Complex rightGram{};
+        Complex projector{};
         for (Index k = 0U; k < 3U; ++k) {
           reconstructed += svd.left.values.view()[i * 3U + k] *
                            svd.singular.at(k) *
