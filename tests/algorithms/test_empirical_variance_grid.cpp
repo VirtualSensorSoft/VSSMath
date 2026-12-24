@@ -60,6 +60,13 @@ void empiricalVarianceRegimes() {
         if (!law) {
           continue;
         }
+        const auto meanResult = mean(law.value(), policy, limits);
+        VSS_CHECK(meanResult.hasValue());
+        if (meanResult) {
+          const auto reference = static_cast<Scalar>(weighted / total);
+          VSS_CHECK(std::abs(meanResult.value() - reference) <=
+                    1e-12 * (1.0 + std::abs(reference)));
+        }
         const auto actual = variance(law.value(), policy, limits);
         VSS_CHECK(actual.hasValue());
         if (actual) {
