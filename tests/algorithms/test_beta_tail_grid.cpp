@@ -4,6 +4,7 @@
 #include <limits>
 #include <optional>
 #include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/probability/Distribution.hpp>
 
@@ -23,8 +24,11 @@ void checkGrid() {
   const Scalar infinity = std::numeric_limits<Scalar>::infinity();
   for (const Scalar invalid :
        {0.0, -1.0, infinity, std::numeric_limits<Scalar>::quiet_NaN()}) {
-    VSS_CHECK(!beta(invalid, 1.0));
-    VSS_CHECK(!beta(1.0, invalid));
+    const ErrorCode expected = std::isfinite(invalid)
+                                   ? ErrorCode::InvalidDomain
+                                   : ErrorCode::NonFiniteInput;
+    VSS_CHECK(beta(invalid, 1.0).status().code() == expected);
+    VSS_CHECK(beta(1.0, invalid).status().code() == expected);
   }
   for (const Scalar a : {0.25, 1.0, 2.0, 16.0}) {
     for (const Scalar b : {0.25, 1.0, 2.0, 16.0}) {
@@ -71,6 +75,14 @@ void checkGrid() {
           continue;
         }
         // Near 1, binary64 coordinate rounding limits attainable tail accuracy.
+        if (b == 1.0 || a == 1.0) {
+          const Scalar expected = b == 1.0 ? std::exp(std::log(p) / a)
+                                           : -std::expm1(std::log1p(-p) / b);
+          const Scalar spacing =
+              std::abs(std::nextafter(expected, 1.0) - expected);
+          VSS_CHECK(std::abs(q.value() - expected) <=
+                    (2e-9 * expected) + (2.0 * spacing));
+        }
         const Scalar tail = p <= 0.5 ? e.value().cdf : e.value().survival;
         const Scalar target = p <= 0.5 ? p : 1.0 - p;
         const Scalar x = q.value();
