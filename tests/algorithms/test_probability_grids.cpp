@@ -2159,6 +2159,15 @@ void betaGridConstructionEvaluationAndMoments() {
       if (!law) {
         continue;
       }
+      const auto center = mean(law.value(), policy(), limits);
+      const auto spread = variance(law.value(), policy(), limits);
+      const Scalar expectedMean = a / (a + b);
+      const Scalar expectedVariance =
+          (a * b) / ((a + b) * (a + b) * (a + b + 1.0));
+      VSS_CHECK(center && std::abs(center.value() - expectedMean) <=
+                              1e-12 * expectedMean);
+      VSS_CHECK(spread && std::abs(spread.value() - expectedVariance) <=
+                              1e-12 * expectedVariance);
       const Scalar logNorm =
           std::lgamma(a + b) - (std::lgamma(a) + std::lgamma(b));
       constexpr std::array<Scalar, 3> coordinates{0.25, 0.5, 0.75};

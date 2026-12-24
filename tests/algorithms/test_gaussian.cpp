@@ -337,6 +337,42 @@ void multivariateNormalScaleGrid() {
   }
 }
 
+void jointNormalMomentAnchor() {
+  const std::array<Scalar, 2> coordinates{1.0, -2.0};
+  const auto location =
+      ConstVectorView::create(coordinates, coordinates.size());
+  VSS_CHECK(location);
+  if (!location) {
+    return;
+  }
+  Matrix scale(2U, 2U, 0.0);
+  scale.at(0U, 0U) = 4.0;
+  scale.at(0U, 1U) = 1.0;
+  scale.at(1U, 0U) = 1.0;
+  scale.at(1U, 1U) = 9.0;
+  constexpr Limits limits{32U, 1024U, 1000U};
+  const auto law =
+      multivariateNormal(location.value(), scale.view(), solvePolicy(), limits);
+  VSS_CHECK(law);
+  if (!law) {
+    return;
+  }
+  const auto center = mean(law.value(), probabilityPolicy(), limits);
+  const auto covarianceMatrix =
+      probability::covariance(law.value(), probabilityPolicy(), limits);
+  VSS_CHECK(center && covarianceMatrix);
+  if (center && covarianceMatrix) {
+    VSS_CHECK(center.value().size() == 2U);
+    for (Index i = 0U; i < 2U; ++i) {
+      VSS_CHECK(std::abs(center.value().at(i) - coordinates.at(i)) < 1e-12);
+      for (Index j = 0U; j < 2U; ++j) {
+        VSS_CHECK(std::abs(covarianceMatrix.value().at(i, j) - scale.at(i, j)) <
+                  1e-12);
+      }
+    }
+  }
+}
+
 void jointMomentOutputLimitsAndOrder() {
   const std::array<Scalar, 4> coordinates{4.0, -3.0, 2.0, 1.0};
   const auto location =
@@ -881,6 +917,7 @@ int main() {
   likelihoodAtGaussianCenter();
   acceptedMultivariateNormalFactoryFixtures();
   multivariateNormalScaleGrid();
+  jointNormalMomentAnchor();
   jointMomentOutputLimitsAndOrder();
   acceptedMultivariateStudentTFactoryFixtures();
   multivariateStudentScaleGrid();

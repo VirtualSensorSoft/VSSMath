@@ -2948,6 +2948,30 @@ void scalarMomentAnchors() {
     check(fixture);
   }
   check({fisherF(4.0, 6.0), 1.5, 4.5});
+  for (const Scalar d1 : {2.0, 4.0, 8.0}) {
+    for (const Scalar d2 : {1.0, 2.0, 4.0, 6.0, 16.0}) {
+      const auto law = fisherF(d1, d2);
+      VSS_CHECK(law.hasValue());
+      if (!law) {
+        continue;
+      }
+      const auto m = mean(law.value(), policy(), limits);
+      const auto v = variance(law.value(), policy(), limits);
+      if (d2 <= 2.0) {
+        VSS_CHECK(!m && m.status().code() == ErrorCode::InvalidDomain);
+      } else {
+        const Scalar expected = d2 / (d2 - 2.0);
+        VSS_CHECK(m && std::abs(m.value() - expected) <= 1e-12 * expected);
+      }
+      if (d2 <= 4.0) {
+        VSS_CHECK(!v && v.status().code() == ErrorCode::InvalidDomain);
+      } else {
+        const Scalar expected = 2.0 * d2 * d2 * (d1 + d2 - 2.0) /
+                                (d1 * (d2 - 2.0) * (d2 - 2.0) * (d2 - 4.0));
+        VSS_CHECK(v && std::abs(v.value() - expected) <= 1e-12 * expected);
+      }
+    }
+  }
   const auto fisherBoundary = fisherF(2.0, 4.0);
   VSS_CHECK(fisherBoundary.hasValue());
   if (fisherBoundary) {

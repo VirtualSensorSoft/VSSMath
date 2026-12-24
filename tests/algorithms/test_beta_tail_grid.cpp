@@ -1,0 +1,165 @@
+#include "Test.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <optional>
+#include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
+#include <vss/math/ProbabilityPolicy.hpp>
+#include <vss/math/probability/Distribution.hpp>
+
+namespace {
+using namespace vss::math;
+using namespace vss::math::probability;
+
+constexpr ProbabilityPolicy policy{.iteration = {.abs = 1e-13,
+                                                 .rel = 1e-13,
+                                                 .max_iterations = 1000U,
+                                                 .max_evaluations = 10000U,
+                                                 .bracket = std::nullopt},
+                                   .max_draws = 10000U,
+                                   .abs_log_error = 2e-9};
+
+// Independent SciPy beta quantile references, in ascending shape order.
+constexpr std::array<std::array<Scalar, 7>, 16> quantiles{
+    {{{4.1982577443195648e-14, 1.1817044170221843e-07, 0.044910139437772591,
+       0.5, 0.95508986056222744, 0.99999988182955835, 0.99999999999995803}},
+     {{3.5527136788005009e-15, 1e-08, 0.00390625, 0.062499999999999924,
+       0.31640625000000006, 0.96059600999999994, 0.99902379506966454}},
+     {{1.4551915228366882e-15, 4.0960000134217755e-09, 0.001602052270565276,
+       0.026142469951341993, 0.14589803375031535, 0.76314044760783561,
+       0.96086263481146994}},
+     {{1.5344582560578189e-16, 4.3191160412591931e-10, 0.00016905795072201944,
+       0.00279075943788818, 0.01653855279870722, 0.14418011009457873,
+       0.30206175945933506}},
+     {{0.00097620493033545586, 0.039403989999999993, 0.68359375,
+       0.93750000000000011, 0.99609375, 0.99999998999999995,
+       0.99999999999999645}},
+     {{0.000244140625, 0.01, 0.25, 0.5, 0.75, 0.98999999999999999,
+       0.999755859375}},
+     {{0.00012207776399023043, 0.0050125628933800443, 0.13397459621556135,
+       0.29289321881345259, 0.5, 0.90000000000000002, 0.984375}},
+     {{1.5260535567712089e-05, 0.00062794874845210099, 0.017819451444741029,
+       0.042396719301426369, 0.082995956795328771, 0.25010579066754418,
+       0.40539644249863949}},
+     {{0.039137365188530053, 0.23685955239216419, 0.85410196624968471,
+       0.97385753004865805, 0.99839794772943469, 0.99999999590400002,
+       0.99999999999999856}},
+     {{0.015625, 0.10000000000000001, 0.5, 0.70710678118654746,
+       0.86602540378443871, 0.99498743710661997, 0.9998779222360098}},
+     {{0.0090484306034941692, 0.058903135778195254, 0.3263518223330697, 0.5,
+       0.6736481776669303, 0.94109686422180472, 0.99095156939650586}},
+     {{0.0013488966333535209, 0.0089672117059981116, 0.056628075382895368,
+       0.096781601681452029, 0.15069107500964207, 0.33163329732253399,
+       0.48055157094657763}},
+     {{0.69793824054066489, 0.85581988990542124, 0.9834614472012928,
+       0.9972092405621118, 0.99983094204927803, 0.99999999956808838,
+       0.99999999999999989}},
+     {{0.59460355750136051, 0.74989420933245587, 0.91700404320467122,
+       0.95760328069857359, 0.98218054855525894, 0.99937205125154793,
+       0.99998473946443234}},
+     {{0.51944842905342237, 0.66836670267746601, 0.84930892499035793,
+       0.903218398318548, 0.94337192461710462, 0.99103278829400188,
+       0.99865110336664653}},
+     {{0.21712093912618557, 0.30137562089861697, 0.44013229005379845, 0.5,
+       0.5598677099462015, 0.69862437910138309, 0.78287906087381443}}}};
+
+void checkGrid() {
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  for (const Scalar invalid :
+       {0.0, -1.0, infinity, std::numeric_limits<Scalar>::quiet_NaN()}) {
+    const ErrorCode expected = std::isfinite(invalid)
+                                   ? ErrorCode::InvalidDomain
+                                   : ErrorCode::NonFiniteInput;
+    VSS_CHECK(beta(invalid, 1.0).status().code() == expected);
+    VSS_CHECK(beta(1.0, invalid).status().code() == expected);
+  }
+  Index row = 0U;
+  for (const Scalar a : {0.25, 1.0, 2.0, 16.0}) {
+    for (const Scalar b : {0.25, 1.0, 2.0, 16.0}) {
+      const auto& reference = quantiles.at(row++);
+      const auto law = beta(a, b);
+      VSS_CHECK(law);
+      if (!law) {
+        continue;
+      }
+      for (const Scalar x : {0.25, 0.5, 0.75, (a + 1.0) / (a + b + 2.0)}) {
+        const auto e = evaluate(law.value(), x, policy);
+        VSS_CHECK(e);
+        if (!e) {
+          continue;
+        }
+        VSS_CHECK(std::abs(e.value().log_tails.log_cdf -
+                           std::log(e.value().cdf)) <= 2e-9);
+        VSS_CHECK(std::abs(e.value().log_tails.log_survival -
+                           std::log(e.value().survival)) <= 2e-9);
+        if (b == 1.0) {
+          const Scalar logCdf = a * std::log(x);
+          const Scalar logSurvival = std::log(-std::expm1(logCdf));
+          VSS_CHECK(std::abs(e.value().log_tails.log_cdf - logCdf) <= 2e-9);
+          VSS_CHECK(std::abs(e.value().log_tails.log_survival - logSurvival) <=
+                    2e-9);
+        }
+        if (a == 1.0) {
+          const Scalar logSurvival = b * std::log1p(-x);
+          VSS_CHECK(std::abs(e.value().log_tails.log_survival - logSurvival) <=
+                    2e-9);
+          VSS_CHECK(std::abs(e.value().log_tails.log_cdf -
+                             std::log(-std::expm1(logSurvival))) <= 2e-9);
+        }
+      }
+      Index column = 0U;
+      for (const Scalar p :
+           {0x1p-12, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0 - 0x1p-12}) {
+        const Scalar expectedQuantile = reference.at(column++);
+        const auto q = quantile(law.value(), p, policy);
+        VSS_CHECK(q);
+        if (!q) {
+          continue;
+        }
+        const auto e = evaluate(law.value(), q.value(), policy);
+        VSS_CHECK(e);
+        if (!e) {
+          continue;
+        }
+        // Near 1, binary64 coordinate rounding limits attainable tail accuracy.
+        const Scalar refDensity =
+            std::exp(std::lgamma(a + b) - std::lgamma(a) - std::lgamma(b) +
+                     ((a - 1.0) * std::log(expectedQuantile)) +
+                     ((b - 1.0) * std::log1p(-expectedQuantile)));
+        const Scalar probabilityTolerance =
+            2e-13 + (2e-11 * std::min(p, 1.0 - p));
+        const Scalar coordinateTolerance =
+            1e-12 + ((2.0 * probabilityTolerance) / refDensity);
+        VSS_CHECK(std::abs(q.value() - expectedQuantile) <=
+                  coordinateTolerance);
+        if (b == 1.0 || a == 1.0) {
+          const Scalar expected = b == 1.0 ? std::exp(std::log(p) / a)
+                                           : -std::expm1(std::log1p(-p) / b);
+          const Scalar spacing =
+              std::abs(std::nextafter(expected, 1.0) - expected);
+          VSS_CHECK(std::abs(q.value() - expected) <=
+                    (2e-9 * expected) + (2.0 * spacing));
+        }
+        const Scalar tail = p <= 0.5 ? e.value().cdf : e.value().survival;
+        const Scalar target = p <= 0.5 ? p : 1.0 - p;
+        const Scalar x = q.value();
+        const Scalar density = e.value().density_or_mass;
+        const Scalar rounding =
+            2.0 * density * std::abs(std::nextafter(x, 1.0) - x);
+        VSS_CHECK(std::abs(tail - target) <= (2e-9 * target) + rounding);
+      }
+    }
+  }
+}
+} // namespace
+
+int main() {
+  try {
+    checkGrid();
+  } catch (...) {
+    return 1;
+  }
+}
