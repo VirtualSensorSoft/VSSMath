@@ -43,6 +43,12 @@ void weibullQuantiles() {
         const Scalar expected = std::pow(-std::log1p(-p), 1.0 / shape);
         const Scalar z = q.value() / scale;
         VSS_CHECK(std::abs(z - expected) <= 2.0e-9 * expected);
+        // The hazard is strictly increasing on positive coordinates.
+        // Verify the enclosure in standardized coordinates independently.
+        const Scalar lowerHazard = std::pow(z * (1.0 - 4.0e-9), shape);
+        const Scalar upperHazard = std::pow(z * (1.0 + 4.0e-9), shape);
+        const Scalar targetHazard = -std::log1p(-p);
+        VSS_CHECK(lowerHazard <= targetHazard && targetHazard <= upperHazard);
         const Scalar hazard = std::pow(z, shape);
         const Scalar logTail =
             p <= 0.5 ? std::log(-std::expm1(-hazard)) : -hazard;
