@@ -2113,7 +2113,10 @@ Result<Scalar> transformedIntegral(const probability::Distribution& p,
         return Result<Scalar>::failure(qValue.status().code(),
                                        std::string(qValue.status().message()));
       }
-      if (qValue.value().density_or_mass == 0.0) {
+      // An ordinary density can underflow while its log density remains
+      // finite. Only a genuine zero requires further support analysis.
+      if (qValue.value().log_density_or_mass ==
+          -std::numeric_limits<Scalar>::infinity()) {
         return Result<Scalar>::failure(
             ErrorCode::NoConvergence,
             "KL cross-entropy needs support analysis");
