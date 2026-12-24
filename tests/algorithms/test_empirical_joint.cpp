@@ -494,9 +494,68 @@ void empiricalShapeGrid() {
   }
 }
 
+struct EmpiricalStreamReference {
+  Index dimension;
+  std::array<std::array<Scalar, 4>, 4> rows;
+  std::array<Scalar, 4> weights;
+  std::uint64_t seed;
+  std::array<std::array<Scalar, 4>, 8> prefix;
+  std::uint64_t next;
+};
+
+#include "EmpiricalJointStreamReferences.inc"
+
+void independentEmpiricalStreams() {
+  constexpr Limits limits{
+      .elements = 128U, .bytes = 8192U, .evaluations = 1000U};
+  for (const auto& reference : empiricalStreams) {
+    Matrix rows(4U, reference.dimension, 0.0);
+    for (Index i = 0U; i < 4U; ++i) {
+      for (Index j = 0U; j < reference.dimension; ++j) {
+        rows.at(i, j) = reference.rows.at(i).at(j);
+      }
+    }
+    const std::array<Index, 1> shape{reference.dimension};
+    const SampleView observations{
+        .rows = rows.view(), .observation_shape = shape, .valid = {}};
+    const auto masses = ConstVectorView::create(reference.weights, 4U);
+    VSS_CHECK(masses);
+    if (!masses) {
+      continue;
+    }
+    const statistics::WeightSpec weights{.rule = WeightRule::empirical,
+                                         .rowWeights = masses.value(),
+                                         .componentWeights = std::nullopt,
+                                         .frequencyCounts = {}};
+    const auto law = empiricalJoint(observations, weights, limits);
+    VSS_CHECK(law);
+    if (!law) {
+      continue;
+    }
+    Rng first(reference.seed);
+    Rng replay(reference.seed);
+    for (const auto& expected : reference.prefix) {
+      const auto a = sample(law.value(), first, probabilityPolicy(), limits);
+      const auto b = sample(law.value(), replay, probabilityPolicy(), limits);
+      VSS_CHECK(a && b);
+      if (!a || !b) {
+        break;
+      }
+      VSS_CHECK(a.value().size() == reference.dimension &&
+                b.value().size() == reference.dimension);
+      for (Index j = 0U; j < reference.dimension; ++j) {
+        VSS_CHECK(a.value().at(j) == expected.at(j));
+        VSS_CHECK(b.value().at(j) == expected.at(j));
+      }
+    }
+    VSS_CHECK(first.next() == reference.next);
+    VSS_CHECK(replay.next() == reference.next);
+  }
+}
 } // namespace
 
 int main() {
+  independentEmpiricalStreams();
   empiricalShapeGrid();
   weightedTwoRowLawHasExactQueriesAndMoments();
   duplicateRowsZeroMassAndCopyOwnTheirData();
