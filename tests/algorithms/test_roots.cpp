@@ -229,6 +229,58 @@ void vectorRootContracts() {
             capped.value().jacobian_evaluations == 0U);
 }
 
+void nonlinearVectorRootAndExactBacktracking() {
+  const VectorFunction function = [](ConstVectorView x) {
+    return Result<Vector>::success(
+        vec({x.at(0U) * x.at(0U) - 4.0, x.at(1U) - 3.0}));
+  };
+  const JacobianFunction jacobian = [](ConstVectorView x) {
+    Matrix result(2U, 2U, 0.0);
+    result.at(0U, 0U) = 2.0 * x.at(0U);
+    result.at(1U, 1U) = 1.0;
+    return Result<Matrix>::success(std::move(result));
+  };
+  const auto solved = findVectorRoot(function, jacobian, vec({1.0, 0.0}),
+                                     policy(), {100U, 10000U, 100U});
+  VSS_CHECK(solved && solved.value().termination == Termination::converged);
+  if (solved) {
+    VSS_CHECK(std::abs(solved.value().value.at(0U) - 2.0) <= 1.0e-10);
+    VSS_CHECK(std::abs(solved.value().value.at(1U) - 3.0) <= 1.0e-10);
+    const auto residual = function(solved.value().value.view());
+    VSS_CHECK(residual);
+    if (residual) {
+      VSS_CHECK(std::hypot(residual.value().at(0U), residual.value().at(1U)) <=
+                1.0e-10);
+    }
+  }
+  const auto singular = findVectorRoot(function, jacobian, vec({0.0, 0.0}),
+                                       policy(), {100U, 10000U, 100U});
+  VSS_CHECK(!singular && singular.status().code() == ErrorCode::RankDeficient);
+
+  Index calls = 0U;
+  const VectorFunction steep = [&calls](ConstVectorView x) {
+    ++calls;
+    return Result<Vector>::success(vec({x.at(0U) * x.at(0U) - 4.0}));
+  };
+  const JacobianFunction slope = [](ConstVectorView x) {
+    return Result<Matrix>::success(Matrix(1U, 1U, 2.0 * x.at(0U)));
+  };
+  IterPolicy oneStep = policy();
+  oneStep.max_iterations = 1U;
+  const auto step =
+      findVectorRoot(steep, slope, vec({0.5}), oneStep, {100U, 10000U, 100U});
+  VSS_CHECK(step);
+  if (step) {
+    VSS_CHECK(step.value().termination == Termination::cap);
+    VSS_CHECK(step.value().value.at(0U) == 19.0 / 8.0);
+    VSS_CHECK(step.value().function_evaluations == 3U);
+    VSS_CHECK(step.value().jacobian_evaluations == 1U);
+    VSS_CHECK(calls == 3U);
+    VSS_CHECK(step.value().value.at(0U) * step.value().value.at(0U) - 4.0 ==
+              105.0 / 64.0);
+  }
+}
+
 } // namespace
 
 int main() try {
@@ -236,6 +288,7 @@ int main() try {
   scalarEnclosureReferences();
   newtonAndCaps();
   vectorRootContracts();
+  nonlinearVectorRootAndExactBacktracking();
   return 0;
 } catch (const std::exception& error) {
   std::cerr << error.what() << '\n';

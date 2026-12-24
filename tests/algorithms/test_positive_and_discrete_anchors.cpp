@@ -147,9 +147,43 @@ void checkPositive() {
   VSS_CHECK(chiSquare(0.0).status().code() == ErrorCode::InvalidDomain);
   VSS_CHECK(fisherF(0.0, 2.0).status().code() == ErrorCode::InvalidDomain);
 }
+void checkFisherMoments() {
+  for (const Scalar numerator : {2.0, 4.0, 8.0}) {
+    for (const Scalar denominator : {1.0, 2.0, 3.0, 4.0, 6.0, 10.0, 16.0}) {
+      const auto law = fisherF(numerator, denominator);
+      VSS_CHECK(law);
+      if (!law) {
+        continue;
+      }
+      const auto m = mean(law.value(), policy, limits);
+      if (denominator > 2.0) {
+        VSS_CHECK(m);
+        if (m) {
+          checkClose(m.value(), denominator / (denominator - 2.0));
+        }
+      } else {
+        VSS_CHECK(!m && m.status().code() == ErrorCode::InvalidDomain);
+      }
+      const auto v = variance(law.value(), policy, limits);
+      if (denominator > 4.0) {
+        VSS_CHECK(v);
+        if (v) {
+          const Scalar d = denominator - 2.0;
+          checkClose(v.value(), 2.0 * denominator * denominator *
+                                    (numerator + denominator - 2.0) /
+                                    (numerator * d * d * (denominator - 4.0)));
+        }
+      } else {
+        VSS_CHECK(!v && v.status().code() == ErrorCode::InvalidDomain);
+      }
+    }
+  }
+}
+
 } // namespace
 
 int main() {
   checkDiscrete();
   checkPositive();
+  checkFisherMoments();
 }
