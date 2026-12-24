@@ -543,7 +543,11 @@ void probabilityLogIntegrals() {
   VSS_CHECK(coinNormal);
   const auto coinNormalEntropy =
       numericalEntropy(coinNormal.value(), allReal, probabilityPolicy());
-  VSS_CHECK(coinNormalEntropy && std::isfinite(coinNormalEntropy.value()));
+  // Independent integral of -f log(f), f(x) = .75 phi(x) + .25 phi(x-1).
+  constexpr Scalar coinNormalReference = 1.5043879198658461327;
+  VSS_CHECK(coinNormalEntropy &&
+            std::abs(coinNormalEntropy.value() - coinNormalReference) <=
+                2.0e-9 + 2.0e-9 * std::abs(coinNormalReference));
   const std::array<probability::Distribution, 2> poissonNormalTerms{
       count.value(), normalOne.value()};
   const auto poissonNormal =
