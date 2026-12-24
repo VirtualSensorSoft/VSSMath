@@ -312,6 +312,17 @@ constexpr std::array<Scalar, 5> normalLogSurvival{
     -35.013437159914549895504128152535311,
     -203.91715537109726393680445865452690,
     -804.60844201375378816660683291860994};
+
+Scalar normalLogSurvivalMillsApproximation(Scalar z) {
+  const Scalar inverseSquare = 1.0 / (z * z);
+  // The alternating Mills expansion through the z^-7 term has a next-term
+  // relative remainder bounded by 105/z^8 for the z=40 acceptance point.
+  const Scalar ratio = (1.0 - inverseSquare) + (3.0 - (15.0 * inverseSquare)) *
+                                                   inverseSquare *
+                                                   inverseSquare;
+  return (-0.5 * z * z) - (0.5 * std::log(2.0 * std::numbers::pi)) -
+         std::log(z) + std::log(ratio);
+}
 constexpr std::array<Scalar, 7> normalQuantileZ{
     -3.487104104114431106830138, -2.326347874040841100885606,
     -0.674489750196081743202227, 0.0,
@@ -383,23 +394,29 @@ Scalar independentStudentSurvival(Scalar nu, Scalar z) {
   }
   const bool negative = z < 0.0;
   const Scalar positiveMagnitude = std::abs(z);
+  const Scalar logNormalization = std::lgamma(0.5 * (nu + 1.0)) -
+                                  std::lgamma(0.5 * nu) -
+                                  0.5 * std::log(nu * std::numbers::pi);
+  const auto logDensity = [nu, logNormalization](Scalar value) {
+    return logNormalization -
+           0.5 * (nu + 1.0) * std::log1p((value * value) / nu);
+  };
 
   // Transform integral_z^infinity f(t)dt using t=z/(1-u). Integrating a
   // normalized density ratio avoids underflow in extreme-tail references.
-  const Scalar logAtZ = studentLogDensity(nu, positiveMagnitude);
+  const Scalar logAtZ = logDensity(positiveMagnitude);
   const Scalar logTailRatioLimit =
       std::lgamma(0.5 * (nu + 1.0)) - std::lgamma(0.5 * nu) -
       0.5 * std::log(nu * std::numbers::pi) -
       (nu + 1.0) * std::log(positiveMagnitude) - logAtZ;
-  const auto ratio = [nu, positiveMagnitude, logAtZ,
+  const auto ratio = [nu, positiveMagnitude, logAtZ, logDensity,
                       logTailRatioLimit](Scalar u) {
     const Scalar oneMinusU = 1.0 - u;
     if (oneMinusU <= 0.0) {
       return nu == 1.0 ? std::exp(logTailRatioLimit) : 0.0;
     }
     const Scalar t = positiveMagnitude / oneMinusU;
-    const Scalar logRatio =
-        studentLogDensity(nu, t) - logAtZ - 2.0 * std::log(oneMinusU);
+    const Scalar logRatio = logDensity(t) - logAtZ - 2.0 * std::log(oneMinusU);
     return std::exp(logRatio);
   };
   constexpr Index intervals = 8192U;
@@ -454,6 +471,13 @@ void normalGridConstructionAndEvaluation() {
         VSS_CHECK(logMatches(value.value().log_tails.log_cdf, expectedLogCdf));
         VSS_CHECK(logMatches(value.value().log_tails.log_survival,
                              expectedLogSurvival));
+        if (z == 40.0) {
+          const Scalar independentMillsLogTail =
+              normalLogSurvivalMillsApproximation(z);
+          VSS_CHECK(std::abs(independentMillsLogTail - logTail) <= 2.0e-11);
+          VSS_CHECK(std::abs(value.value().log_tails.log_survival -
+                             independentMillsLogTail) <= 2.0e-9);
+        }
       }
     }
   }
@@ -584,9 +608,12 @@ void studentTGridConstructionAndEvaluation() {
               logMatches(value.value().log_tails.log_cdf, expectedLogCdf));
           VSS_CHECK(logMatches(value.value().log_tails.log_survival,
                                expectedLogSurvival));
-          if (location == 0.0 && scale == 1.0 && nu <= 2.0 && z > 0.0) {
-            VSS_CHECK(probabilityMatches(value.value().survival,
-                                         independentStudentSurvival(nu, z)));
+          if (location == 0.0 && scale == 1.0 && z > 0.0) {
+            const Scalar independentTail = independentStudentSurvival(nu, z);
+            VSS_CHECK(
+                probabilityMatches(value.value().survival, independentTail));
+            VSS_CHECK(probabilityMatches(independentTail, tail));
+            VSS_CHECK(logMatches(std::log(independentTail), logTail));
           }
         }
       }
