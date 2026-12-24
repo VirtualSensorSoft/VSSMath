@@ -9,6 +9,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <tuple>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
@@ -626,6 +627,55 @@ void complexSvdCutoffNeighborsAndUnitaryCluster() {
   }
 }
 
+void complexSvdSeparatedSpectrumAndCutoff() {
+  auto policy = solvePolicy();
+  policy.rank_abs = 1.0;
+  policy.rank_rel = 0.0;
+  for (const auto& [first, second, rank] :
+       {std::tuple{5.0, 2.0, Index{2U}}, std::tuple{4.0, 1.0, Index{1U}},
+        std::tuple{4.0, 1.0 - 1e-10, Index{1U}},
+        std::tuple{4.0, 1.0 + 1e-10, Index{2U}}}) {
+    const std::array<Complex, 9> matrix{
+        {{first, 0.0}, {}, {}, {}, {second, 0.0}, {}, {}, {}, {}}};
+    const auto result = factorComplexSVD(view(matrix, 3U, 3U, 3U, 1U), policy,
+                                         generousLimits());
+    VSS_CHECK(result);
+    if (!result) {
+      continue;
+    }
+    const auto& svd = result.value();
+    VSS_CHECK(svd.rank == rank && svd.singular.size() == 3U);
+    VSS_CHECK(svd.left.rows == 3U && svd.left.columns == 3U &&
+              svd.right_adjoint.rows == 3U && svd.right_adjoint.columns == 3U);
+    checkNear({svd.singular.at(0U), 0.0}, {first, 0.0});
+    checkNear({svd.singular.at(1U), 0.0}, {second, 0.0});
+    checkNear({svd.singular.at(2U), 0.0}, {});
+    for (Index i = 0U; i < 3U; ++i) {
+      for (Index j = 0U; j < 3U; ++j) {
+        Complex reconstructed{}, leftGram{}, rightGram{}, projector{};
+        for (Index k = 0U; k < 3U; ++k) {
+          reconstructed += svd.left.values.view()[i * 3U + k] *
+                           svd.singular.at(k) *
+                           svd.right_adjoint.values.view()[k * 3U + j];
+          leftGram += std::conj(svd.left.values.view()[k * 3U + i]) *
+                      svd.left.values.view()[k * 3U + j];
+          rightGram += svd.right_adjoint.values.view()[i * 3U + k] *
+                       std::conj(svd.right_adjoint.values.view()[j * 3U + k]);
+          if (k < rank) {
+            projector += svd.left.values.view()[i * 3U + k] *
+                         std::conj(svd.left.values.view()[j * 3U + k]);
+          }
+        }
+        checkNear(reconstructed, matrix.at(i * 3U + j), 1e-12);
+        checkNear(leftGram, i == j ? Complex{1.0, 0.0} : Complex{}, 1e-12);
+        checkNear(rightGram, i == j ? Complex{1.0, 0.0} : Complex{}, 1e-12);
+        checkNear(projector, i == j && i < rank ? Complex{1.0, 0.0} : Complex{},
+                  1e-12);
+      }
+    }
+  }
+}
+
 void complexAlgorithmsHandleDeterministicDenseRegimes() {
   std::array<Complex, 25U> hermitian{};
   for (Index row = 0U; row < 5U; ++row) {
@@ -689,6 +739,7 @@ int main() try {
   hermitianEigenUsesComplexPhaseAndChecksAdmissionSeparately();
   complexSvdReconstructsRankOneTallAndWideMatrices();
   complexSvdCutoffNeighborsAndUnitaryCluster();
+  complexSvdSeparatedSpectrumAndCutoff();
   complexAlgorithmsHandleDeterministicDenseRegimes();
   return 0;
 } catch (const std::exception& error) {
