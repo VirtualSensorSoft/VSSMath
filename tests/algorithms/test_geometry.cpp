@@ -524,6 +524,34 @@ void circularAndAffineValues() {
       ConstVectorView::create(opposite, 2U).value(), unit, 360.0, limits);
   VSS_CHECK(antipodal && !antipodal.value().direction);
 
+  // The opposite half-turn pairs cancel their sine components. With weights
+  // [2,1,1,w], the normalized resultant is w/(4+w).
+  const std::array<Scalar, 4U> boundaryAngles{0.0, 180.0, -180.0, 0.0};
+  const Scalar threshold = 32.0 * std::numeric_limits<Scalar>::epsilon();
+  for (const Scalar target : {0.5 * threshold, threshold, 2.0 * threshold}) {
+    std::array<Scalar, 4U> boundaryWeights{2.0, 1.0, 1.0,
+                                           4.0 * target / (1.0 - target)};
+    const WeightSpec weights{
+        .rule = WeightRule::empirical,
+        .rowWeights = ConstVectorView::create(boundaryWeights, 4U).value(),
+        .componentWeights = std::nullopt,
+        .frequencyCounts = {}};
+    const auto boundary =
+        circularStatistics(ConstVectorView::create(boundaryAngles, 4U).value(),
+                           weights, 360.0, limits);
+    VSS_CHECK(boundary);
+    VSS_CHECK(boundary.value().resultant_length == target);
+    if (target <= threshold) {
+      VSS_CHECK(!boundary.value().direction);
+      VSS_CHECK(boundary.value().diagnostics.warnings.view().size() == 1U &&
+                boundary.value().diagnostics.warnings.view()[0U] ==
+                    ErrorCode::IllConditioned);
+    } else {
+      VSS_CHECK(boundary.value().direction.has_value());
+      VSS_CHECK(boundary.value().diagnostics.warnings.view().empty());
+    }
+  }
+
   std::array<Extent, 1U> shapeDims{2U};
   const auto shape = TensorShape::create(shapeDims);
   auto tensor = Tensor::create(shape.value(), 0.0, TensorLimits(8U));

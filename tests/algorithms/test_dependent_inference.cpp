@@ -591,6 +591,38 @@ void neweyWestDistinguishesKnownAndEstimatedCentersAndAcceptsShiftArithmetic() {
   }
 }
 
+void neweyWestChecksOrderedLevelShiftWindowsWithoutCoverageClaims() {
+  const Matrix shifted =
+      matrix({{0.0}, {0.0}, {0.0}, {0.0}, {4.0}, {4.0}, {4.0}, {4.0}});
+  struct Window {
+    Index start;
+    Scalar mean;
+    Scalar lag_one_covariance;
+  };
+  // First half, second half, crossing, then ending at the first shifted row.
+  // These are finite-window descriptions. No stationary coverage is certified.
+  constexpr std::array<Window, 4> windows{{
+      {.start = 0U, .mean = 0.0, .lag_one_covariance = 0.0},
+      {.start = 4U, .mean = 4.0, .lag_one_covariance = 0.0},
+      {.start = 2U, .mean = 2.0, .lag_one_covariance = 5.0},
+      {.start = 1U, .mean = 1.0, .lag_one_covariance = 2.75},
+  }};
+  for (const Window& window : windows) {
+    Matrix rows(4U, 1U);
+    Scalar sum = 0.0;
+    for (Index row = 0U; row < rows.rows(); ++row) {
+      rows.at(row, 0U) = shifted.at(window.start + row, 0U);
+      sum += rows.at(row, 0U);
+    }
+    checkNear(sum / static_cast<Scalar>(rows.rows()), window.mean);
+    const auto covariance =
+        neweyWest(sample(rows), 1U, CenterRule::estimated, ample());
+    VSS_CHECK(covariance);
+    checkNear(covariance.value().covariance.at(0U, 0U),
+              window.lag_one_covariance);
+  }
+}
+
 void neweyWestRejectsInvalidLagMaskAndInsufficientLimits() {
   const Matrix rows = matrix({{1.0}, {2.0}, {3.0}});
   auto result = neweyWest(sample(rows), 3U, CenterRule::estimated, ample());
@@ -762,6 +794,7 @@ int main() {
   neweyWestMatchesScalarAndJointBartlettSums();
   neweyWestMatchesIndependentLagPairFormulaAcrossLags();
   neweyWestDistinguishesKnownAndEstimatedCentersAndAcceptsShiftArithmetic();
+  neweyWestChecksOrderedLevelShiftWindowsWithoutCoverageClaims();
   neweyWestRejectsInvalidLagMaskAndInsufficientLimits();
   neweyWestValidatesFiniteValuesAndPreservesTensorCoordinateShape();
   centeredKnownErrorCorrectionMatchesIndependentAndSharedErrors();
