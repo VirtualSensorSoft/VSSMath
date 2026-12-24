@@ -7,6 +7,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -2054,6 +2055,72 @@ int main() {
                        1.0e-12 &&
                    installedSummary.value().quantiles.at(0U, 1U) == 2.0,
                "installed weighted descriptive summary API failed")) {
+    return 1;
+  }
+
+  using ApplyAffine =
+      Result<Tensor> (*)(const Tensor&, ConstMatrixView, ConstVectorView,
+                         std::span<const Extent>, Limits);
+  using TransformMoments =
+      Result<MomentEstimate> (*)(const MomentEstimate&, ConstMatrixView,
+                                 ConstVectorView, const MomentRequest&, Limits);
+  static_assert(std::is_same_v<decltype(&applyAffine), ApplyAffine>);
+  static_assert(std::is_same_v<decltype(&transformMoments), TransformMoments>);
+  constexpr Limits affineAnchorLimits{65536U, 16U * 1024U * 1024U, 64U};
+  const std::array<Extent, 1U> affineShape{1U};
+  const auto affineTensorShape = TensorShape::create(affineShape);
+  if (!require(affineTensorShape.hasValue(), "installed affine shape failed")) {
+    return 1;
+  }
+  const auto affineValue =
+      Tensor::create(affineTensorShape.value(), 3.0, TensorLimits(1U));
+  if (!require(affineValue.hasValue(), "installed affine tensor failed")) {
+    return 1;
+  }
+  const Matrix affineGain(1U, 1U, 2.0);
+  const Vector affineOffset(1U, 4.0);
+  const auto affineMapped =
+      applyAffine(affineValue.value(), affineGain.view(), affineOffset.view(),
+                  affineShape, affineAnchorLimits);
+  static_assert(std::is_same_v<decltype(affineMapped), const Result<Tensor>>);
+  if (!require(affineMapped.hasValue() &&
+                   affineMapped.value().data()[0U] == 10.0,
+               "installed affine value anchor failed")) {
+    return 1;
+  }
+
+  Matrix affineRows(3U, 1U);
+  affineRows.at(0U, 0U) = -1.0;
+  affineRows.at(1U, 0U) = 0.0;
+  affineRows.at(2U, 0U) = 1.0;
+  const SampleView affineSample{affineRows.view(), {}, {}};
+  const statistics::MomentRequest affineRequest{
+      .orders = 0x02U,
+      .representation = statistics::MomentRepresentation::dense,
+      .selected = {},
+      .contraction = std::nullopt};
+  const auto affineSource = statistics::estimateCentralMoments(
+      affineSample, noSummaryWeights, statistics::CenterSpec{}, affineRequest,
+      affineAnchorLimits);
+  if (!require(affineSource.hasValue(), "installed affine source failed")) {
+    return 1;
+  }
+  const auto affineMoments =
+      transformMoments(affineSource.value(), affineGain.view(),
+                       affineOffset.view(), affineRequest, affineAnchorLimits);
+  static_assert(
+      std::is_same_v<decltype(affineMoments), const Result<MomentEstimate>>);
+  if (!require(
+          affineMoments.hasValue() &&
+              affineMoments.value().population_mean.has_value() &&
+              affineMoments.value().population_mean->size() == 1U &&
+              affineMoments.value().population_mean->at(0U) == 4.0 &&
+              affineMoments.value().terms.view().size() == 1U &&
+              affineMoments.value().terms.view()[0U].order == 2U &&
+              affineMoments.value().terms.view()[0U].values.size() == 1U &&
+              std::abs(affineMoments.value().terms.view()[0U].values.at(0U) -
+                       8.0 / 3.0) < 1.0e-14,
+          "installed affine mean or covariance anchor failed")) {
     return 1;
   }
 
