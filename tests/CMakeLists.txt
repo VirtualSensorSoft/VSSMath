@@ -623,3 +623,7 @@ vss_math_add_algorithm_test(test_scalar_support_endpoints
 vss_math_add_algorithm_test(test_composite_limits
                              algorithms/test_composite_limits.cpp
                              math.probability.composite_limits)
+
+vss_math_add_algorithm_test(test_scalar_moment_anchors
+                             algorithms/test_scalar_moment_anchors.cpp
+                             math.probability.scalar_moment_anchors)

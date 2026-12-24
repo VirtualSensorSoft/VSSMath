@@ -1,0 +1,63 @@
+#include "Test.hpp"
+
+#include <array>
+#include <cmath>
+#include <numbers>
+#include <optional>
+#include <vss/math/Core.hpp>
+#include <vss/math/Limits.hpp>
+#include <vss/math/ProbabilityPolicy.hpp>
+#include <vss/math/Result.hpp>
+#include <vss/math/probability/Distribution.hpp>
+#include <vss/math/probability/DistributionMoments.hpp>
+
+namespace {
+using namespace vss::math;
+using namespace vss::math::probability;
+
+constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
+                                                 .rel = 1.0e-13,
+                                                 .max_iterations = 1000U,
+                                                 .max_evaluations = 10000U,
+                                                 .bracket = std::nullopt},
+                                   .max_draws = 10000U,
+                                   .abs_log_error = 2.0e-9};
+constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 1000U};
+
+struct Fixture final {
+  Result<Distribution> law;
+  Scalar mean{};
+  Scalar variance{};
+};
+
+void scalarMomentAnchors() {
+  // Independent closed forms for the specified location, scale and shape.
+  const std::array<Fixture, 6> fixtures{{
+      {.law = normal(2.0, 3.0), .mean = 2.0, .variance = 9.0},
+      {.law = studentT(3.0, 2.0, 2.0), .mean = 2.0, .variance = 12.0},
+      {.law = laplace(2.0, 1.0), .mean = 2.0, .variance = 2.0},
+      {.law = logistic(2.0, 1.0),
+       .mean = 2.0,
+       .variance = std::numbers::pi * std::numbers::pi / 3.0},
+      {.law = probability::gamma(2.0, 3.0), .mean = 6.0, .variance = 18.0},
+      {.law = beta(2.0, 3.0), .mean = 2.0 / 5.0, .variance = 1.0 / 25.0},
+  }};
+  for (const auto& fixture : fixtures) {
+    VSS_CHECK(fixture.law);
+    if (!fixture.law) {
+      continue;
+    }
+    const auto center = mean(fixture.law.value(), policy, limits);
+    const auto spread = variance(fixture.law.value(), policy, limits);
+    VSS_CHECK(center && spread);
+    if (center && spread) {
+      VSS_CHECK(std::abs(center.value() - fixture.mean) <=
+                2.0e-13 * std::abs(fixture.mean));
+      VSS_CHECK(std::abs(spread.value() - fixture.variance) <=
+                2.0e-13 * std::abs(fixture.variance));
+    }
+  }
+}
+} // namespace
+
+int main() { scalarMomentAnchors(); }
