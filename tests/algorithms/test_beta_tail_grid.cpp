@@ -11,8 +11,13 @@ namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
 
-constexpr ProbabilityPolicy policy{
-    {1e-13, 1e-13, 1000U, 10000U, std::nullopt}, 10000U, 2e-9};
+constexpr ProbabilityPolicy policy{.iteration = {.abs = 1e-13,
+                                                 .rel = 1e-13,
+                                                 .max_iterations = 1000U,
+                                                 .max_evaluations = 10000U,
+                                                 .bracket = std::nullopt},
+                                   .max_draws = 10000U,
+                                   .abs_log_error = 2e-9};
 
 void checkGrid() {
   const Scalar infinity = std::numeric_limits<Scalar>::infinity();
@@ -72,7 +77,7 @@ void checkGrid() {
         const Scalar density = e.value().density_or_mass;
         const Scalar rounding =
             2.0 * density * std::abs(std::nextafter(x, 1.0) - x);
-        VSS_CHECK(std::abs(tail - target) <= 2e-9 * target + rounding);
+        VSS_CHECK(std::abs(tail - target) <= (2e-9 * target) + rounding);
       }
     }
   }
