@@ -215,16 +215,18 @@ void complexSolveHandlesMultipleRightHandSidesAndRankPolicy() {
     // Independently evaluate each column's backward residual. The matrix
     // Frobenius norm is sqrt(10); vector norms use the complex modulus.
     for (Index col = 0U; col < 2U; ++col) {
-      double residualSquared = 0.0, xSquared = 0.0, bSquared = 0.0;
+      double residualSquared = 0.0;
+      double xSquared = 0.0;
+      double bSquared = 0.0;
       for (Index row = 0U; row < 2U; ++row) {
-        Complex residual = -rhs[row * 2U + col];
+        Complex residual = -rhs.at(row * 2U + col);
         for (Index k = 0U; k < 2U; ++k) {
-          residual += coefficients[row * 2U + k] *
+          residual += coefficients.at(row * 2U + k) *
                       solution.value().values.view()[k * 2U + col];
         }
         residualSquared += std::norm(residual);
         xSquared += std::norm(solution.value().values.view()[row * 2U + col]);
-        bSquared += std::norm(rhs[row * 2U + col]);
+        bSquared += std::norm(rhs.at(row * 2U + col));
       }
       const double scale = std::sqrt(10.0 * xSquared) + std::sqrt(bSquared);
       VSS_CHECK(scale > 0.0 && std::sqrt(residualSquared) / scale <= 1e-12);
