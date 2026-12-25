@@ -59,6 +59,24 @@ void boundedReferences() {
         VSS_CHECK(q);
         if (q) {
           near(q.value(), lower + width * p);
+          if (p == 0.0 || p == 1.0) {
+            VSS_CHECK(q.value() == (p == 0.0 ? lower : upper));
+            continue;
+          }
+          const Scalar z = (q.value() - lower) / width;
+          VSS_CHECK(std::abs(z - p) <= 2.0e-12);
+          const Scalar logTail = p <= 0.5 ? std::log(z) : std::log1p(-z);
+          const Scalar expected = p <= 0.5 ? std::log(p) : std::log1p(-p);
+          VSS_CHECK(std::abs(logTail - expected) <= 2.0e-9);
+          const auto evaluated =
+              evaluate(uniformLaw.value(), q.value(), policy);
+          VSS_CHECK(evaluated);
+          if (evaluated) {
+            const Scalar actual =
+                p <= 0.5 ? evaluated.value().log_tails.log_cdf
+                         : evaluated.value().log_tails.log_survival;
+            VSS_CHECK(std::abs(actual - expected) <= 2.0e-9);
+          }
         }
       }
       for (const Scalar fraction : {0.0, 0.25, 0.5, 1.0}) {
@@ -109,6 +127,34 @@ void boundedReferences() {
           VSS_CHECK(q);
           if (q) {
             near(q.value(), lower + width * z);
+            if (p == 0.0 || p == 1.0) {
+              VSS_CHECK(q.value() == (p == 0.0 ? lower : upper));
+              continue;
+            }
+            const Scalar actualZ = (q.value() - lower) / width;
+            VSS_CHECK(std::abs(actualZ - z) <= 2.0e-12);
+            // Integrate the triangular density on the appropriate side of
+            // the mode, using log1p for the complementary tail.
+            Scalar logCdf = 0.0;
+            Scalar logSurvival = 0.0;
+            if (actualZ <= fraction && fraction > 0.0) {
+              logCdf = 2.0 * std::log(actualZ) - std::log(fraction);
+              logSurvival = std::log1p(-std::exp(logCdf));
+            } else {
+              logSurvival = 2.0 * std::log1p(-actualZ) - std::log1p(-fraction);
+              logCdf = std::log1p(-std::exp(logSurvival));
+            }
+            const Scalar expected = p <= 0.5 ? std::log(p) : std::log1p(-p);
+            VSS_CHECK(std::abs((p <= 0.5 ? logCdf : logSurvival) - expected) <=
+                      2.0e-9);
+            const auto evaluated = evaluate(law.value(), q.value(), policy);
+            VSS_CHECK(evaluated);
+            if (evaluated) {
+              const Scalar actual =
+                  p <= 0.5 ? evaluated.value().log_tails.log_cdf
+                           : evaluated.value().log_tails.log_survival;
+              VSS_CHECK(std::abs(actual - expected) <= 2.0e-9);
+            }
           }
         }
       }
