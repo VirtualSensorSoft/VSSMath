@@ -163,6 +163,20 @@ void empiricalCdfAndMixtureLogDensity() {
   }
 }
 
+void truncationUnresolvedPositiveMass() {
+  const auto base = normal(0.0, 1.0);
+  VSS_CHECK(base.hasValue());
+  if (!base) {
+    return;
+  }
+  // The interval has positive normal mass, but its endpoint log tails
+  // currently round to the same value.
+  const auto unresolved = truncatedDistribution(
+      base.value(), IntervalSupport{0.0, 1.0e-20, true, true}, policy());
+  VSS_CHECK(!unresolved.hasValue());
+  VSS_CHECK(unresolved.status().code() == ErrorCode::NoConvergence);
+}
+
 void compositeBoundaryContracts() {
   const auto base = normal(0.0, 1.0);
   VSS_CHECK(base.hasValue());
@@ -424,6 +438,7 @@ int main() {
   publicSignatures();
   empiricalCdfAndMixtureLogDensity();
   truncationAndIntervalLikelihoods();
+  truncationUnresolvedPositiveMass();
   compositeBoundaryContracts();
 }
 
