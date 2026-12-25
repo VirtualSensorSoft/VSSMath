@@ -9,6 +9,7 @@
 #include <optional>
 #include <span>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -1180,33 +1181,117 @@ bool verifyInstalledFilteringContracts() {
     return false;
   }
 
-  const Vector times(std::array{0.0, 1.0});
-  Matrix rows(2U, 2U);
-  rows.at(0U, 0U) = 1.0;
-  rows.at(1U, 0U) = 3.0;
-  rows.at(0U, 1U) = 5.0;
-  rows.at(1U, 1U) = 7.0;
-  const Vector targets(std::array{0.5});
+  using Transform = Result<signal::Series> (*)(
+      const SeriesView&, const signal::LinearSeriesSpec&, Limits);
+  static_assert(
+      std::is_same_v<decltype(&signal::linearTransformSeries), Transform>);
+  const Vector times(std::array{0.0, 1.0, 2.0});
+  Matrix rows(3U, 2U);
+  for (Index i = 0U; i < 3U; ++i) {
+    rows.at(i, 0U) = 1.0 + static_cast<Scalar>(i);
+    rows.at(i, 1U) = 6.0 + 2.0 * static_cast<Scalar>(i);
+  }
+  const Vector targets(std::array{0.25, 0.5, 1.75});
+  std::array<Scalar, 2U> firstValues{};
+  Index calls = 0U;
   const linear::LinearMap map{
-      .rows = 1U,
-      .columns = 2U,
+      .rows = 3U,
+      .columns = 3U,
       .apply =
-          [](ConstVectorView channel) {
-            return Result<Vector>::success(
-                Vector{std::array{(channel.at(0U) + channel.at(1U)) * 0.5}});
+          [&](ConstVectorView channel) {
+            if (calls < firstValues.size()) {
+              firstValues.at(calls) = channel.at(0U);
+            }
+            ++calls;
+            return Result<Vector>::success(Vector{
+                std::array{0.75 * channel.at(0U) + 0.25 * channel.at(1U),
+                           0.5 * (channel.at(0U) + channel.at(1U)),
+                           0.25 * channel.at(1U) + 0.75 * channel.at(2U)}});
           },
       .transpose = {}};
   const signal::LinearSeriesSpec transform{map, targets.view()};
-  constexpr Limits transformLimits{
-      .elements = 32U, .bytes = 4096U, .evaluations = 2U};
-  const auto transformed = signal::linearTransformSeries(
-      SeriesView{times.view(), rows.view(), {}, std::nullopt}, transform,
+  constexpr Limits transformLimits{128U, 8192U, 2U};
+  const SeriesView source{times.view(), rows.view(), {}, std::nullopt};
+  const auto transformed =
+      signal::linearTransformSeries(source, transform, transformLimits);
+  if (!require(transformed && calls == 2U && firstValues[0U] == 1.0 &&
+                   firstValues[1U] == 6.0 &&
+                   transformed.value().times.size() == 3U &&
+                   transformed.value().times.at(0U) == 0.25 &&
+                   transformed.value().times.at(1U) == 0.5 &&
+                   transformed.value().times.at(2U) == 1.75 &&
+                   !transformed.value().uniform_step &&
+                   transformed.value().valid.view().size() == 3U &&
+                   transformed.value().valid.view()[1U] == 1U &&
+                   transformed.value().rows.at(0U, 0U) == 1.25 &&
+                   transformed.value().rows.at(1U, 0U) == 1.5 &&
+                   transformed.value().rows.at(2U, 0U) == 2.75 &&
+                   transformed.value().rows.at(0U, 1U) == 6.5 &&
+                   transformed.value().rows.at(1U, 1U) == 7.0 &&
+                   transformed.value().rows.at(2U, 1U) == 9.5,
+               "installed linear series target grid failed")) {
+    return false;
+  }
+
+  calls = 0U;
+  const std::array<std::uint8_t, 3U> valid{1U, 0U, 1U};
+  const SeriesView missing{times.view(), rows.view(), valid, std::nullopt};
+  if (!requireError(
+          signal::linearTransformSeries(missing, transform, transformLimits),
+          ErrorCode::InvalidDomain, "installed series mask failed") ||
+      !requireError(signal::linearTransformSeries(source, transform,
+                                                  Limits{128U, 8192U, 0U}),
+                    ErrorCode::ResourceLimit,
+                    "installed series limit failed") ||
+      !require(calls == 0U, "installed series preflight invoked callback")) {
+    return false;
+  }
+  auto failureMap = map;
+  failureMap.apply = [&](ConstVectorView) {
+    ++calls;
+    return calls == 2U
+               ? Result<Vector>::failure(ErrorCode::InvalidDomain, "sentinel")
+               : Result<Vector>::success(Vector{std::array{1.0, 2.0, 3.0}});
+  };
+  const auto failed = signal::linearTransformSeries(
+      source, signal::LinearSeriesSpec{failureMap, targets.view()},
       transformLimits);
-  return require(transformed.hasValue() &&
-                     transformed.value().times.at(0U) == 0.5 &&
-                     transformed.value().rows.at(0U, 0U) == 2.0 &&
-                     transformed.value().rows.at(0U, 1U) == 6.0,
-                 "installed linear series transform API failed");
+  if (!requireError(failed, ErrorCode::InvalidDomain,
+                    "installed series callback error failed") ||
+      !require(calls == 2U && failed.status().message() == "sentinel",
+               "installed series callback error propagation failed")) {
+    return false;
+  }
+  failureMap.apply = [](ConstVectorView) -> Result<Vector> {
+    throw std::runtime_error("callback failure");
+  };
+  if (!requireError(
+          signal::linearTransformSeries(
+              source, signal::LinearSeriesSpec{failureMap, targets.view()},
+              transformLimits),
+          ErrorCode::CallbackFailure, "installed series exception failed")) {
+    return false;
+  }
+  failureMap.apply = [](ConstVectorView) {
+    return Result<Vector>::success(Vector{std::array{1.0}});
+  };
+  if (!requireError(
+          signal::linearTransformSeries(
+              source, signal::LinearSeriesSpec{failureMap, targets.view()},
+              transformLimits),
+          ErrorCode::DimensionMismatch, "installed series shape failed")) {
+    return false;
+  }
+  failureMap.apply = [](ConstVectorView) {
+    return Result<Vector>::success(
+        Vector{std::array{1.0, std::numeric_limits<Scalar>::infinity(), 3.0}});
+  };
+  return requireError(signal::linearTransformSeries(
+                          source,
+                          signal::LinearSeriesSpec{failureMap, targets.view()},
+                          transformLimits),
+                      ErrorCode::NonFiniteInput,
+                      "installed series callback finite check failed");
 }
 
 } // namespace
