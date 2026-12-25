@@ -25,6 +25,27 @@ constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                    .abs_log_error = 2.0e-9};
 constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
 
+void empiricalPointMoments() {
+  constexpr std::array<Scalar, 1> observations{3.0};
+  constexpr std::array<Scalar, 1> masses{1.0};
+  const auto values =
+      ConstVectorView::create(observations, observations.size());
+  const auto weights = ConstVectorView::create(masses, masses.size());
+  VSS_CHECK(values && weights);
+  if (!values || !weights) {
+    return;
+  }
+  const auto law = empirical(values.value(), weights.value(), limits);
+  VSS_CHECK(law);
+  if (!law) {
+    return;
+  }
+  const auto center = mean(law.value(), policy, limits);
+  const auto spread = variance(law.value(), policy, limits);
+  VSS_CHECK(center && center.value() == 3.0);
+  VSS_CHECK(spread && spread.value() == 0.0);
+}
+
 void empiricalVariance() {
   constexpr std::array<Scalar, 2> observations{0.0, 2.0};
   constexpr std::array<Scalar, 2> masses{1.0, 3.0};
@@ -128,6 +149,7 @@ void pointAndConvolutionMoments() {
 } // namespace
 
 int main() {
+  empiricalPointMoments();
   empiricalVariance();
   mixtureMoments();
   pointAndConvolutionMoments();
