@@ -749,6 +749,54 @@ void complexSvdSeparatedSpectrumAndCutoff() {
   }
 }
 
+void diagonalTiedSingularValuesHaveNonuniqueRankOneApproximations() {
+  const std::array<Complex, 9> diagonal{
+      {{3.0, 0.0}, {}, {}, {}, {3.0, 0.0}, {}, {}, {}, {1.0, 0.0}}};
+  auto policy = solvePolicy();
+  policy.rank_abs = 2.0;
+  policy.rank_rel = 0.0;
+  const auto svd = factorComplexSVD(view(diagonal, 3U, 3U, 3U, 1U), policy,
+                                    generousLimits());
+  VSS_CHECK(svd);
+  if (!svd) {
+    return;
+  }
+  const auto& factors = svd.value();
+  VSS_CHECK(factors.rank == 2U);
+  VSS_CHECK(factors.singular.size() == 3U);
+  if (factors.singular.size() != 3U) {
+    return;
+  }
+  checkNear({factors.singular.at(0U), 0.0}, {3.0, 0.0}, 1e-12);
+  checkNear({factors.singular.at(1U), 0.0}, {3.0, 0.0}, 1e-12);
+  checkNear({factors.singular.at(2U), 0.0}, {1.0, 0.0}, 1e-12);
+
+  // The tied leading singular values admit distinct optimal rank-one terms.
+  // Compare errors and reconstruction without choosing a unique projector.
+  double firstError = 0.0;
+  double secondError = 0.0;
+  double difference = 0.0;
+  for (Index i = 0U; i < 3U; ++i) {
+    for (Index j = 0U; j < 3U; ++j) {
+      const auto term = [&](Index k) {
+        return factors.left.values.view()[(i * 3U) + k] *
+               factors.singular.at(k) *
+               factors.right_adjoint.values.view()[(k * 3U) + j];
+      };
+      const Complex first = term(0U);
+      const Complex second = term(1U);
+      const Complex expected = diagonal.at((i * 3U) + j);
+      firstError += std::norm(expected - first);
+      secondError += std::norm(expected - second);
+      difference += std::norm(first - second);
+      checkNear(first + second + term(2U), expected, 1e-12);
+    }
+  }
+  checkNear({firstError, 0.0}, {10.0, 0.0}, 1e-12);
+  checkNear({secondError, 0.0}, {10.0, 0.0}, 1e-12);
+  checkNear({difference, 0.0}, {18.0, 0.0}, 1e-12);
+}
+
 void complexClusterSubspacesHaveInvariantCertificates() {
   const std::array<Complex, 6> rankOne{
       {{1.0, 0.0}, {0.0, 1.0}, {}, {2.0, 0.0}, {0.0, 2.0}, {}}};
@@ -1017,6 +1065,7 @@ int main() try {
   complexSvdReconstructsRankOneTallAndWideMatrices();
   complexSvdCutoffNeighborsAndUnitaryCluster();
   complexSvdSeparatedSpectrumAndCutoff();
+  diagonalTiedSingularValuesHaveNonuniqueRankOneApproximations();
   complexClusterSubspacesHaveInvariantCertificates();
   complexRankDeficientAndHermitianCertificates();
   complexAlgorithmsHandleDeterministicDenseRegimes();
