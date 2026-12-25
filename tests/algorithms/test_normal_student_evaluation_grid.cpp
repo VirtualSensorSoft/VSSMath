@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdlib>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -144,7 +146,12 @@ void quantileGrid() {
             continue;
           }
           const Scalar tail = std::min(p, 1 - p);
-          const Index index = tail < 0.001 ? 2U : tail < 0.1 ? 1U : 0U;
+          Index index = 0U;
+          if (tail < 0.001) {
+            index = 2U;
+          } else if (tail < 0.1) {
+            index = 1U;
+          }
           const Scalar magnitude = quantileMagnitudes.at(n).at(index);
           const Scalar expected = p < 0.5 ? -magnitude : magnitude;
           const Scalar logDensity =
@@ -172,7 +179,12 @@ void quantileGrid() {
 } // namespace
 
 int main() {
-  evaluateGrid();
-  endpoints();
-  quantileGrid();
+  try {
+    evaluateGrid();
+    endpoints();
+    quantileGrid();
+  } catch (...) {
+    return EXIT_FAILURE;
+  }
+  return EXIT_SUCCESS;
 }
