@@ -133,7 +133,51 @@ void empiricalCovarianceModesRetainTheirSupportRules() {
                                        .valid = disjointMask},
                             pairwisePolicy, ample());
   VSS_CHECK(pairwise.hasValue());
-  VSS_CHECK(pairwise.value().diagnostics.tuple_support.view().size() == 6U);
+  if (!pairwise) {
+    return;
+  }
+  // Each pair uses its own observed rows. The diagonal supports are
+  // {0,1,2,3}, {0,1,4,5}, {2,3,4,5}; off-diagonals use {0,1},
+  // {2,3}, and {4,5}, respectively.
+  // Pair-specific centering on those row sets gives these exact dyadic
+  // covariances, including the negative final cross term.
+  constexpr std::array<std::array<Scalar, 3U>, 3U> expectedCovariance{
+      {{{0.25, 0.25, 0.25}}, {{0.25, 0.25, -0.25}}, {{0.25, -0.25, 0.25}}}};
+  for (Index i = 0U; i < 3U; ++i) {
+    for (Index j = 0U; j < 3U; ++j) {
+      VSS_CHECK(pairwise.value().value.at(i, j) ==
+                expectedCovariance.at(i).at(j));
+    }
+  }
+  const auto& diagnostics = pairwise.value().diagnostics;
+  const auto tuples = diagnostics.tuple_support.view();
+  constexpr std::array<std::array<Index, 2U>, 6U> expectedTuples{
+      {{{0U, 0U}}, {{0U, 1U}}, {{0U, 2U}}, {{1U, 1U}}, {{1U, 2U}}, {{2U, 2U}}}};
+  constexpr std::array<Index, 6U> expectedCounts{4U, 2U, 2U, 4U, 2U, 4U};
+  VSS_CHECK(tuples.size() == expectedTuples.size());
+  if (tuples.size() == expectedTuples.size()) {
+    for (Index i = 0U; i < tuples.size(); ++i) {
+      const auto coordinates = tuples[i].coordinates.view();
+      VSS_CHECK(coordinates.size() == 2U);
+      if (coordinates.size() == 2U) {
+        VSS_CHECK(coordinates[0U] == expectedTuples.at(i).at(0U));
+        VSS_CHECK(coordinates[1U] == expectedTuples.at(i).at(1U));
+      }
+      const auto& support = tuples[i].support;
+      VSS_CHECK(support.input == 6U);
+      VSS_CHECK(support.valid == expectedCounts.at(i));
+      VSS_CHECK(support.positive == expectedCounts.at(i));
+      VSS_CHECK(support.weight_mass ==
+                static_cast<Scalar>(expectedCounts.at(i)));
+      VSS_CHECK(!support.frequency_mass.has_value());
+    }
+  }
+  VSS_CHECK(!diagnostics.global.weight_mass.has_value());
+  VSS_CHECK(!diagnostics.global.squared_weight_mass.has_value());
+  VSS_CHECK(!diagnostics.global.effective_count.has_value());
+  for (const auto& power : diagnostics.global.normalized_weight_powers) {
+    VSS_CHECK(!power.has_value());
+  }
   bool hasPsdWarning = false;
   for (const ErrorCode warning : pairwise.value().diagnostics.warnings.view()) {
     hasPsdWarning =
@@ -223,6 +267,8 @@ void gaussianEmRequiresIdentifiableConvergedModel() {
                                        .observation_shape = {},
                                        .valid = separatedMask},
                             policy, ample());
+  // An unidentifiable model is fatal and publishes no estimate, unlike
+  // the defined pairwise covariance with its nonfatal PSD warning.
   VSS_CHECK(!unidentifiable.hasValue());
   VSS_CHECK(unidentifiable.status().code() == ErrorCode::RankDeficient);
 
