@@ -68,8 +68,8 @@ void checkGrid() {
         for (Index i = 0U; i < d; ++i) {
           for (Index j = 0U; j < d; ++j) {
             Scalar entry = 1.0;
-            if (kind == 0U) {
-              entry = i == j ? 1.0 : 0.0;
+            if (kind == 0U && i != j) {
+              entry = 0.0;
             } else if (kind == 1U && i == j) {
               entry = 2.0;
             }
