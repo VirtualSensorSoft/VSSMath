@@ -287,6 +287,9 @@ vss_math_add_algorithm_test(test_probability_grids
 vss_math_add_algorithm_test(test_empirical_quantiles
                              algorithms/test_empirical_quantiles.cpp
                              math.probability.empirical_quantiles)
+vss_math_add_algorithm_test(test_truncated_normal_moment_grid
+                             algorithms/test_truncated_normal_moment_grid.cpp
+                             math.probability.truncated_normal_moment_grid)
 vss_math_add_algorithm_test(test_truncated_normal
                              algorithms/test_truncated_normal.cpp
                              math.probability.truncated_normal)
