@@ -488,7 +488,10 @@ Result<Estimate<Matrix>> makeEstimate(const SampleView& left,
       .sampling_error = std::nullopt,
       .rank = std::nullopt,
       .algorithm =
-          "scale-normalized compensated two-pass population covariance",
+          policy.normalization == VarianceMode::iid_sample
+              ? "scale-normalized compensated two-pass population covariance "
+                "(IID sample)"
+              : "scale-normalized compensated two-pass population covariance",
       .premises = policy.normalization == VarianceMode::iid_sample
                       ? "independent identically distributed paired rows"
                       : "descriptive finite-population covariance",

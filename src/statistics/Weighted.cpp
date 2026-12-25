@@ -1253,7 +1253,9 @@ frequencyWeightedCovariance(const SampleView& sample,
   }
   auto diagnostics = diagnosticsFor(
       WeightRule::frequency, global, std::move(supports).value(),
-      "checked-count-scaled compensated frequency covariance",
+      mode == VarianceMode::iid_sample
+          ? "checked-count-scaled compensated frequency covariance (IID sample)"
+          : "checked-count-scaled compensated frequency covariance",
       mode == VarianceMode::iid_sample
           ? "complete rows represent replicated IID observations"
           : "descriptive empirical covariance over integer replication counts");
