@@ -861,6 +861,74 @@ void complexClusterSubspacesHaveInvariantCertificates() {
   }
 }
 
+void complexRankDeficientAndHermitianCertificates() {
+  const std::array<Complex, 6> matrix{
+      {{1.0, 0.0}, {0.0, 1.0}, {}, {2.0, 0.0}, {0.0, 2.0}, {}}};
+  for (const double scale : {1e-100, 1.0, 1e100}) {
+    auto scaled = matrix;
+    for (auto& entry : scaled) {
+      entry *= scale;
+    }
+    const auto result = factorComplexSVD(view(scaled, 2U, 3U, 3U, 1U),
+                                         solvePolicy(), generousLimits());
+    VSS_CHECK(result);
+    if (!result) {
+      continue;
+    }
+    const auto& f = result.value();
+    VSS_CHECK(f.rank == 1U && f.left.rows == 2U && f.left.columns == 2U &&
+              f.right_adjoint.rows == 2U && f.right_adjoint.columns == 3U);
+    for (Index i = 0U; i < 2U; ++i) {
+      for (Index j = 0U; j < 2U; ++j) {
+        Complex left{};
+        Complex right{};
+        for (Index k = 0U; k < 2U; ++k) {
+          left += std::conj(f.left.values.view()[k * 2U + i]) *
+                  f.left.values.view()[k * 2U + j];
+        }
+        for (Index k = 0U; k < 3U; ++k) {
+          right += f.right_adjoint.values.view()[i * 3U + k] *
+                   std::conj(f.right_adjoint.values.view()[j * 3U + k]);
+        }
+        const Complex identity = i == j ? Complex{1.0, 0.0} : Complex{};
+        checkNear(left, identity, 1e-12);
+        checkNear(right, identity, 1e-12);
+      }
+    }
+  }
+
+  const std::array<Complex, 4> hermitian{
+      {{3.0, 0.0}, {0.0, 1.0}, {0.0, -1.0}, {-2.0, 0.0}}};
+  const auto eigen = eigenHermitian(view(hermitian, 2U, 2U, 2U, 1U),
+                                    solvePolicy(), generousLimits());
+  VSS_CHECK(eigen);
+  if (!eigen) {
+    return;
+  }
+  const auto& f = eigen.value();
+  for (Index i = 0U; i < 2U; ++i) {
+    double squaredResidual = 0.0;
+    for (Index row = 0U; row < 2U; ++row) {
+      Complex residual =
+          -f.values.at(i) * f.vectors.values.view()[row * 2U + i];
+      for (Index k = 0U; k < 2U; ++k) {
+        residual +=
+            hermitian.at(row * 2U + k) * f.vectors.values.view()[k * 2U + i];
+      }
+      squaredResidual += std::norm(residual);
+    }
+    VSS_CHECK(std::sqrt(squaredResidual) < 1e-12);
+    for (Index j = 0U; j < 2U; ++j) {
+      Complex gram{};
+      for (Index row = 0U; row < 2U; ++row) {
+        gram += std::conj(f.vectors.values.view()[row * 2U + i]) *
+                f.vectors.values.view()[row * 2U + j];
+      }
+      checkNear(gram, i == j ? Complex{1.0, 0.0} : Complex{}, 1e-12);
+    }
+  }
+}
+
 void complexAlgorithmsHandleDeterministicDenseRegimes() {
   std::array<Complex, 25U> hermitian{};
   for (Index row = 0U; row < 5U; ++row) {
@@ -927,6 +995,7 @@ int main() try {
   complexSvdCutoffNeighborsAndUnitaryCluster();
   complexSvdSeparatedSpectrumAndCutoff();
   complexClusterSubspacesHaveInvariantCertificates();
+  complexRankDeficientAndHermitianCertificates();
   complexAlgorithmsHandleDeterministicDenseRegimes();
   return 0;
 } catch (const std::exception& error) {
