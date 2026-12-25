@@ -2908,6 +2908,51 @@ void discreteQuantileBoundaries() {
 } // namespace
 
 namespace {
+void normalAndStudentMomentGrid() {
+  constexpr Limits limits{
+      .elements = 16U, .bytes = 1024U, .evaluations = 1000U};
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  for (const Scalar location : {-2.0, 0.0, 3.0}) {
+    for (const Scalar scale : {0.25, 1.0, 4.0}) {
+      const auto gaussian = normal(location, scale);
+      VSS_CHECK(gaussian);
+      if (gaussian) {
+        const auto m = mean(gaussian.value(), policy(), limits);
+        const auto v = variance(gaussian.value(), policy(), limits);
+        VSS_CHECK(m && v);
+        if (m && v) {
+          VSS_CHECK(m.value() == location);
+          VSS_CHECK(std::abs(v.value() - (scale * scale)) <= 1.0e-13);
+        }
+      }
+      for (const Scalar degrees :
+           {std::nextafter(1.0, 0.0), 1.0, std::nextafter(1.0, infinity),
+            std::nextafter(2.0, 0.0), 2.0, std::nextafter(2.0, infinity), 3.0,
+            4.0, 30.0}) {
+        const auto law = studentT(degrees, location, scale);
+        VSS_CHECK(law);
+        if (!law) {
+          continue;
+        }
+        const auto m = mean(law.value(), policy(), limits);
+        const auto v = variance(law.value(), policy(), limits);
+        if (degrees <= 1.0) {
+          VSS_CHECK(!m && m.status().code() == ErrorCode::InvalidDomain);
+        } else {
+          VSS_CHECK(m && m.value() == location);
+        }
+        if (degrees <= 2.0) {
+          VSS_CHECK(!v && v.status().code() == ErrorCode::InvalidDomain);
+        } else {
+          const long double expected = static_cast<long double>(scale) * scale *
+                                       degrees / (degrees - 2.0L);
+          VSS_CHECK(v && std::abs((v.value() / expected) - 1.0L) < 1.0e-12L);
+        }
+      }
+    }
+  }
+}
+
 void scalarMomentAnchors() {
   constexpr Limits limits{16U, 1024U, 1000U};
   const auto infinity = std::numeric_limits<Scalar>::infinity();
@@ -3013,6 +3058,7 @@ void scalarMomentAnchors() {
 } // namespace
 
 int main() {
+  normalAndStudentMomentGrid();
   scalarMomentAnchors();
   discreteQuantileBoundaries();
   fisherGrid();
