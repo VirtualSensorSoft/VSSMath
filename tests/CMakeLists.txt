@@ -627,6 +627,9 @@ vss_math_add_algorithm_test(test_empirical_variance_grid
                              algorithms/test_empirical_variance_grid.cpp
                              math.probability.empirical_variance_grid)
 
+vss_math_add_algorithm_test(test_composite_evaluation_grid
+                             algorithms/test_composite_evaluation_grid.cpp
+                             math.probability.composite_evaluation_grid)
 vss_math_add_algorithm_test(test_composite_evaluation_contract
                              algorithms/test_composite_evaluation_contract.cpp
                              math.probability.composite_evaluation_contract)
