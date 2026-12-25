@@ -21,7 +21,21 @@ constexpr Index bins = 16U;
 constexpr Index maxExperiments = 4096U;
 constexpr Scalar delta = 0.008444020861;
 constexpr Scalar referenceError = 1.0e-8;
-constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
+enum class Family : std::uint8_t {
+  binomial,
+  bernoulli,
+  poisson,
+  negative_binomial
+};
+struct StreamReference {
+  Family family;
+  Scalar n;
+  Scalar p;
+  std::uint64_t seed;
+  std::array<Index, 4> prefix;
+  std::uint64_t next;
+};
+#include "DiscreteCountStreamReferences.inc"
 constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                                  .rel = 1.0e-13,
                                                  .max_iterations = 1000U,
@@ -32,6 +46,16 @@ constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
 
 constexpr std::size_t supportLimit = 4096U;
 using Mass = std::array<long double, supportLimit + 1U>;
+
+// Independent xoshiro reference words after the full qualification screen.
+constexpr std::array<std::uint64_t, 21> fullScreenNext{
+    0xD40503E2E819EF35ULL, 0xA549C46BFCA438C9ULL, 0xC236D482AC382F16ULL,
+    0x07869F0DD769068EULL, 0x78FCC2007E4C9ABAULL, 0x446E07886964C136ULL,
+    0x1C72E45CFC0F855BULL, 0x41D0B14885671508ULL, 0xA8DDC61637587379ULL,
+    0xD017DE7BA70BD3ADULL, 0xAC7EA30FE934B72DULL, 0x497E72B464E9B5F6ULL,
+    0xDEFD93EAED1B3C40ULL, 0x6F5E4B2E04B4456AULL, 0x525BE2C7A372E8EFULL,
+    0xDFAEA1682B2C3634ULL, 0x44178902712B109CULL, 0x856CDEDB3AF9CACAULL,
+    0xE306D2CE94ED3D73ULL, 0x8958DBAE7EC12F5CULL, 0x8E1854342F8CDE0DULL};
 
 void qualifyCount(const Result<Distribution>& law, Mass& mass,
                   Index experiment) {
@@ -79,9 +103,11 @@ void qualifyCount(const Result<Distribution>& law, Mass& mass,
     }
     expected.at(bin) += mass.at(k);
   }
-  Rng rng(rootSeed + experiment);
-  Rng replay(rootSeed + experiment);
-  Rng expectedState(rootSeed + experiment);
+  // The first 24 references cover binomial and Bernoulli.
+  const auto& stream = streams.at(24U + experiment - 27U);
+  Rng rng(stream.seed);
+  Rng replay(stream.seed);
+  Rng expectedState(stream.seed);
   std::array<Index, bins> counts{};
   for (Index i = 0U; i < sampling_qualification::settings().draws; ++i) {
     const auto value = sample(law.value(), rng, policy);
@@ -96,6 +122,9 @@ void qualifyCount(const Result<Distribution>& law, Mass& mass,
     if (x < 0.0 || x > static_cast<Scalar>(supportLimit) ||
         x != std::floor(x)) {
       return;
+    }
+    if (i < stream.prefix.size()) {
+      VSS_CHECK(x == static_cast<Scalar>(stream.prefix.at(i)));
     }
     std::size_t bin = 0U;
     while (bin < boundaryCount &&
@@ -115,6 +144,9 @@ void qualifyCount(const Result<Distribution>& law, Mass& mass,
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
+  if (sampling_qualification::full()) {
+    VSS_CHECK(next == fullScreenNext.at(experiment - 27U));
+  }
 }
 void qualifyCounts() {
   Index experiment = 27U;
