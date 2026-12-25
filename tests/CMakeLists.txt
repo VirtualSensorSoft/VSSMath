@@ -660,3 +660,7 @@ vss_math_add_algorithm_test(test_scalar_moment_anchors
 vss_math_add_algorithm_test(test_scalar_factory_anchors
                              algorithms/test_scalar_factory_anchors.cpp
                              math.probability.scalar_factory_anchors)
+
+vss_math_add_algorithm_test(test_atomic_scalar_moment_anchors
+                             algorithms/test_atomic_scalar_moment_anchors.cpp
+                             math.probability.atomic_scalar_moment_anchors)
