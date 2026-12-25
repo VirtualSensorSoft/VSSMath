@@ -373,6 +373,61 @@ void jointNormalMomentAnchor() {
   }
 }
 
+void gaussianMomentReductionAndSingularAnchor() {
+  constexpr Limits limits{
+      .elements = 64U, .bytes = 2048U, .evaluations = 1000U};
+  const std::array<Scalar, 1> scalarCenter{2.0};
+  const auto scalarLocation = ConstVectorView::create(scalarCenter, 1U);
+  VSS_CHECK(scalarLocation);
+  if (!scalarLocation) {
+    return;
+  }
+  Matrix scalarScale(1U, 1U, 4.0);
+  const auto scalarLaw = multivariateNormal(
+      scalarLocation.value(), scalarScale.view(), solvePolicy(), limits);
+  VSS_CHECK(scalarLaw);
+  if (scalarLaw) {
+    const auto m = mean(scalarLaw.value(), probabilityPolicy(), limits);
+    const auto c =
+        probability::covariance(scalarLaw.value(), probabilityPolicy(), limits);
+    VSS_CHECK(m && c);
+    if (m && c) {
+      VSS_CHECK(m.value().size() == 1U);
+      VSS_CHECK(c.value().rows() == 1U && c.value().columns() == 1U);
+      VSS_CHECK(m.value().at(0U) == 2.0);
+      VSS_CHECK(c.value().at(0U, 0U) == 4.0);
+    }
+  }
+
+  const std::array<Scalar, 2> singularCenter{1.0, -2.0};
+  const auto singularLocation = ConstVectorView::create(singularCenter, 2U);
+  VSS_CHECK(singularLocation);
+  if (!singularLocation) {
+    return;
+  }
+  const Matrix singularScale(2U, 2U, 1.0);
+  const auto singularLaw = multivariateNormal(
+      singularLocation.value(), singularScale.view(), solvePolicy(), limits);
+  VSS_CHECK(singularLaw);
+  if (singularLaw) {
+    VSS_CHECK(singularLaw.value().supportRank() == 1U);
+    const auto m = mean(singularLaw.value(), probabilityPolicy(), limits);
+    const auto c = probability::covariance(singularLaw.value(),
+                                           probabilityPolicy(), limits);
+    VSS_CHECK(m && c);
+    if (m && c) {
+      VSS_CHECK(m.value().size() == 2U);
+      VSS_CHECK(c.value().rows() == 2U && c.value().columns() == 2U);
+      for (Index i = 0U; i < 2U; ++i) {
+        VSS_CHECK(m.value().at(i) == singularCenter.at(i));
+        for (Index j = 0U; j < 2U; ++j) {
+          VSS_CHECK(std::abs(c.value().at(i, j) - 1.0) < 1.0e-12);
+        }
+      }
+    }
+  }
+}
+
 void jointMomentOutputLimitsAndOrder() {
   const std::array<Scalar, 4> coordinates{4.0, -3.0, 2.0, 1.0};
   const auto location =
@@ -918,6 +973,7 @@ int main() {
   acceptedMultivariateNormalFactoryFixtures();
   multivariateNormalScaleGrid();
   jointNormalMomentAnchor();
+  gaussianMomentReductionAndSingularAnchor();
   jointMomentOutputLimitsAndOrder();
   acceptedMultivariateStudentTFactoryFixtures();
   multivariateStudentScaleGrid();

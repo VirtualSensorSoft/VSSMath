@@ -500,6 +500,44 @@ void structuredActionFailureAndAccuracyCases() {
   VSS_CHECK(ties.value().at(5) == 0.0 && std::signbit(ties.value().at(5)));
 }
 
+void blockRowsRetainExactResultsAfterOverflowingProducts() {
+  // The first two products in each of the first three rows have magnitude
+  // 2^1200 and cancel exactly. The remaining terms are dyadic and their
+  // independently calculated sums are representable in binary64.
+  const Scalar large = std::scalbn(1.0, 800);
+  const Scalar coefficient = std::scalbn(1.0, 400);
+  const Scalar inverse = std::scalbn(1.0, -800);
+  const std::array<Extent, 2U> extents{2U, 2U};
+  const auto tile = [](Index row, Index column, Matrix value) {
+    return linear::MatrixBlock{
+        .block_row = row, .block_column = column, .value = std::move(value)};
+  };
+  const std::array<linear::MatrixBlock, 4U> blocks{{
+      tile(0U, 0U,
+           matrix({{coefficient, -coefficient}, {-coefficient, coefficient}})),
+      tile(0U, 1U, matrix({{3.0, large}, {-5.0, large / 2.0}})),
+      tile(1U, 0U, matrix({{coefficient, -coefficient}, {0.0, 0.0}})),
+      tile(1U, 1U,
+           matrix({{std::scalbn(1.0, -100), std::scalbn(1.0, 700)},
+                   {1.0, -large}})),
+  }};
+  const Vector input(std::array<Scalar, 4U>{large, large, 1.0, inverse});
+  const auto result =
+      linear::apply(linear::BlockMatrix{.row_extents = array(extents),
+                                        .column_extents = array(extents),
+                                        .blocks = array(blocks)},
+                    input.view(), limits());
+  VSS_CHECK(result.hasValue());
+  if (!result) {
+    return;
+  }
+  VSS_CHECK(result.value().size() == 4U);
+  VSS_CHECK(result.value().at(0U) == 4.0);
+  VSS_CHECK(result.value().at(1U) == -4.5);
+  VSS_CHECK(result.value().at(2U) == std::scalbn(1.0, -99));
+  VSS_CHECK(result.value().at(3U) == 0.0);
+}
+
 void exactProjectionCutoffAndSignedZeroPenalty() {
   // VSS-MATH-TRACEABILITY: C113
   const Vector point(std::array{3.0, 4.0});
@@ -814,6 +852,7 @@ int main() try {
   singularBlockSolveKeepsOriginalResidual();
   redundantProjectionAndCallbackFailures();
   structuredActionFailureAndAccuracyCases();
+  blockRowsRetainExactResultsAfterOverflowingProducts();
   exactProjectionCutoffAndSignedZeroPenalty();
   c113RegularizedLeastSquaresPolicyAndCallbackCases();
   c113StructuredSolvesPreserveAllRightHandSidesAndRejectPadding();

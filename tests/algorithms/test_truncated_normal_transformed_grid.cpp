@@ -1,5 +1,6 @@
 #include "Test.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -172,6 +173,22 @@ void transformedTruncatedNormal() {
           VSS_CHECK(tail > 0.0L);
           if (tail > 0.0L) {
             VSS_CHECK(std::abs(std::log(tail) - std::log(target)) <= 2.0e-8L);
+          }
+          // Independently enclose the quantile in standardized coordinates.
+          // Convert the log-tail error allowance to a local coordinate bound.
+          const long double density =
+              std::exp(-0.5L * z * z) /
+              (std::sqrt(2.0L * std::numbers::pi_v<long double>) * normalizer);
+          const long double radius =
+              std::max(1.0e-10L, 4.0e-8L * target / density);
+          const long double lo = std::max(a, z - radius);
+          const long double hi = std::min(b, z + radius);
+          if (p <= 0.5) {
+            VSS_CHECK(mass(a, lo) / normalizer <= p);
+            VSS_CHECK(mass(a, hi) / normalizer >= p);
+          } else {
+            VSS_CHECK(mass(lo, b) / normalizer >= target);
+            VSS_CHECK(mass(hi, b) / normalizer <= target);
           }
         }
       }
