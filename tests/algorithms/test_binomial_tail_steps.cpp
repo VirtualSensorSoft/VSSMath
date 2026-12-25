@@ -6,8 +6,10 @@
 #include <limits>
 #include <optional>
 #include <vss/math/Core.hpp>
+#include <vss/math/Limits.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/probability/Distribution.hpp>
+#include <vss/math/probability/DistributionMoments.hpp>
 
 namespace {
 using namespace vss::math;
@@ -91,18 +93,36 @@ void checkLaw(const Distribution& law, std::uint64_t trials, Scalar p) {
   }
 }
 
+void checkCountMoments(const Distribution& law, std::uint64_t trials,
+                       Scalar p) {
+  constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
+  const auto center = mean(law, policy, limits);
+  const auto spread = variance(law, policy, limits);
+  VSS_CHECK(center && spread);
+  if (!center || !spread) {
+    return;
+  }
+  // Sum of independent Bernoulli indicators, including degenerate endpoints.
+  const long double expectedMean = static_cast<long double>(trials) * p;
+  const long double expectedVariance = expectedMean * (1.0L - p);
+  VSS_CHECK(std::abs(center.value() - expectedMean) <= 1.0e-13L);
+  VSS_CHECK(std::abs(spread.value() - expectedVariance) <= 1.0e-13L);
+}
+
 void discreteTailAndStepGrid() {
   for (const Scalar p : {0.0, 0.25, 0.5, 1.0}) {
     const auto coin = bernoulli(p);
     VSS_CHECK(coin);
     if (coin) {
       checkLaw(coin.value(), 1U, p);
+      checkCountMoments(coin.value(), 1U, p);
     }
     for (const std::uint64_t trials : {0U, 1U, 2U, 16U, 64U}) {
       const auto law = binomial(trials, p);
       VSS_CHECK(law);
       if (law) {
         checkLaw(law.value(), trials, p);
+        checkCountMoments(law.value(), trials, p);
       }
     }
   }
