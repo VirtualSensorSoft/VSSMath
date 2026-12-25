@@ -795,8 +795,41 @@ void interpolationRejectsUnstableBracketsAndPreservesSharedClock() {
   }
 }
 
+void sharedTargetClockPreservesCrossChannelCovariance() {
+  const Vector times{std::array<Scalar, 2U>{0.0, 2.0}};
+  Matrix values(2U, 2U);
+  values.at(1U, 0U) = 2.0;
+  values.at(1U, 1U) = 4.0;
+  const SeriesView series{times.view(), values.view()};
+  const Vector target(1U, 1.0);
+  const auto differential =
+      interpolateTimeDifferential(series, target.view(), {}, ample);
+  VSS_CHECK(differential);
+  if (!differential) {
+    return;
+  }
+  const auto& jacobian = differential.value().jacobian;
+  VSS_CHECK(jacobian.rows() == 2U && jacobian.columns() == 7U);
+  Matrix clockJacobian(2U, 1U);
+  clockJacobian.at(0U, 0U) = jacobian.at(0U, 6U);
+  clockJacobian.at(1U, 0U) = jacobian.at(1U, 6U);
+  close(clockJacobian.at(0U, 0U), 1.0);
+  close(clockJacobian.at(1U, 0U), 2.0);
+  const Matrix clockCovariance(1U, 1U, 0.25);
+  const auto propagated = covariance::propagateCovariance(
+      clockJacobian.view(), clockCovariance.view());
+  VSS_CHECK(propagated);
+  if (propagated) {
+    close(propagated.value().at(0U, 0U), 0.25);
+    close(propagated.value().at(0U, 1U), 0.5);
+    close(propagated.value().at(1U, 0U), 0.5);
+    close(propagated.value().at(1U, 1U), 1.0);
+  }
+}
+
 // NOLINTNEXTLINE(bugprone-exception-escape)
 int main() {
+  sharedTargetClockPreservesCrossChannelCovariance();
   interpolationRejectsUnstableBracketsAndPreservesSharedClock();
   interpolationDifferentialMatchesMidpointContract();
   interpolationDifferentialHandlesBranchesAndChannelLayout();
