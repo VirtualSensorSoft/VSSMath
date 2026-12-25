@@ -163,6 +163,25 @@ void empiricalCdfAndMixtureLogDensity() {
   }
 }
 
+void truncationUnresolvedPositiveMass() {
+  const auto base = normal(0.0, 1.0);
+  VSS_CHECK(base.hasValue());
+  if (!base) {
+    return;
+  }
+  // The interval has positive normal mass, but its endpoint log tails
+  // currently round to the same value.
+  const auto unresolved =
+      truncatedDistribution(base.value(),
+                            IntervalSupport{.lower = 0.0,
+                                            .upper = 1.0e-20,
+                                            .include_lower = true,
+                                            .include_upper = true},
+                            policy());
+  VSS_CHECK(!unresolved.hasValue());
+  VSS_CHECK(unresolved.status().code() == ErrorCode::NoConvergence);
+}
+
 void compositeBoundaryContracts() {
   const auto base = normal(0.0, 1.0);
   VSS_CHECK(base.hasValue());
@@ -171,9 +190,10 @@ void compositeBoundaryContracts() {
   }
   // Retain each nested law so the depth cap is exercised independently of
   // source lifetime. The full-support interval has probability one.
-  const IntervalSupport full{-std::numeric_limits<Scalar>::infinity(),
-                             std::numeric_limits<Scalar>::infinity(), true,
-                             true};
+  const IntervalSupport full{.lower = -std::numeric_limits<Scalar>::infinity(),
+                             .upper = std::numeric_limits<Scalar>::infinity(),
+                             .include_lower = true,
+                             .include_upper = true};
   auto nested = base;
   for (Index depth = 1U; depth < 32U; ++depth) {
     auto next = truncatedDistribution(nested.value(), full, policy());
@@ -424,6 +444,7 @@ int main() {
   publicSignatures();
   empiricalCdfAndMixtureLogDensity();
   truncationAndIntervalLikelihoods();
+  truncationUnresolvedPositiveMass();
   compositeBoundaryContracts();
 }
 
