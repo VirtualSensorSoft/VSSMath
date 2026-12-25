@@ -39,11 +39,11 @@ struct ReplayFixture {
 constexpr ReplayFixture gammaReplay{
     .prefix = {0x40136B966B8C0D00ULL, 0x3FE8C6AEBB2B502AULL,
                0x3FD5DB531850F1D4ULL, 0x3FF811C9D481AD76ULL},
-    .next = 0x0F6BFEDD5972384CULL};
+    .next = 0xB53A5516EF924E30ULL};
 constexpr ReplayFixture chiReplay{
     .prefix = {0x4013362260C277FAULL, 0x3FFBCF08375A22A1ULL,
                0x4005DBAE8445E080ULL, 0x4002EEC3D1BAC1EEULL},
-    .next = 0xE952C7044E0A3FCCULL};
+    .next = 0x1C499405F13047E7ULL};
 constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                                  .rel = 1.0e-13,
                                                  .max_iterations = 1000U,
@@ -140,7 +140,7 @@ void qualify(const Result<Distribution>& law, Index shapeIndex, Scalar scale,
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
-  if (fixture != nullptr && sampling_qualification::settings().draws == 4096U) {
+  if (fixture != nullptr && sampling_qualification::full()) {
     VSS_CHECK(next == fixture->next);
   }
 }
