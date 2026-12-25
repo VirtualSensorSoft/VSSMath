@@ -47,7 +47,6 @@ void empiricalVariance() {
   }
 }
 
-
 void mixtureMoments() {
   constexpr std::array<Scalar, 2> observations{0.0, 2.0};
   constexpr std::array<Scalar, 1> unitMass{1.0};
