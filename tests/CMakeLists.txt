@@ -600,6 +600,9 @@ vss_math_add_algorithm_test(test_bounded_streams
 set_tests_properties(math.probability.bounded.canonical_streams
                      PROPERTIES LABELS "statistical-qualification;ci-extended")
 
+vss_math_add_algorithm_test(test_laplace_sampling_boundaries
+                             algorithms/test_laplace_sampling_boundaries.cpp
+                             math.probability.laplace.sampling_boundaries)
 vss_math_add_algorithm_test(test_location_scale_streams
                              algorithms/test_location_scale_streams.cpp
                              math.probability.location_scale.canonical_streams)
