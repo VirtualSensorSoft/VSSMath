@@ -1,4 +1,4 @@
-"""Generate P07 joint-grid seeds and continuation words independently.
+"""Generate joint-grid seeds and continuation words independently.
 
 Parameters are a uint64 dimension followed by binary64 location and row-major
 scale (plus degrees of freedom for Student t). Empirical parameters are uint64
