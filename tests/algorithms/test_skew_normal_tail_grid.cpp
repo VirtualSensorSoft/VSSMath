@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <vss/math/Core.hpp>
@@ -74,6 +75,29 @@ void skewNormalTails() {
         }
         const auto& ref = references.at(i).at(j);
         const Scalar expectedDensity = ref.logDensity - std::log(scale);
+        // The reference log tails remain informative after the scalar
+        // probability underflows. Check both representations independently.
+        const Scalar expectedCdf = std::exp(ref.logCdf);
+        const Scalar expectedSurvival = 1.0 - expectedCdf;
+        const Scalar expectedLogSurvival = std::log1p(-expectedCdf);
+        const auto matches = [](Scalar actual, Scalar expected) {
+          return std::abs(actual - expected) <=
+                 (3.0e-9 * expected) +
+                     (4.0 * std::numeric_limits<Scalar>::denorm_min());
+        };
+        VSS_CHECK(lower.value().on_support && upper.value().on_support);
+        VSS_CHECK(
+            matches(lower.value().density_or_mass, std::exp(expectedDensity)));
+        VSS_CHECK(
+            matches(upper.value().density_or_mass, std::exp(expectedDensity)));
+        VSS_CHECK(matches(lower.value().cdf, expectedCdf));
+        VSS_CHECK(matches(lower.value().survival, expectedSurvival));
+        VSS_CHECK(matches(upper.value().cdf, expectedSurvival));
+        VSS_CHECK(matches(upper.value().survival, expectedCdf));
+        VSS_CHECK(std::abs(lower.value().log_tails.log_survival -
+                           expectedLogSurvival) <= 2.0e-9);
+        VSS_CHECK(std::abs(upper.value().log_tails.log_cdf -
+                           expectedLogSurvival) <= 2.0e-9);
         VSS_CHECK(std::abs(lower.value().log_density_or_mass -
                            expectedDensity) <= 2.0e-9);
         VSS_CHECK(std::abs(lower.value().log_tails.log_cdf - ref.logCdf) <=
@@ -91,6 +115,11 @@ void skewNormalTails() {
               std::log(twiceNormal - std::exp(ref.logCdf));
           VSS_CHECK(std::abs(favored.value().log_tails.log_cdf -
                              expectedLogCdf) <= 2.0e-9);
+          const Scalar favoredCdf = std::exp(expectedLogCdf);
+          VSS_CHECK(matches(favored.value().cdf, favoredCdf));
+          VSS_CHECK(matches(favored.value().survival, 1.0 - favoredCdf));
+          VSS_CHECK(std::abs(favored.value().log_tails.log_survival -
+                             std::log1p(-favoredCdf)) <= 2.0e-9);
         }
       }
     }

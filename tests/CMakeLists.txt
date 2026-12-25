@@ -354,6 +354,9 @@ vss_math_add_algorithm_test(test_laplace_evaluation_grid
 vss_math_add_algorithm_test(test_lognormal_quantile_tail_grid
                              algorithms/test_lognormal_quantile_tail_grid.cpp
                              math.probability.lognormal_quantile_tail_grid)
+vss_math_add_algorithm_test(test_location_shape_construction
+                             algorithms/test_location_shape_construction.cpp
+                             math.probability.location_shape_construction)
 vss_math_add_algorithm_test(test_positive_family_construction
                              algorithms/test_positive_family_construction.cpp
                              math.probability.positive_family_construction)
