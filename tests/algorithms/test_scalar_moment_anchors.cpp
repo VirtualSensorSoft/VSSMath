@@ -58,6 +58,42 @@ void scalarMomentAnchors() {
     }
   }
 }
+void locationScaleMomentGrids() {
+  for (const Scalar location : {-2.0, 0.0, 3.0}) {
+    for (const Scalar scale : {0.25, 1.0, 4.0}) {
+      const auto laplaceLaw = laplace(location, scale);
+      const auto logisticLaw = logistic(location, scale);
+      VSS_CHECK(laplaceLaw && logisticLaw);
+      if (!laplaceLaw || !logisticLaw) {
+        continue;
+      }
+      const auto laplaceMean = mean(laplaceLaw.value(), policy, limits);
+      const auto laplaceVariance = variance(laplaceLaw.value(), policy, limits);
+      const auto logisticMean = mean(logisticLaw.value(), policy, limits);
+      const auto logisticVariance =
+          variance(logisticLaw.value(), policy, limits);
+      VSS_CHECK(laplaceMean && laplaceVariance && logisticMean &&
+                logisticVariance);
+      if (!laplaceMean || !laplaceVariance || !logisticMean ||
+          !logisticVariance) {
+        continue;
+      }
+      const Scalar expectedLaplace = 2.0 * scale * scale;
+      const Scalar expectedLogistic =
+          std::numbers::pi * std::numbers::pi * scale * scale / 3.0;
+      VSS_CHECK(std::abs(laplaceMean.value() - location) <= 1.0e-13);
+      VSS_CHECK(std::abs(logisticMean.value() - location) <= 1.0e-13);
+      VSS_CHECK(std::abs(laplaceVariance.value() - expectedLaplace) <=
+                2.0e-13 * expectedLaplace);
+      VSS_CHECK(std::abs(logisticVariance.value() - expectedLogistic) <=
+                2.0e-13 * expectedLogistic);
+    }
+  }
+}
+
 } // namespace
 
-int main() { scalarMomentAnchors(); }
+int main() {
+  scalarMomentAnchors();
+  locationScaleMomentGrids();
+}
