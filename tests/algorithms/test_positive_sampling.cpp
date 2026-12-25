@@ -2,6 +2,7 @@
 #include "Test.hpp"
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -20,7 +21,30 @@ constexpr Index bins = 16U;
 constexpr Index maxExperiments = 4096U;
 constexpr Scalar delta = 0.008444020861;
 constexpr Scalar referenceError = 1.0e-8;
-constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
+
+// Domain-separated SHA-256 seeds in parameter-grid order.
+constexpr std::array<std::uint64_t, 21> seeds{
+    0x88D8D12E9F86D53FULL, 0x29B3369C13F1BF63ULL, 0x9447F3DFAC5328D6ULL,
+    0x67A8B2D86B213143ULL, 0xDDDD42618AF33541ULL, 0x31505CD2ED314B04ULL,
+    0x22FEDDADD07734D6ULL, 0x4A6E1FE7F690DB54ULL, 0xC6C5E645379E8768ULL,
+    0x06BB0B67CBB75CB3ULL, 0x1C60B03053856B5FULL, 0x5A67B48229E4DC38ULL,
+    0x8E14AFFD1BFEC0B2ULL, 0xE4E06C1B763330C0ULL, 0x85939EE88B9CA5FCULL,
+    0xC6DE0B1B85985EF6ULL, 0xCADED6C888083E94ULL, 0x49EDC75E6E77F56AULL,
+    0xFF37839E62A43CD4ULL, 0x0098E15AAA6870C2ULL, 0x6E50DF3CE915E0E8ULL};
+
+struct ReplayFixture {
+  std::array<std::uint64_t, 4> prefix;
+  std::uint64_t next;
+};
+constexpr ReplayFixture lognormalReplay{
+    .prefix = {0x3FED1B1F91922000ULL, 0x3FFAABED3A00FC00ULL,
+               0x3FDE81383F560000ULL, 0x4008103B37BA6800ULL},
+    .next = 0x782CB155A45F3581ULL};
+constexpr ReplayFixture weibullReplay{
+    .prefix = {0x3FE52764023D0800ULL, 0x3FE8FF2DE7542000ULL,
+               0x3FE3A58CD7D26000ULL, 0x3FFE58819D1C9800ULL},
+    .next = 0xDE3B4694EE277908ULL};
+
 constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                                  .rel = 1.0e-13,
                                                  .max_iterations = 1000U,
@@ -58,9 +82,16 @@ void qualify(const Result<Distribution>& law, Scalar shape, Scalar scale,
     }
     boundaries.at(j - 1U) = z;
   }
-  Rng rng(rootSeed + experiment);
-  Rng replay(rootSeed + experiment);
-  Rng expectedState(rootSeed + experiment);
+  const auto seed = seeds.at(experiment - 105U);
+  const ReplayFixture* fixture = nullptr;
+  if (experiment == 109U) {
+    fixture = &lognormalReplay;
+  } else if (experiment == 121U) {
+    fixture = &weibullReplay;
+  }
+  Rng rng(seed);
+  Rng replay(seed);
+  Rng expectedState(seed);
   std::array<Index, bins> counts{};
   for (Index i = 0U; i < sampling_qualification::settings().draws; ++i) {
     const auto value = sample(law.value(), rng, policy);
@@ -70,6 +101,9 @@ void qualify(const Result<Distribution>& law, Scalar shape, Scalar scale,
       return;
     }
     const Scalar x = value.value();
+    if (fixture != nullptr && i < fixture->prefix.size()) {
+      VSS_CHECK(std::bit_cast<std::uint64_t>(x) == fixture->prefix.at(i));
+    }
     VSS_CHECK(x == repeated.value() && std::isfinite(x));
     std::size_t bin = 0U;
     while (bin < boundaries.size() && boundaries.at(bin) < x) {
@@ -88,6 +122,9 @@ void qualify(const Result<Distribution>& law, Scalar shape, Scalar scale,
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
+  if (fixture != nullptr && sampling_qualification::settings().draws == 4096U) {
+    VSS_CHECK(next == fixture->next);
+  }
 }
 void qualifyPositive() {
   Index experiment = 105U;
