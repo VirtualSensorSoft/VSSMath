@@ -76,7 +76,6 @@ void laplaceEvaluationGrid() {
   VSS_CHECK(laplace(0.0, -1.0).status().code() == ErrorCode::InvalidDomain);
 }
 
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.laplace.quantile
 void laplaceQuantileGrid() {
   const ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                                .rel = 1.0e-13,
