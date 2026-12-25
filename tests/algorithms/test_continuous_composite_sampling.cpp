@@ -49,6 +49,62 @@ Scalar referenceCdf(Scalar x, Index cell) {
          4.0;
 }
 
+struct CompositeStreamReference {
+  std::uint64_t seed;
+  std::array<Scalar, 4> prefix;
+  std::uint64_t next;
+};
+#include "ContinuousCompositeStreamReferences.inc"
+
+void qualifyCanonicalStream(Index cell, const Distribution& law,
+                            const std::array<Scalar, 15>& boundaries) {
+  const auto& reference = compositeStreams.at(cell - 400U);
+  Rng rng(reference.seed);
+  Rng replay(reference.seed);
+  std::array<Index, bins> counts{};
+  const Index draws = sampling_qualification::full() ? 4096U : 64U;
+  for (Index i = 0U; i < draws; ++i) {
+    const auto value = sample(law, rng, policy);
+    const auto repeated = sample(law, replay, policy);
+    VSS_CHECK(value && repeated);
+    if (!value || !repeated) {
+      return;
+    }
+    const Scalar x = value.value();
+    VSS_CHECK(std::isfinite(x) &&
+              std::bit_cast<std::uint64_t>(x) ==
+                  std::bit_cast<std::uint64_t>(repeated.value()));
+    if (!std::isfinite(x)) {
+      return;
+    }
+    if (i < reference.prefix.size()) {
+      VSS_CHECK(std::abs(x - reference.prefix.at(i)) <=
+                2e-9 * (1.0 + std::abs(reference.prefix.at(i))));
+    }
+    Index bin = 0U;
+    while (bin < boundaries.size() && boundaries.at(bin) < x) {
+      ++bin;
+    }
+    ++counts.at(bin);
+  }
+  const auto next = rng.next();
+  VSS_CHECK(replay.next() == next);
+  if (sampling_qualification::full()) {
+    VSS_CHECK(next == reference.next);
+    // DKW union bound across at most 256 cells, familywise alpha 0.001.
+    const Scalar tolerance =
+        std::sqrt(std::log(512.0 / 0.001) / (2.0 * static_cast<Scalar>(draws)));
+    Index cumulative = 0U;
+    for (Index i = 0U; i < boundaries.size(); ++i) {
+      cumulative += counts.at(i);
+      const Scalar observed =
+          static_cast<Scalar>(cumulative) / static_cast<Scalar>(draws);
+      const Scalar expected = static_cast<Scalar>(i + 1U) / 16.0;
+      VSS_CHECK(std::abs(observed - expected) <= tolerance + referenceError);
+    }
+  }
+}
+
 void qualify(Index cell) {
   const auto left = [cell]() {
     if (cell == 400U) {
@@ -98,6 +154,7 @@ void qualify(Index cell) {
     boundaries.at(i) = (low + high) / 2.0;
     VSS_CHECK(std::abs(referenceCdf(boundaries.at(i), cell) - p) < 1e-14);
   }
+  qualifyCanonicalStream(cell, law.value(), boundaries);
   Rng rng(rootSeed + cell);
   Rng replay = rng;
   Rng expected = rng;
