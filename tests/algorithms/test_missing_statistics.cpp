@@ -145,7 +145,8 @@ void empiricalCovarianceModesRetainTheirSupportRules() {
       {{{0.25, 0.25, 0.25}}, {{0.25, 0.25, -0.25}}, {{0.25, -0.25, 0.25}}}};
   for (Index i = 0U; i < 3U; ++i) {
     for (Index j = 0U; j < 3U; ++j) {
-      VSS_CHECK(pairwise.value().value.at(i, j) == expectedCovariance[i][j]);
+      VSS_CHECK(pairwise.value().value.at(i, j) ==
+                expectedCovariance.at(i).at(j));
     }
   }
   const auto& diagnostics = pairwise.value().diagnostics;
@@ -159,14 +160,15 @@ void empiricalCovarianceModesRetainTheirSupportRules() {
       const auto coordinates = tuples[i].coordinates.view();
       VSS_CHECK(coordinates.size() == 2U);
       if (coordinates.size() == 2U) {
-        VSS_CHECK(coordinates[0U] == expectedTuples[i][0U]);
-        VSS_CHECK(coordinates[1U] == expectedTuples[i][1U]);
+        VSS_CHECK(coordinates[0U] == expectedTuples.at(i).at(0U));
+        VSS_CHECK(coordinates[1U] == expectedTuples.at(i).at(1U));
       }
       const auto& support = tuples[i].support;
       VSS_CHECK(support.input == 6U);
-      VSS_CHECK(support.valid == expectedCounts[i]);
-      VSS_CHECK(support.positive == expectedCounts[i]);
-      VSS_CHECK(support.weight_mass == static_cast<Scalar>(expectedCounts[i]));
+      VSS_CHECK(support.valid == expectedCounts.at(i));
+      VSS_CHECK(support.positive == expectedCounts.at(i));
+      VSS_CHECK(support.weight_mass ==
+                static_cast<Scalar>(expectedCounts.at(i)));
       VSS_CHECK(!support.frequency_mass.has_value());
     }
   }
