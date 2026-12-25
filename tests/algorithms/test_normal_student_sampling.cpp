@@ -20,7 +20,37 @@ constexpr Index bins = 16U;
 constexpr Index maxExperiments = 4096U;
 constexpr Scalar delta = 0.008444020861;
 constexpr Scalar referenceError = 1.0e-8;
-constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
+struct StreamReference {
+  Scalar degrees;
+  Scalar location;
+  Scalar scale;
+  std::uint64_t seed;
+  std::array<Scalar, 4> prefix;
+  std::uint64_t next;
+};
+#include "NormalStudentStreamReferences.inc"
+
+// Independent xoshiro reference words after the full qualification screen.
+constexpr std::array<std::uint64_t, 54> fullScreenNext{
+    0xAD1460EE1CC50FA0ULL, 0x46D1AA76F8C07EB9ULL, 0xD246EF1F2E8E909CULL,
+    0xDB08ED25CC7348EEULL, 0xEE526A27EE5198C7ULL, 0x5CD27680FD59D804ULL,
+    0x09DA5CB87FA346E7ULL, 0xC8C149191A2FBE9CULL, 0x6E2CA62A7BADC695ULL,
+    0x2F15821275DF2B8DULL, 0x90E6B7DBB846C206ULL, 0x9635F0B99EF67297ULL,
+    0x6D8C7D75E6BB4057ULL, 0xAACB66AA53C06DD4ULL, 0x9F47CFC4E27AAC3DULL,
+    0x5812378E0574FA05ULL, 0xEFCC7529AD35937FULL, 0x52967EB757CA3586ULL,
+    0xA64A20B069619AB0ULL, 0xDF9AB1C981EB86CEULL, 0x622A880FB20B3DB9ULL,
+    0xBB5F37FC57B708E6ULL, 0x854497FB408316AEULL, 0x87B3AA8DD3F1C03EULL,
+    0xACFEF40AEC02D986ULL, 0x84B0CEC63826543FULL, 0xBF730BBE591EF66AULL,
+    0xD0DBB93A008C832FULL, 0x78BC29C2182183A5ULL, 0x3BC7DC23B5DBEE7DULL,
+    0x629D50ABE270EB75ULL, 0x6D71E1E12383D199ULL, 0xD48B4D43E124280AULL,
+    0xFED66F91D1C2818DULL, 0x95EE43C884A6EE94ULL, 0x12F8509EC61D6DA3ULL,
+    0x44425BEE548AFBB7ULL, 0xB704D14C29FF2FB1ULL, 0x1B4A140977EE5171ULL,
+    0x48AAE9CEF9E20941ULL, 0x80FF56A2F13951AEULL, 0x44A906406258718DULL,
+    0x35921940FD002C39ULL, 0x29B13A1130E73B79ULL, 0xEDE775B0CF161837ULL,
+    0x91784A97D6A5540AULL, 0x4A3D5B6BDC915F5DULL, 0xE0897AEE8A8650C4ULL,
+    0xE7006C84E79C8A5FULL, 0xA848A0590C794527ULL, 0x27283067DBE7AF62ULL,
+    0xAF2BBC63CC45108CULL, 0xD108AAD773310F28ULL, 0xD99896F08BD64FEEULL};
+
 constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                                  .rel = 1.0e-13,
                                                  .max_iterations = 1000U,
@@ -76,16 +106,18 @@ void qualify(const Result<Distribution>& law, Scalar location, Scalar scale,
   if (!law || experiment >= maxExperiments) {
     return;
   }
-  std::array<Scalar, bins - 1U> boundaries{};
+  std::array<Scalar, bins - 1U> binBoundaries{};
   for (std::size_t j = 1U; j < bins; ++j) {
     const Scalar z =
         nuIndex == 0U ? normalSixteenthQuantiles.at(j - 1U)
                       : studentTSixteenthQuantiles.at(nuIndex - 1U).at(j - 1U);
-    boundaries.at(j - 1U) = location + (scale * z);
+    binBoundaries.at(j - 1U) = location + (scale * z);
   }
-  Rng rng(rootSeed + experiment);
-  Rng replay(rootSeed + experiment);
-  Rng expectedState(rootSeed + experiment);
+  const Index cell = nuIndex * 9U + ((experiment - 161U) / 6U);
+  const auto& stream = streams.at(cell * 4U);
+  Rng rng(stream.seed);
+  Rng replay(stream.seed);
+  Rng expectedState(stream.seed);
   std::array<Index, bins> counts{};
   for (Index i = 0U; i < sampling_qualification::settings().draws; ++i) {
     const auto value = sample(law.value(), rng, policy);
@@ -95,6 +127,10 @@ void qualify(const Result<Distribution>& law, Scalar location, Scalar scale,
       return;
     }
     const Scalar x = value.value();
+    if (i < stream.prefix.size()) {
+      const auto expected = stream.prefix.at(i);
+      VSS_CHECK(std::abs(x - expected) <= 2e-9 * (1.0 + std::abs(expected)));
+    }
     const bool sameBits = std::bit_cast<std::uint64_t>(x) ==
                           std::bit_cast<std::uint64_t>(repeated.value());
     VSS_CHECK(sameBits && std::isfinite(x));
@@ -102,7 +138,7 @@ void qualify(const Result<Distribution>& law, Scalar location, Scalar scale,
       return;
     }
     std::size_t bin = 0U;
-    while (bin < boundaries.size() && boundaries.at(bin) < x) {
+    while (bin < binBoundaries.size() && binBoundaries.at(bin) < x) {
       ++bin;
     }
     ++counts.at(bin);
@@ -124,6 +160,9 @@ void qualify(const Result<Distribution>& law, Scalar location, Scalar scale,
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
+  if (sampling_qualification::full()) {
+    VSS_CHECK(next == fullScreenNext.at(cell));
+  }
 }
 void qualifyNormalStudent(Index cell) {
   constexpr std::array<Scalar, 5> degrees{1.0, 2.0, 3.0, 4.0, 30.0};
