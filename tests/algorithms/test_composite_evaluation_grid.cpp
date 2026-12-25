@@ -136,6 +136,87 @@ void mixtures() {
   }
 }
 
+// Compute the smaller Gaussian tail independently using the Mills-ratio
+// expansion once erfc would lose the tail to underflow.
+Scalar normalLogSmallTail(Scalar z) {
+  if (z < 12.0) {
+    return std::log(0.5 * std::erfc(z / std::numbers::sqrt2));
+  }
+  const Scalar inverseSquare = 1.0 / (z * z);
+  Scalar term = 1.0;
+  Scalar series = 1.0;
+  for (int k = 1; k <= 16; ++k) {
+    term *= (-(static_cast<Scalar>(2 * k) - 1.0)) * inverseSquare;
+    series += term;
+  }
+  return (-0.5 * z * z) - std::log(z) -
+         (0.5 * std::log(2.0 * std::numbers::pi)) + std::log(series);
+}
+
+Scalar normalLogCdf(Scalar z) {
+  const Scalar small = normalLogSmallTail(std::abs(z));
+  return z <= 0.0 ? small : std::log1p(-std::exp(small));
+}
+
+Scalar logSum(Scalar a, Scalar b) {
+  const Scalar larger = std::max(a, b);
+  return larger + std::log1p(std::exp(std::min(a, b) - larger));
+}
+
+void separatedMixtureLogTails() {
+  for (const Scalar scale : {0.25, 1.0, 4.0}) {
+    const auto left = normal(-40.0 * scale, scale);
+    const auto right = normal(40.0 * scale, scale);
+    VSS_CHECK(left && right);
+    if (!left || !right) {
+      continue;
+    }
+    const std::array<WeightedLaw, 2> terms{
+        {{.law = left.value(), .weight = 1.0},
+         {.law = right.value(), .weight = 3.0}}};
+    const auto law = mixture(terms, policy);
+    VSS_CHECK(law);
+    if (!law) {
+      continue;
+    }
+    const Scalar leftWeight = std::log(0.25);
+    const Scalar rightWeight = std::log(0.75);
+    for (const Scalar z : {-80.0, -40.0, -20.0, 0.0, 20.0, 40.0, 80.0}) {
+      const auto actual = evaluate(law.value(), z * scale, policy);
+      VSS_CHECK(actual);
+      if (!actual) {
+        continue;
+      }
+      const Scalar a = z + 40.0;
+      const Scalar b = z - 40.0;
+      const Scalar logNormalConstant =
+          -std::log(scale) - (0.5 * std::log(2.0 * std::numbers::pi));
+      const Scalar logDensity =
+          logSum(leftWeight - (0.5 * a * a), rightWeight - (0.5 * b * b)) +
+          logNormalConstant;
+      const Scalar logCdf =
+          logSum(leftWeight + normalLogCdf(a), rightWeight + normalLogCdf(b));
+      const Scalar logSurvival =
+          logSum(leftWeight + normalLogCdf(-a), rightWeight + normalLogCdf(-b));
+      const auto checkLog = [](Scalar observed, Scalar expected) {
+        VSS_CHECK(std::abs(observed - expected) <= 2.0e-9);
+      };
+      checkLog(actual.value().log_density_or_mass, logDensity);
+      checkLog(actual.value().log_tails.log_cdf, logCdf);
+      checkLog(actual.value().log_tails.log_survival, logSurvival);
+      const auto checkProbability = [](Scalar observed, Scalar logExpected) {
+        const Scalar expected = std::exp(logExpected);
+        VSS_CHECK(std::abs(observed - expected) <=
+                  (3.0e-12 * expected) +
+                      std::numeric_limits<Scalar>::denorm_min());
+      };
+      checkProbability(actual.value().density_or_mass, logDensity);
+      checkProbability(actual.value().cdf, logCdf);
+      checkProbability(actual.value().survival, logSurvival);
+    }
+  }
+}
+
 void convolutions() {
   for (const Scalar a : {0.0, 0.25, 0.5, 0.75, 1.0}) {
     for (const Scalar b : {0.0, 0.25, 0.5, 0.75, 1.0}) {
@@ -232,6 +313,7 @@ void convolutions() {
 
 int main() try {
   mixtures();
+  separatedMixtureLogTails();
   convolutions();
 } catch (...) {
   return 1;
