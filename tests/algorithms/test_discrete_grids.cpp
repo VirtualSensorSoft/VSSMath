@@ -5,7 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <optional>
+#include <span>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
@@ -25,6 +27,65 @@ ProbabilityPolicy policy() {
 } // namespace
 
 namespace {
+void checkDiscreteStepTails(const Distribution& law,
+                            std::span<const long double> masses) {
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  const auto checkLog = [](Scalar actual, long double expected) {
+    if (expected == -std::numeric_limits<long double>::infinity()) {
+      VSS_CHECK(std::isinf(actual) && actual < 0.0);
+    } else {
+      VSS_CHECK(std::abs(static_cast<long double>(actual) - expected) <=
+                2.0e-9L);
+    }
+  };
+  for (std::size_t step = 0U; step < masses.size(); ++step) {
+    const Scalar integer = static_cast<Scalar>(step);
+    for (const Scalar x : {std::nextafter(integer, -infinity), integer,
+                           std::nextafter(integer, infinity)}) {
+      long double lower = 0.0L;
+      long double upper = 0.0L;
+      long double mass = 0.0L;
+      for (std::size_t k = 0U; k < masses.size(); ++k) {
+        const Scalar atom = static_cast<Scalar>(k);
+        if (atom <= x) {
+          lower += masses[k];
+        } else {
+          upper += masses[k];
+        }
+        if (atom == x) {
+          mass = masses[k];
+        }
+      }
+      const auto result = evaluate(law, x, policy());
+      VSS_CHECK(result);
+      if (!result) {
+        continue;
+      }
+      const auto& value = result.value();
+      const auto checkProbability = [](Scalar actual, long double expected) {
+        VSS_CHECK(std::abs(static_cast<long double>(actual) - expected) <=
+                  2.0e-11L * expected + 1.0e-300L);
+      };
+      checkProbability(value.density_or_mass, mass);
+      checkProbability(value.cdf, lower);
+      checkProbability(value.survival, upper);
+      const long double negativeInfinity =
+          -std::numeric_limits<long double>::infinity();
+      checkLog(value.log_density_or_mass,
+               mass == 0.0L ? negativeInfinity : std::log(mass));
+      // Sum each tail independently and use the smaller one for log(1-q).
+      const long double logLower =
+          lower <= upper ? (lower == 0.0L ? negativeInfinity : std::log(lower))
+                         : std::log1p(-upper);
+      const long double logUpper =
+          upper <= lower ? (upper == 0.0L ? negativeInfinity : std::log(upper))
+                         : std::log1p(-lower);
+      checkLog(value.log_tails.log_cdf, logLower);
+      checkLog(value.log_tails.log_survival, logUpper);
+    }
+  }
+}
+
 void binomialGrid() {
   constexpr Limits limits{16U, 1024U, 100U};
   const auto invalid = ErrorCode::InvalidDomain;
@@ -56,6 +117,9 @@ void binomialGrid() {
               (1.0L - p);
         }
       }
+      checkDiscreteStepTails(
+          law.value(),
+          std::span{masses}.first(static_cast<std::size_t>(n + 1U)));
       long double cumulative = 0.0L;
       for (std::uint64_t k = 0; k <= n; ++k) {
         const auto mass = masses.at(static_cast<std::size_t>(k));
@@ -143,6 +207,8 @@ void binomialGrid() {
     const auto law = bernoulli(p);
     VSS_CHECK(law.hasValue());
     if (law) {
+      const std::array<long double, 2U> masses{1.0L - p, p};
+      checkDiscreteStepTails(law.value(), masses);
       const auto m = mean(law.value(), policy(), limits);
       const auto v = variance(law.value(), policy(), limits);
       VSS_CHECK(m.hasValue() && v.hasValue());
