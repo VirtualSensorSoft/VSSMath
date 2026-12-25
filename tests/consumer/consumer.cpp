@@ -783,6 +783,131 @@ bool verifyWeightedPopulationContracts() {
                  "installed equal-mass effective sample count is incorrect");
 }
 
+bool verifyInstalledGroupedDiagnosticsAnchors() {
+  using namespace vss::math;
+  using namespace vss::math::statistics;
+  using Grouped = Result<Estimate<Vector>> (*)(
+      const SampleView&, std::span<const Index>, const WeightSpec&,
+      const MomentRequest&, Limits);
+  static_assert(std::is_same_v<decltype(&groupedStatistics), Grouped>);
+  constexpr Limits limits{512U, 65536U, 0U};
+  const MomentRequest request{.orders = 0x01U,
+                              .representation = MomentRepresentation::component,
+                              .selected = {},
+                              .contraction = std::nullopt};
+  Matrix rows(4U, 1U);
+  rows.at(0U, 0U) = 1.0;
+  rows.at(1U, 0U) = 2.0;
+  rows.at(2U, 0U) = 4.0;
+  rows.at(3U, 0U) = 8.0;
+  const std::array<Index, 4U> groups{8U, 3U, 8U, 3U};
+  const Vector weights(std::array{1.0, 1.0, 2.0, 3.0});
+  const WeightSpec weighted{
+      WeightRule::empirical, weights.view(), std::nullopt, {}};
+  const SampleView sample{rows.view(), {}, {}};
+  const auto grouped =
+      groupedStatistics(sample, groups, weighted, request, limits);
+  if (!require(
+          grouped && grouped.value().value.size() == 2U &&
+              grouped.value().value.at(0U) == 6.5 &&
+              grouped.value().value.at(1U) == 3.0 &&
+              !grouped.value().diagnostics.global.weight_mass &&
+              !grouped.value().diagnostics.global.effective_count &&
+              grouped.value().diagnostics.coordinate_support.view().size() ==
+                  2U,
+          "installed grouped diagnostics failed")) {
+    return false;
+  }
+  const auto support = grouped.value().diagnostics.coordinate_support.view();
+  if (!require(support[0U].input == 2U && support[0U].valid == 2U &&
+                   support[0U].weight_mass == 4.0 && support[1U].input == 2U &&
+                   support[1U].valid == 2U && support[1U].weight_mass == 3.0,
+               "installed grouped support failed")) {
+    return false;
+  }
+  const std::array<Index, 2U> wrongGroups{1U, 1U};
+  const std::array<std::uint8_t, 4U> valid{1U, 0U, 1U, 0U};
+  if (!requireError(
+          groupedStatistics(sample, wrongGroups, weighted, request, limits),
+          ErrorCode::DimensionMismatch, "installed group count failed") ||
+      !requireError(groupedStatistics(SampleView{rows.view(), {}, valid},
+                                      groups, weighted, request, limits),
+                    ErrorCode::InsufficientSamples,
+                    "installed empty group failed")) {
+    return false;
+  }
+
+  Matrix scalarRows(3U, 1U);
+  scalarRows.at(0U, 0U) = 1.0;
+  scalarRows.at(1U, 0U) = 4.0;
+  scalarRows.at(2U, 0U) = 100.0;
+  const SampleView scalarSample{scalarRows.view(), {}, {}};
+  const Vector scalarWeights(std::array{1.0, 2.0, 0.0});
+  const auto mean = weightedMean(
+      scalarSample,
+      {WeightRule::empirical, scalarWeights.view(), std::nullopt, {}}, limits);
+  const std::array<std::uint64_t, 3U> frequencies{1U, 2U, 0U};
+  const auto frequency = frequencyWeightedCovariance(
+      scalarSample, frequencies, VarianceMode::empirical, limits);
+  if (!require(mean && mean.value().value.at(0U) == 3.0 && frequency,
+               "installed weighted diagnostics failed")) {
+    return false;
+  }
+  const auto& empirical = mean.value().diagnostics.global;
+  const auto& replicated = frequency.value().diagnostics.global;
+  if (!require(empirical.input == 3U && empirical.valid == 3U &&
+                   empirical.positive == 2U && empirical.weight_mass == 3.0 &&
+                   empirical.squared_weight_mass == 5.0 &&
+                   empirical.normalized_weight_powers[0U] == 5.0 / 9.0 &&
+                   empirical.normalized_weight_powers[1U] == 1.0 / 3.0 &&
+                   empirical.normalized_weight_powers[2U] == 17.0 / 81.0 &&
+                   empirical.effective_count &&
+                   std::abs(*empirical.effective_count - 9.0 / 5.0) < 1.0e-14 &&
+                   !empirical.degrees_of_freedom && replicated.input == 3U &&
+                   replicated.positive == 2U &&
+                   replicated.frequency_mass == 3U &&
+                   replicated.effective_count == 3.0 &&
+                   replicated.normalized_weight_powers[0U] == 1.0 / 3.0 &&
+                   replicated.normalized_weight_powers[1U] == 1.0 / 9.0 &&
+                   replicated.normalized_weight_powers[2U] == 1.0 / 27.0,
+               "installed weighted support semantics failed")) {
+    return false;
+  }
+
+  Matrix pairRows(5U, 3U);
+  const std::array<std::uint8_t, 15U> mask{1U, 1U, 0U, 1U, 0U, 1U, 0U, 1U,
+                                           1U, 1U, 1U, 1U, 1U, 0U, 0U};
+  const MissingPolicy pairwise{.mode = MissingMode::pairwise,
+                               .policy = {},
+                               .minimum_support = 2U,
+                               .initial_mean = std::nullopt,
+                               .initial_covariance = std::nullopt};
+  const auto covariance = covarianceWithMissing(
+      SampleView{pairRows.view(), {}, mask}, pairwise, limits);
+  if (!require(
+          covariance && !covariance.value().diagnostics.global.weight_mass &&
+              covariance.value().diagnostics.tuple_support.view().size() == 6U,
+          "installed pairwise support shape failed")) {
+    return false;
+  }
+  constexpr std::array<Index, 6U> counts{4U, 2U, 2U, 3U, 2U, 3U};
+  constexpr std::array<std::array<Index, 2U>, 6U> coordinates{
+      {{{0U, 0U}}, {{0U, 1U}}, {{0U, 2U}}, {{1U, 1U}}, {{1U, 2U}}, {{2U, 2U}}}};
+  const auto tuples = covariance.value().diagnostics.tuple_support.view();
+  for (Index i = 0U; i < counts.size(); ++i) {
+    const auto actual = tuples[i].coordinates.view();
+    if (!require(tuples[i].support.input == 5U &&
+                     tuples[i].support.valid == counts[i] &&
+                     tuples[i].support.positive == counts[i] &&
+                     actual.size() == 2U && actual[0U] == coordinates[i][0U] &&
+                     actual[1U] == coordinates[i][1U],
+                 "installed pairwise support counts failed")) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool verifyInstalledInnovationStatisticsContract() {
   using namespace vss::math;
   const signal::StateEstimate prior{.state = Vector(1U, 3.0),
@@ -1838,6 +1963,9 @@ int main() {
     return 1;
   }
   if (!verifyWeightedPopulationContracts()) {
+    return 1;
+  }
+  if (!verifyInstalledGroupedDiagnosticsAnchors()) {
     return 1;
   }
   if (!verifyInstalledInnovationStatisticsContract()) {
