@@ -817,15 +817,15 @@ bool verifyInstalledProbabilityAndSamplingContracts() {
     return false;
   }
   const auto median = quantile(truncated.value(), 0.5, policy);
-  if (!require(
-          mixed.hasValue() && logDensity.hasValue() &&
-              std::abs(logDensity.value() +
-                       0.5 * std::log(2.0 * std::numbers::pi)) < 2.0e-12 &&
-              median.hasValue() && std::abs(median.value() - 0.5) < 2.0e-10 &&
-              event.hasValue() &&
-              std::abs(event.value() - std::log(0.5)) < 1.0e-14 &&
-              bin.hasValue(),
-          "installed composite probability APIs failed")) {
+  if (!require(mixed.hasValue() && logDensity.hasValue() &&
+                   std::abs(logDensity.value() +
+                            0.5 * std::log(2.0 * std::numbers::pi)) < 2.0e-12 &&
+                   median.hasValue() &&
+                   std::abs(median.value() - 0.5) < 2.0e-10 &&
+                   event.hasValue() &&
+                   std::abs(event.value() - std::log(0.5)) < 1.0e-14 &&
+                   bin.hasValue(),
+               "installed composite probability APIs failed")) {
     return false;
   }
 
