@@ -5,8 +5,11 @@
 #include <limits>
 #include <optional>
 #include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/probability/Distribution.hpp>
+#include <vss/math/probability/DistributionMoments.hpp>
 
 namespace {
 using namespace vss::math;
@@ -102,11 +105,47 @@ void fisherEvaluation() {
     }
   }
 }
+void fisherMomentThresholds() {
+  constexpr Limits limits{.elements = 16U, .bytes = 1024U, .evaluations = 100U};
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  for (const Scalar d1 : {2.0, 4.0, 8.0}) {
+    for (const Scalar threshold : {2.0, 4.0}) {
+      for (const Scalar d2 : {std::nextafter(threshold, 0.0), threshold,
+                              std::nextafter(threshold, infinity)}) {
+        const auto law = fisherF(d1, d2);
+        VSS_CHECK(law);
+        if (!law) {
+          continue;
+        }
+        const auto m = mean(law.value(), policy, limits);
+        const auto v = variance(law.value(), policy, limits);
+        if (d2 <= 2.0) {
+          VSS_CHECK(!m && m.status().code() == ErrorCode::InvalidDomain);
+        } else {
+          const long double expected =
+              static_cast<long double>(d2) / (d2 - 2.0);
+          VSS_CHECK(m && std::abs((m.value() / expected) - 1.0L) < 1.0e-12L);
+        }
+        if (d2 <= 4.0) {
+          VSS_CHECK(!v && v.status().code() == ErrorCode::InvalidDomain);
+        } else {
+          const long double delta = static_cast<long double>(d2) - 2.0L;
+          const long double expected =
+              2.0L * d2 * d2 * (d1 + static_cast<long double>(d2) - 2.0L) /
+              (d1 * delta * delta * (static_cast<long double>(d2) - 4.0L));
+          VSS_CHECK(v && std::abs((v.value() / expected) - 1.0L) < 1.0e-12L);
+        }
+      }
+    }
+  }
+}
+
 } // namespace
 
 int main() {
   try {
     fisherEvaluation();
+    fisherMomentThresholds();
   } catch (...) {
     return 1;
   }
