@@ -50,6 +50,107 @@ Scalar studentCdf(Scalar x) {
                 std::numbers::pi);
 }
 
+struct RankOneStudentStream {
+  std::uint64_t seed;
+  std::array<Scalar, 4> standard;
+  std::uint64_t next;
+};
+
+// Independent normal and chi-square inverse CDFs with xoshiro continuation
+// after 4096 rank-one Student-t samples (two words per sample).
+constexpr std::array<RankOneStudentStream, 8> studentStreams{{
+    {8312287121633814525ULL,
+     {0.46996692074609536, 0.34671387412462157, -0.80059847768399539,
+      4.18826773646839},
+     7517939399909215179ULL},
+    {8312287121633814526ULL,
+     {-1.3390932477334463, -1.8092347384205447, -1.7902801623887885,
+      1.3565897703733101},
+     11793927233362300125ULL},
+    {8312287121633814527ULL,
+     {0.28151285461075887, 0.95170071198824413, 1.6632574323341798,
+      -0.81068959142529851},
+     10714961157792729149ULL},
+    {8312287121633814530ULL,
+     {0.07741372567563054, -0.12391893439449922, -0.27184088396235773,
+      0.88285925630897522},
+     4325021438771422085ULL},
+    {8312287121633814533ULL,
+     {0.57103409064640553, -1.5695373169004365, 1.1513342526152064,
+      0.69299870887587545},
+     8590828491815742881ULL},
+    {66ULL,
+     {0.16184390842312515, 0.56113413833266901, 1.685170749990385,
+      -0.66595546913710824},
+     10006632219131467232ULL},
+    {305419896ULL,
+     {0.16574443155294288, 0.83370057955092869, 0.56483029556874542,
+      0.57195183252683512},
+     16382475245692287812ULL},
+    {387455264ULL,
+     {0.31841441762058936, 5.6178433765898941, -0.18080388652792737,
+      1.3132162468170299},
+     9145599562461521138ULL},
+}};
+
+void jointRankOneStudentStreams(Index cell) {
+  constexpr std::array<Index, 5> cells{270U, 271U, 272U, 275U, 278U};
+  std::size_t selected = 0U;
+  while (selected < cells.size() && cells.at(selected) != cell) {
+    ++selected;
+  }
+  if (selected == cells.size()) {
+    return;
+  }
+  const Index d = cell == 275U ? 2U : (cell == 278U ? 4U : 1U);
+  const Scalar scaleVariance = cell == 271U ? 2.0 : 1.0;
+  const std::array<Scalar, 4> center{};
+  const auto location = ConstVectorView::create(std::span(center).first(d), d);
+  VSS_CHECK(location);
+  if (!location) {
+    return;
+  }
+  Matrix scale(d, d, scaleVariance);
+  const auto law =
+      multivariateStudentT(location.value(), scale.view(), 3.0, solve, limits);
+  VSS_CHECK(law);
+  if (!law) {
+    return;
+  }
+  VSS_CHECK(law.value().supportRank() == 1U);
+  for (std::size_t j = 0U; j < studentStreams.size(); ++j) {
+    if (j != selected && j < cells.size()) {
+      continue;
+    }
+    const auto& reference = studentStreams.at(j);
+    Rng first(reference.seed);
+    Rng replay(reference.seed);
+    for (Index n = 0U; n < 4096U; ++n) {
+      const auto a = sample(law.value(), first, policy, limits);
+      const auto b = sample(law.value(), replay, policy, limits);
+      VSS_CHECK(a && b);
+      if (!a || !b || a.value().size() != d || b.value().size() != d) {
+        VSS_CHECK(false);
+        return;
+      }
+      for (Index i = 0U; i < d; ++i) {
+        const Scalar x = a.value().at(i);
+        VSS_CHECK(std::isfinite(x) &&
+                  std::bit_cast<std::uint64_t>(x) ==
+                      std::bit_cast<std::uint64_t>(b.value().at(i)));
+        if (n < reference.standard.size()) {
+          const Scalar expected =
+              std::sqrt(scaleVariance) * reference.standard.at(n);
+          VSS_CHECK(std::abs(x - expected) <=
+                    2e-8 * (1.0 + std::abs(expected)));
+        }
+      }
+    }
+    VSS_CHECK(first.next() == reference.next);
+    VSS_CHECK(replay.next() == reference.next);
+  }
+}
+
 void qualify(Index cell) {
   const bool empirical = cell >= 279U;
   const Index offset = (cell - 270U) % 9U;
@@ -198,5 +299,6 @@ int main(int argc, char** argv) {
   if (!settings.valid || settings.selected < 270U || settings.selected > 287U) {
     return 1;
   }
+  jointRankOneStudentStreams(settings.selected);
   qualify(settings.selected);
 }
