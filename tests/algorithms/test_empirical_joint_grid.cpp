@@ -44,8 +44,8 @@ void checkEmpiricalStreams(const Matrix& rows, const Vector& masses,
   const Index count = rows.rows();
   const Index dimension = rows.columns();
   std::array<Index, 8> order{};
-  VSS_CHECK(count <= order.size());
-  if (count > order.size()) {
+  VSS_CHECK(count > 0U && count <= order.size());
+  if (count == 0U || count > order.size()) {
     return;
   }
   for (Index i = 0U; i < count; ++i) {
@@ -59,7 +59,17 @@ void checkEmpiricalStreams(const Matrix& rows, const Vector& masses,
     }
     return false;
   };
-  std::sort(order.begin(), order.begin() + count, less);
+  // The fixture contains at most eight rows. Insertion sort keeps the
+  // bound explicit for optimized builds and preserves equal-row order.
+  for (Index i = 1U; i < count; ++i) {
+    const Index row = order.at(i);
+    Index position = i;
+    while (position > 0U && less(row, order.at(position - 1U))) {
+      order.at(position) = order.at(position - 1U);
+      --position;
+    }
+    order.at(position) = row;
+  }
   const bool singleAtom = !less(order.front(), order.at(count - 1U));
   // This grid uses small integer masses, so the reference comparison is exact.
   std::uint64_t total = 0U;
