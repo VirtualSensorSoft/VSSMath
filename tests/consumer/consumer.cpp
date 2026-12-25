@@ -234,7 +234,8 @@ bool verifyInstalledCovarianceUncertaintyAnchors() {
                                CovarianceBootstrap>);
   constexpr Limits limits{4096U, 32768U, 4096U};
   const std::array<CovarianceEntry, 1U> scalarEntry{{{0U, 0U}}};
-  const CovarianceUncertaintySpec scalarSpec{NormalIID{true}, false, scalarEntry};
+  const CovarianceUncertaintySpec scalarSpec{NormalIID{true}, false,
+                                             scalarEntry};
   Matrix scalar(1U, 1U, 4.0);
   const auto model =
       covarianceEstimatorUncertainty(scalar.view(), 5U, scalarSpec, limits);
@@ -247,12 +248,12 @@ bool verifyInstalledCovarianceUncertaintyAnchors() {
                        std::string::npos &&
                    !model.value().error_covariance,
                "installed model covariance uncertainty failed") ||
-      !requireError(covarianceEstimatorUncertainty(scalar.view(), 1U, scalarSpec,
-                                                    limits),
-                    ErrorCode::InvalidDomain, "installed covariance count failed") ||
+      !requireError(
+          covarianceEstimatorUncertainty(scalar.view(), 1U, scalarSpec, limits),
+          ErrorCode::InvalidDomain, "installed covariance count failed") ||
       !requireError(covarianceEstimatorUncertainty(
-                        scalar.view(), 5U, {NormalIID{false}, false, scalarEntry},
-                        limits),
+                        scalar.view(), 5U,
+                        {NormalIID{false}, false, scalarEntry}, limits),
                     ErrorCode::InvalidDomain,
                     "installed covariance premise failed")) {
     return false;
@@ -296,7 +297,8 @@ bool verifyInstalledCovarianceUncertaintyAnchors() {
                                .interval = QuantileInterval::percentile,
                                .invalid = InvalidDraw::reject};
   probability::Rng rng(71U);
-  const auto paired = bootstrapCovarianceUncertainty(sample, policy, rng, limits);
+  const auto paired =
+      bootstrapCovarianceUncertainty(sample, policy, rng, limits);
   if (!require(paired && paired.value().estimates.rows() == policy.draws &&
                    paired.value().estimates.columns() == 4U &&
                    paired.value().intervals.rows() == 4U &&
@@ -307,20 +309,20 @@ bool verifyInstalledCovarianceUncertaintyAnchors() {
   }
   for (Index row = 0U; row < policy.draws; ++row) {
     const Scalar variance = paired.value().estimates.at(row, 0U);
-    if (!require(std::abs(paired.value().estimates.at(row, 1U) - 2.0 * variance) <
-                         1.0e-12 &&
-                     std::abs(paired.value().estimates.at(row, 3U) - 4.0 * variance) <
-                         1.0e-12,
+    if (!require(std::abs(paired.value().estimates.at(row, 1U) -
+                          2.0 * variance) < 1.0e-12 &&
+                     std::abs(paired.value().estimates.at(row, 3U) -
+                              4.0 * variance) < 1.0e-12,
                  "installed covariance bootstrap pairing failed")) {
       return false;
     }
   }
   for (Index endpoint = 0U; endpoint < 2U; ++endpoint) {
     const Scalar variance = paired.value().intervals.at(0U, endpoint);
-    if (!require(std::abs(paired.value().intervals.at(1U, endpoint) - 2.0 * variance) <
-                         1.0e-12 &&
-                     std::abs(paired.value().intervals.at(3U, endpoint) - 4.0 * variance) <
-                         1.0e-12,
+    if (!require(std::abs(paired.value().intervals.at(1U, endpoint) -
+                          2.0 * variance) < 1.0e-12 &&
+                     std::abs(paired.value().intervals.at(3U, endpoint) -
+                              4.0 * variance) < 1.0e-12,
                  "installed covariance bootstrap interval pairing failed")) {
       return false;
     }
@@ -337,7 +339,8 @@ bool verifyInstalledCovarianceUncertaintyAnchors() {
     return false;
   }
   for (Index row = 0U; row < constant.value().intervals.rows(); ++row) {
-    for (Index column = 0U; column < constant.value().intervals.columns(); ++column) {
+    for (Index column = 0U; column < constant.value().intervals.columns();
+         ++column) {
       if (!require(constant.value().intervals.at(row, column) == 0.0,
                    "installed constant covariance interval failed")) {
         return false;
