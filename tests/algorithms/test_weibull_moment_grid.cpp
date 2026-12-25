@@ -42,7 +42,7 @@ constexpr std::array<Reference, 4> references{{
 
 void weibullMoments() {
   for (const auto& reference : references) {
-    for (const Scalar scale : {0.25, 1.0, 4.0}) {
+    for (const Scalar scale : {0.25, 1.0, 2.0, 4.0}) {
       const auto law = weibull(reference.shape, scale);
       VSS_CHECK(law);
       if (!law) {

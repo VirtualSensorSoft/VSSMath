@@ -5,6 +5,7 @@
 #include <optional>
 #include <span>
 #include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/VectorView.hpp>
@@ -39,7 +40,9 @@ void empiricalVariance() {
   if (!law) {
     return;
   }
+  const auto center = mean(law.value(), policy, limits);
   const auto spread = variance(law.value(), policy, limits);
+  VSS_CHECK(center && center.value() == 1.5);
   VSS_CHECK(spread);
   if (spread) {
     // The centered second moment is (1/4)*(3/2)^2 + (3/4)*(1/2)^2.
@@ -82,9 +85,50 @@ void mixtureMoments() {
   }
 }
 
+void pointAndConvolutionMoments() {
+  constexpr std::array<Scalar, 1> atom{3.0};
+  constexpr std::array<Scalar, 1> mass{1.0};
+  const auto value = ConstVectorView::create(atom, atom.size());
+  const auto weight = ConstVectorView::create(mass, mass.size());
+  VSS_CHECK(value && weight);
+  if (value && weight) {
+    const auto law = empirical(value.value(), weight.value(), limits);
+    VSS_CHECK(law);
+    if (law) {
+      const auto center = mean(law.value(), policy, limits);
+      const auto spread = variance(law.value(), policy, limits);
+      VSS_CHECK(center && center.value() == 3.0);
+      VSS_CHECK(spread && spread.value() == 0.0);
+    }
+  }
+
+  const auto normalLaw = normal(0.0, 1.0);
+  VSS_CHECK(normalLaw);
+  if (normalLaw) {
+    const std::array<Distribution, 2> independent{normalLaw.value(),
+                                                  normalLaw.value()};
+    const auto law = finiteConvolution(independent, policy);
+    VSS_CHECK(law);
+    if (law) {
+      const auto center = mean(law.value(), policy, limits);
+      const auto spread = variance(law.value(), policy, limits);
+      VSS_CHECK(center && center.value() == 0.0);
+      VSS_CHECK(spread && std::abs(spread.value() - 2.0) <= 1.0e-14);
+    }
+  }
+
+  const auto student = studentT(1.5, 0.0, 1.0);
+  VSS_CHECK(student);
+  if (student) {
+    const auto spread = variance(student.value(), policy, limits);
+    VSS_CHECK(!spread && spread.status().code() == ErrorCode::InvalidDomain);
+  }
+}
+
 } // namespace
 
 int main() {
   empiricalVariance();
   mixtureMoments();
+  pointAndConvolutionMoments();
 }
