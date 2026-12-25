@@ -58,8 +58,11 @@ void evaluateGrid() {
           const Scalar logLarge = std::log1p(-reference.tail);
           const Scalar logDensity = reference.logDensity - std::log(scale);
           const Scalar density = std::exp(logDensity);
-          near(value.cdf, sign < 0 ? reference.tail : large, 3e-10);
-          near(value.survival, sign < 0 ? large : reference.tail, 3e-10);
+          const Scalar tailTolerance = 3e-9 * reference.tail;
+          near(value.cdf, sign < 0 ? reference.tail : large,
+               sign < 0 ? tailTolerance : 3e-10);
+          near(value.survival, sign < 0 ? large : reference.tail,
+               sign < 0 ? 3e-10 : tailTolerance);
           near(value.log_tails.log_cdf, sign < 0 ? reference.logTail : logLarge,
                3e-9);
           near(value.log_tails.log_survival,
