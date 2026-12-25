@@ -682,6 +682,74 @@ bool verifyInstalledInnovationStatisticsContract() {
       "installed innovation-statistics API failed");
 }
 
+bool verifyInstalledDiagnosticWarningAnchors() {
+  using namespace vss::math;
+  using namespace vss::math::statistics;
+  constexpr Limits limits{512U, 65536U, 0U};
+  Matrix rows(2U, 1U);
+  rows.at(0U, 0U) = 1.0;
+  rows.at(1U, 0U) = 3.0;
+  Matrix variances(2U, 1U);
+  variances.at(0U, 0U) = 1.0;
+  variances.at(1U, 0U) = 3.0;
+  const auto precision = precisionWeightedMean(SampleView{rows.view(), {}, {}},
+                                               variances.view(), limits);
+  if (!require(
+          precision && precision.value().value.at(0U) == 1.5 &&
+              precision.value().error_covariance &&
+              precision.value().error_covariance->at(0U, 0U) == 0.75 &&
+              precision.value().diagnostics.weight == WeightRule::precision &&
+              precision.value().diagnostics.estimand == Estimand::estimate &&
+              !precision.value().diagnostics.global.effective_count &&
+              !precision.value().diagnostics.global.degrees_of_freedom,
+          "installed precision diagnostics failed")) {
+    return false;
+  }
+
+  Matrix disjoint(6U, 3U, 0.0);
+  disjoint.at(1U, 0U) = 1.0;
+  disjoint.at(1U, 1U) = 1.0;
+  disjoint.at(3U, 0U) = 1.0;
+  disjoint.at(3U, 2U) = 1.0;
+  disjoint.at(4U, 2U) = 1.0;
+  disjoint.at(5U, 1U) = 1.0;
+  const std::array<std::uint8_t, 18U> mask{1U, 1U, 0U, 1U, 1U, 0U, 1U, 0U, 1U,
+                                           1U, 0U, 1U, 0U, 1U, 1U, 0U, 1U, 1U};
+  const MissingPolicy policy{.mode = MissingMode::pairwise,
+                             .policy = {},
+                             .minimum_support = 2U,
+                             .initial_mean = std::nullopt,
+                             .initial_covariance = std::nullopt};
+  const auto pairwise = covarianceWithMissing(
+      SampleView{disjoint.view(), {}, mask}, policy, limits);
+  if (!require(pairwise &&
+                   pairwise.value().diagnostics.warnings.view().size() == 1U &&
+                   pairwise.value().diagnostics.warnings.view()[0U] ==
+                       ErrorCode::NotPositiveSemidefinite,
+               "installed pairwise covariance warning failed")) {
+    return false;
+  }
+  auto diagnostics = pairwise.value().diagnostics;
+  const auto validated =
+      validateEstimatorDiagnostics(diagnostics, DiagnosticErrorEvidence{});
+  if (!require(validated && validated.value().warnings.view().size() == 1U &&
+                   validated.value().warnings.view()[0U] ==
+                       ErrorCode::NotPositiveSemidefinite,
+               "installed covariance warning preservation failed")) {
+    return false;
+  }
+  const std::array<ErrorCode, 1U> fatal{ErrorCode::Singular};
+  const auto fatalWarnings = Array<ErrorCode>::copy(fatal, limits);
+  if (!require(fatalWarnings.hasValue(),
+               "installed warning allocation failed")) {
+    return false;
+  }
+  diagnostics.warnings = fatalWarnings.value();
+  return requireError(
+      validateEstimatorDiagnostics(diagnostics, DiagnosticErrorEvidence{}),
+      ErrorCode::InvalidDomain, "installed fatal warning rejection failed");
+}
+
 bool verifyInstalledMomentStateContracts() {
   using namespace vss::math;
   constexpr Limits limits{4096U, 262144U, 0U};
@@ -1599,6 +1667,9 @@ int main() {
     return 1;
   }
   if (!verifyInstalledInnovationStatisticsContract()) {
+    return 1;
+  }
+  if (!verifyInstalledDiagnosticWarningAnchors()) {
     return 1;
   }
   if (!verifyInstalledMomentStateContracts()) {
