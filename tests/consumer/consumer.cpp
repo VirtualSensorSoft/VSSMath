@@ -243,6 +243,15 @@ bool verifyInstalledCovarianceUncertaintyAnchors() {
   if (!require(model && model.value().value.rows() == 1U &&
                    model.value().value.columns() == 1U &&
                    model.value().value.at(0U, 0U) == 8.0 &&
+                   model.value().diagnostics.estimand == Estimand::estimate &&
+                   model.value().diagnostics.weight == WeightRule::fixed_iid &&
+                   model.value().diagnostics.center == CenterRule::estimated &&
+                   model.value().diagnostics.approximation ==
+                       Approximation::exact &&
+                   model.value().diagnostics.global.input == 5U &&
+                   model.value().diagnostics.global.valid == 5U &&
+                   model.value().diagnostics.global.degrees_of_freedom == 4.0 &&
+                   !model.value().diagnostics.sampling_error &&
                    model.value().diagnostics.algorithm ==
                        "Gaussian-IID model covariance of covariance" &&
                    model.value().diagnostics.premises.find("true Sigma") !=
