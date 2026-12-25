@@ -147,6 +147,12 @@ void diagnosticsValidatorRejectsContradictoryAndFatalRecords() {
   const auto conditionWithoutRank = validateEstimatorDiagnostics(missingRank);
   VSS_CHECK(!conditionWithoutRank.hasValue());
 
+  auto missingPremises = diagnosticsWith(unweightedSupport(3U));
+  missingPremises.premises.clear();
+  const auto premises = validateEstimatorDiagnostics(missingPremises);
+  VSS_CHECK(!premises.hasValue());
+  VSS_CHECK(premises.status().code() == ErrorCode::InvalidDomain);
+
   auto badError = diagnosticsWith(unweightedSupport(3U));
   badError.numerical_error = -1.0;
   const auto error = validateEstimatorDiagnostics(badError);

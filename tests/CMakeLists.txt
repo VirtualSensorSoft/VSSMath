@@ -260,6 +260,9 @@ vss_math_add_algorithm_test(test_continuous_convolution_quantiles
 vss_math_add_algorithm_test(test_distributions
                              algorithms/test_distributions.cpp
                              math.probability.distributions)
+vss_math_add_algorithm_test(test_bounded_support_evaluation
+                             algorithms/test_bounded_support_evaluation.cpp
+                             math.probability.bounded_support_evaluation)
 vss_math_add_algorithm_test(test_bounded_moments
                              algorithms/test_bounded_moments.cpp
                              math.probability.bounded_moments)
