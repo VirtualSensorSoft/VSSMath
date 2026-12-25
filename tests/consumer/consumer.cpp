@@ -77,6 +77,7 @@
 #include <vss/math/statistics/Diagnostics.hpp>
 #include <vss/math/statistics/Empirical.hpp>
 #include <vss/math/statistics/EstimatorDiagnostics.hpp>
+#include <vss/math/statistics/Inference.hpp>
 #include <vss/math/statistics/Missing.hpp>
 #include <vss/math/statistics/MomentDiagnostics.hpp>
 #include <vss/math/statistics/MomentState.hpp>
@@ -219,6 +220,135 @@ bool verifyInstalledGeometryAnchors() {
                                                 unit.view(), limits),
                       ErrorCode::NonFiniteResult,
                       "installed covariance range failed");
+}
+
+bool verifyInstalledCovarianceUncertaintyAnchors() {
+  using namespace vss::math;
+  using namespace vss::math::statistics;
+  using CovarianceUncertainty = Result<Estimate<Matrix>> (*)(
+      ConstMatrixView, Index, const CovarianceUncertaintySpec&, Limits);
+  using CovarianceBootstrap = Result<BootstrapResult> (*)(
+      const SampleView&, const BootstrapPolicy&, probability::Rng&, Limits);
+  static_assert(std::is_same_v<decltype(&covarianceEstimatorUncertainty),
+                               CovarianceUncertainty>);
+  static_assert(std::is_same_v<decltype(&bootstrapCovarianceUncertainty),
+                               CovarianceBootstrap>);
+  constexpr Limits limits{4096U, 32768U, 4096U};
+  const std::array<CovarianceEntry, 1U> scalarEntry{{{0U, 0U}}};
+  const CovarianceUncertaintySpec scalarSpec{NormalIID{true}, false,
+                                             scalarEntry};
+  Matrix scalar(1U, 1U, 4.0);
+  const auto model =
+      covarianceEstimatorUncertainty(scalar.view(), 5U, scalarSpec, limits);
+  if (!require(model && model.value().value.rows() == 1U &&
+                   model.value().value.columns() == 1U &&
+                   model.value().value.at(0U, 0U) == 8.0 &&
+                   model.value().diagnostics.algorithm ==
+                       "Gaussian-IID model covariance of covariance" &&
+                   model.value().diagnostics.premises.find("true Sigma") !=
+                       std::string::npos &&
+                   !model.value().error_covariance,
+               "installed model covariance uncertainty failed") ||
+      !requireError(
+          covarianceEstimatorUncertainty(scalar.view(), 1U, scalarSpec, limits),
+          ErrorCode::InvalidDomain, "installed covariance count failed") ||
+      !requireError(covarianceEstimatorUncertainty(
+                        scalar.view(), 5U,
+                        {NormalIID{false}, false, scalarEntry}, limits),
+                    ErrorCode::InvalidDomain,
+                    "installed covariance premise failed")) {
+    return false;
+  }
+
+  Matrix diagonal(2U, 2U, 0.0);
+  diagonal.at(0U, 0U) = 1.0;
+  diagonal.at(1U, 1U) = 2.0;
+  const std::array<CovarianceEntry, 3U> selected{
+      {{0U, 0U}, {1U, 1U}, {0U, 1U}}};
+  const auto selectedModel = covarianceEstimatorUncertainty(
+      diagonal.view(), 5U, {NormalIID{true}, false, selected}, limits);
+  if (!require(selectedModel && selectedModel.value().value.rows() == 3U &&
+                   selectedModel.value().value.columns() == 3U,
+               "installed selected covariance shape failed")) {
+    return false;
+  }
+  constexpr std::array<std::array<Scalar, 3U>, 3U> expected{
+      {{{0.5, 0.0, 0.0}}, {{0.0, 2.0, 0.0}}, {{0.0, 0.0, 0.5}}}};
+  for (Index row = 0U; row < 3U; ++row) {
+    for (Index column = 0U; column < 3U; ++column) {
+      if (!require(std::abs(selectedModel.value().value.at(row, column) -
+                            expected.at(row).at(column)) < 1.0e-12,
+                   "installed selected covariance ordering failed")) {
+        return false;
+      }
+    }
+  }
+
+  Matrix rows(3U, 2U);
+  for (Index row = 0U; row < 3U; ++row) {
+    rows.at(row, 0U) = static_cast<Scalar>(row + 1U);
+    rows.at(row, 1U) = 2.0 * rows.at(row, 0U);
+  }
+  const std::array<Index, 1U> shape{2U};
+  const SampleView sample{rows.view(), shape, {}};
+  const BootstrapPolicy policy{.kind = BootstrapKind::iid,
+                               .block_length = 1U,
+                               .draws = 32U,
+                               .confidence = 0.8,
+                               .interval = QuantileInterval::percentile,
+                               .invalid = InvalidDraw::reject};
+  probability::Rng rng(71U);
+  const auto paired =
+      bootstrapCovarianceUncertainty(sample, policy, rng, limits);
+  if (!require(paired && paired.value().estimates.rows() == policy.draws &&
+                   paired.value().estimates.columns() == 4U &&
+                   paired.value().intervals.rows() == 4U &&
+                   paired.value().intervals.columns() == 2U &&
+                   paired.value().rejected == 0U,
+               "installed covariance bootstrap shape failed")) {
+    return false;
+  }
+  for (Index row = 0U; row < policy.draws; ++row) {
+    const Scalar variance = paired.value().estimates.at(row, 0U);
+    if (!require(std::abs(paired.value().estimates.at(row, 1U) -
+                          2.0 * variance) < 1.0e-12 &&
+                     std::abs(paired.value().estimates.at(row, 3U) -
+                              4.0 * variance) < 1.0e-12,
+                 "installed covariance bootstrap pairing failed")) {
+      return false;
+    }
+  }
+  for (Index endpoint = 0U; endpoint < 2U; ++endpoint) {
+    const Scalar variance = paired.value().intervals.at(0U, endpoint);
+    if (!require(std::abs(paired.value().intervals.at(1U, endpoint) -
+                          2.0 * variance) < 1.0e-12 &&
+                     std::abs(paired.value().intervals.at(3U, endpoint) -
+                              4.0 * variance) < 1.0e-12,
+                 "installed covariance bootstrap interval pairing failed")) {
+      return false;
+    }
+  }
+  for (Index row = 0U; row < 3U; ++row) {
+    rows.at(row, 0U) = 4.0;
+    rows.at(row, 1U) = -2.0;
+  }
+  probability::Rng constantRng(72U);
+  const auto constant =
+      bootstrapCovarianceUncertainty(sample, policy, constantRng, limits);
+  if (!require(constant && constant.value().rejected == 0U,
+               "installed constant covariance bootstrap failed")) {
+    return false;
+  }
+  for (Index row = 0U; row < constant.value().intervals.rows(); ++row) {
+    for (Index column = 0U; column < constant.value().intervals.columns();
+         ++column) {
+      if (!require(constant.value().intervals.at(row, column) == 0.0,
+                   "installed constant covariance interval failed")) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 bool verifyRobustOrderStatisticContracts() {
@@ -1590,7 +1720,8 @@ int main() {
     }
   }
 
-  if (!verifyInstalledGeometryAnchors() ||
+  if (!verifyInstalledCovarianceUncertaintyAnchors() ||
+      !verifyInstalledGeometryAnchors() ||
       !verifyRobustOrderStatisticContracts() ||
       !verifyPopulationCovarianceContracts() || !verifyCorrelationContracts()) {
     return 1;
