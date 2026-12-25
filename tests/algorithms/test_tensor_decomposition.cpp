@@ -239,6 +239,45 @@ void rectangularRepeatedModeTailBound() {
   VSS_CHECK(squaredError <= discardedSquared + 1.0e-10);
   VSS_CHECK(std::abs(factors.value().residual_norm - std::sqrt(squaredError)) <
             1.0e-10);
+
+  // Retaining the whole repeated mode-1 eigenspace identifies its projector
+  // even though individual singular vectors within it are not unique.
+  const auto retained =
+      tuckerHOSVD(input, std::array<Extent, 3>{1U, 2U, 1U}, policy(), ample);
+  VSS_CHECK(retained.hasValue());
+  if (!retained) {
+    return;
+  }
+  const Matrix& axis = retained.value().axes.view()[1U];
+  VSS_CHECK(axis.rows() == 3U && axis.columns() == 2U);
+  if (axis.rows() != 3U || axis.columns() != 2U) {
+    return;
+  }
+  for (Extent i = 0U; i < 3U; ++i) {
+    for (Extent j = 0U; j < 3U; ++j) {
+      Scalar projector = 0.0;
+      for (Extent k = 0U; k < 2U; ++k) {
+        projector = std::fma(axis.at(i, k), axis.at(j, k), projector);
+      }
+      VSS_CHECK(std::abs(projector - (i == j && i < 2U ? 1.0 : 0.0)) < 1.0e-10);
+    }
+  }
+  const auto retainedRebuilt = reconstructTucker(retained.value(), ample);
+  VSS_CHECK(retainedRebuilt.hasValue());
+  if (!retainedRebuilt) {
+    return;
+  }
+  Scalar retainedSquaredError = 0.0;
+  for (Extent i = 0U; i < values.size(); ++i) {
+    const Scalar difference =
+        values.at(i) - tensorValues(retainedRebuilt.value())[i];
+    retainedSquaredError =
+        std::fma(difference, difference, retainedSquaredError);
+  }
+  // Mode 0 and mode 2 each discard 9; mode 1 discards only zero.
+  VSS_CHECK(retainedSquaredError <= 18.0 + 1.0e-10);
+  VSS_CHECK(std::abs(retained.value().residual_norm -
+                     std::sqrt(retainedSquaredError)) < 1.0e-10);
 }
 
 void scalarEmptyAndInvalidInputs() {
