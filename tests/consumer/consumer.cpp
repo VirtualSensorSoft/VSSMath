@@ -1245,6 +1245,68 @@ bool verifyInstalledEmpiricalJointContract() {
                  "installed empirical joint queries failed");
 }
 
+bool verifyInstalledDiagnosticRangeAnchors() {
+  using namespace vss::math;
+  using namespace vss::math::statistics;
+  using Validator = Result<EstimatorDiagnostics> (*)(
+      const EstimatorDiagnostics&, const DiagnosticErrorEvidence&);
+  [[maybe_unused]] constexpr Validator validate = &validateEstimatorDiagnostics;
+  constexpr Limits limits{128U, 16384U, 0U};
+  Matrix rows(2U, 1U);
+  rows.at(0U, 0U) = 1.0;
+  rows.at(1U, 0U) = 3.0;
+  const Scalar largest = std::numeric_limits<Scalar>::max();
+  const Vector weights(std::array{largest, largest});
+  const WeightSpec spec{
+      WeightRule::empirical, weights.view(), std::nullopt, {}};
+  const auto mean = weightedMean(SampleView{rows.view(), {}, {}}, spec, limits);
+  if (!require(mean && mean.value().value.at(0U) == 2.0,
+               "installed extreme weight mean failed")) {
+    return false;
+  }
+  const auto& support = mean.value().diagnostics.global;
+  if (!require(!support.weight_mass && !support.squared_weight_mass &&
+                   support.normalized_weight_powers[0U] == 0.5 &&
+                   support.normalized_weight_powers[1U] == 0.25 &&
+                   support.normalized_weight_powers[2U] == 0.125 &&
+                   support.effective_count == 2.0 &&
+                   mean.value().diagnostics.premises.find("unrepresentable") !=
+                       std::string::npos,
+               "installed extreme weight support failed")) {
+    return false;
+  }
+
+  auto diagnostics = mean.value().diagnostics;
+  diagnostics.numerical_error = 1.0e-12;
+  diagnostics.sampling_error = 0.1;
+  DiagnosticErrorEvidence evidence{.norm = DiagnosticNorm::absolute_scalar,
+                                   .result_units = "m",
+                                   .calibration = SamplingCalibration::analytic,
+                                   .model = "independent normal",
+                                   .calibration_method = "sigma/sqrt(n)"};
+  const auto checked = validate(diagnostics, evidence);
+  if (!require(checked && checked.value().numerical_error == 1.0e-12 &&
+                   checked.value().sampling_error == 0.1,
+               "installed diagnostic error evidence failed")) {
+    return false;
+  }
+  evidence.result_units.clear();
+  if (!requireError(validate(diagnostics, evidence), ErrorCode::InvalidDomain,
+                    "installed diagnostic units failed")) {
+    return false;
+  }
+  evidence.result_units = "m";
+  evidence.calibration = SamplingCalibration::unavailable;
+  if (!requireError(validate(diagnostics, evidence), ErrorCode::InvalidDomain,
+                    "installed diagnostic calibration failed")) {
+    return false;
+  }
+  evidence.calibration = SamplingCalibration::analytic;
+  evidence.model.clear();
+  return requireError(validate(diagnostics, evidence), ErrorCode::InvalidDomain,
+                      "installed diagnostic model failed");
+}
+
 bool verifyInstalledU06StatisticsContracts() {
   using namespace vss::math;
 
@@ -1981,6 +2043,9 @@ int main() {
     return 1;
   }
   if (!verifyInstalledEmpiricalJointContract()) {
+    return 1;
+  }
+  if (!verifyInstalledDiagnosticRangeAnchors()) {
     return 1;
   }
   if (!verifyInstalledU06StatisticsContracts()) {
