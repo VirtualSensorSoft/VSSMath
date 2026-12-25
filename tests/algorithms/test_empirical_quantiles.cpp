@@ -54,7 +54,7 @@ void empiricalGrid() {
                {.elements = 16U, .bytes = 1024U, .evaluations = 100U});
       VSS_CHECK(center);
       if (center) {
-        const Scalar rounded = static_cast<Scalar>(expectedMean);
+        const auto rounded = static_cast<Scalar>(expectedMean);
         const long double ulp =
             std::nextafter(rounded, std::numeric_limits<Scalar>::infinity()) -
             static_cast<long double>(rounded);
