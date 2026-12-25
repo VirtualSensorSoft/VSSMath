@@ -13,6 +13,7 @@
 #include <vss/math/SampleView.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/VectorView.hpp>
+#include <vss/math/covariance/PropagationResult.hpp>
 #include <vss/math/linear/SolvePolicy.hpp>
 #include <vss/math/probability/Distribution.hpp>
 #include <vss/math/probability/Gaussian.hpp>
@@ -66,8 +67,13 @@ void checkGrid() {
         Vector masses(16U, 1.0);
         for (Index i = 0U; i < d; ++i) {
           for (Index j = 0U; j < d; ++j) {
-            scale.at(i, j) = kind == 0U ? (i == j ? 1.0 : 0.0)
-                                        : (kind == 1U && i == j ? 2.0 : 1.0);
+            Scalar entry = 1.0;
+            if (kind == 0U && i != j) {
+              entry = 0.0;
+            } else if (kind == 1U && i == j) {
+              entry = 2.0;
+            }
+            scale.at(i, j) = entry;
           }
         }
         for (Index i = 0U; i < 16U; ++i) {
@@ -84,13 +90,18 @@ void checkGrid() {
                                              .rowWeights = masses.view(),
                                              .componentWeights = std::nullopt,
                                              .frequencyCounts = {}};
-        const auto law =
-            family == 0U ? multivariateNormal(location.value(), scale.view(),
-                                              solve, limits)
-            : family == 1U
-                ? multivariateStudentT(location.value(), scale.view(), 3.0,
-                                       solve, limits)
-                : empiricalJoint(observations, weights, limits);
+        const auto makeLaw = [&]() {
+          if (family == 0U) {
+            return multivariateNormal(location.value(), scale.view(), solve,
+                                      limits);
+          }
+          if (family == 1U) {
+            return multivariateStudentT(location.value(), scale.view(), 3.0,
+                                        solve, limits);
+          }
+          return empiricalJoint(observations, weights, limits);
+        };
+        const auto law = makeLaw();
         VSS_CHECK(law);
         if (!law) {
           continue;
