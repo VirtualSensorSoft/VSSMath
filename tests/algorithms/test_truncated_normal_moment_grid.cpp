@@ -47,29 +47,69 @@ constexpr std::array<Reference, 8> references{{
 
 void checkGrid() {
   for (const auto& reference : references) {
-    // Powers of two preserve the narrow interval's representable endpoints.
-    for (const Scalar scale : {0.5, 1.0, 2.0}) {
-      const auto law = truncatedNormal(0, scale, scale * reference.lower,
-                                       scale * reference.upper);
-      VSS_CHECK(law);
-      if (!law) {
-        continue;
-      }
-      const auto center = mean(law.value(), policy, limits);
-      const auto spread = variance(law.value(), policy, limits);
-      VSS_CHECK(center && spread);
-      if (center) {
-        VSS_CHECK(std::abs(center.value() - scale * reference.center) <=
-                  2e-10 * scale * (1 + std::abs(reference.center)));
-      }
-      if (spread) {
-        const Scalar expected = scale * scale * reference.spread;
-        VSS_CHECK(std::abs(spread.value() - expected) <=
-                  2e-7 * expected + 1e-14 * scale * scale);
+    for (const Scalar location : {-2.0, 0.0, 3.0}) {
+      // Dyadic scales and integer shifts exercise location and scale
+      // transformations of the standardized conditional moments.
+      for (const Scalar scale : {0.5, 1.0, 2.0}) {
+        const auto law =
+            truncatedNormal(location, scale, location + scale * reference.lower,
+                            location + scale * reference.upper);
+        VSS_CHECK(law);
+        if (!law) {
+          continue;
+        }
+        const auto center = mean(law.value(), policy, limits);
+        const auto spread = variance(law.value(), policy, limits);
+        VSS_CHECK(center && spread);
+        if (center) {
+          const Scalar expected = location + scale * reference.center;
+          VSS_CHECK(std::abs(center.value() - expected) <=
+                    2e-10 * scale * (1 + std::abs(reference.center)));
+        }
+        if (spread) {
+          const Scalar expected = scale * scale * reference.spread;
+          VSS_CHECK(std::abs(spread.value() - expected) <=
+                    2e-7 * expected + 1e-14 * scale * scale);
+        }
       }
     }
   }
 }
+void checkMomentFailures() {
+  const auto law = truncatedNormal(0.0, 1.0, 8.0, 8.001);
+  VSS_CHECK(law);
+  if (!law) {
+    return;
+  }
+  for (const Limits denied :
+       {Limits{.elements = 0U, .bytes = 1024U, .evaluations = 10000U},
+        Limits{.elements = 16U,
+               .bytes = sizeof(Scalar) - 1U,
+               .evaluations = 10000U},
+        Limits{.elements = 16U, .bytes = 1024U, .evaluations = 0U}}) {
+    const auto center = mean(law.value(), policy, denied);
+    const auto spread = variance(law.value(), policy, denied);
+    VSS_CHECK(!center && center.status().code() == ErrorCode::ResourceLimit);
+    VSS_CHECK(!spread && spread.status().code() == ErrorCode::ResourceLimit);
+  }
+  ProbabilityPolicy invalid = policy;
+  invalid.iteration.abs = 0.0;
+  const auto center = mean(law.value(), invalid, limits);
+  const auto spread = variance(law.value(), invalid, limits);
+  VSS_CHECK(!center && center.status().code() == ErrorCode::InvalidTolerance);
+  VSS_CHECK(!spread && spread.status().code() == ErrorCode::InvalidTolerance);
+
+  const auto huge = truncatedNormal(0.0, 1e200, -1e200, 1e200);
+  VSS_CHECK(huge);
+  if (huge) {
+    const auto unrepresentable = variance(huge.value(), policy, limits);
+    VSS_CHECK(!unrepresentable &&
+              unrepresentable.status().code() == ErrorCode::NonFiniteResult);
+  }
+}
 } // namespace
 
-int main() { checkGrid(); }
+int main() {
+  checkGrid();
+  checkMomentFailures();
+}

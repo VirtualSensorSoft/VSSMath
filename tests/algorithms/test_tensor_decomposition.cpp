@@ -401,6 +401,11 @@ void independentlyAccountedTuckerWorkspace() {
       input, ranks, policy(),
       {.elements = elements - 1U, .bytes = bytes, .evaluations = 0U});
   VSS_CHECK(!rejected && rejected.status().code() == ErrorCode::ResourceLimit);
+  const auto rejectedBytes = tuckerHOSVD(
+      input, ranks, policy(),
+      {.elements = elements, .bytes = bytes - 1U, .evaluations = 0U});
+  VSS_CHECK(!rejectedBytes &&
+            rejectedBytes.status().code() == ErrorCode::ResourceLimit);
 }
 
 void exactPeakElementAndByteCaps() {
