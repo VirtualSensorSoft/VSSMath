@@ -15,17 +15,8 @@ SUPPLEMENTAL_QUALIFICATIONS = {
     "math.probability.bounded.canonical_streams",
     "math.probability.location_scale.canonical_streams",
     "math.probability.skew_normal.canonical_streams",
-    "math.probability.skew_normal.canonical_streams",
-}
-
-SUPPLEMENTAL_QUALIFICATIONS = {
-    "math.probability.truncated_normal.canonical_streams",
-    "math.probability.continuous.canonical_streams",
-    "math.probability.fisher_f.canonical_streams",
-    "math.probability.bounded.canonical_streams",
-    "math.probability.location_scale.canonical_streams",
-    "math.probability.skew_normal.canonical_streams",
     "math.probability.normal_student.canonical_streams",
+    "math.probability.joint_canonical_grid",
     "math.probability.positive.canonical_streams",
     "math.probability.discrete_count.canonical_streams",
 }
@@ -73,8 +64,6 @@ def main() -> int:
         raise SystemExit("empty or duplicate sampling cell inventory")
     for mode, tests in (("full", qualification), ("regression", regression)):
         wanted = {f"{name}.{mode}" for name in expected}
-        if mode == "full":
-            wanted |= SUPPLEMENTAL_QUALIFICATIONS
         if mode == "full":
             wanted |= SUPPLEMENTAL_QUALIFICATIONS
         if set(tests) != wanted:
