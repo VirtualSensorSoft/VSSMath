@@ -551,6 +551,9 @@ set_property(TEST
 vss_math_add_algorithm_test(test_poisson_quantile_grid
                              algorithms/test_poisson_quantile_grid.cpp
                              math.probability.poisson_quantile_grid)
+vss_math_add_algorithm_test(test_negative_binomial_tail_grid
+                             algorithms/test_negative_binomial_tail_grid.cpp
+                             math.probability.negative_binomial_tail_grid)
 vss_math_add_algorithm_test(test_count_grids
                              algorithms/test_count_grids.cpp
                              math.probability.count_grids)
