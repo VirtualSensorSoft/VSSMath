@@ -40,13 +40,18 @@ void check(const Distribution& law, Scalar x, Scalar massOrDensity, Scalar cdf,
            massOrDensity == 0.0 ? negativeInfinity : std::log(massOrDensity));
   // The independently computed smaller tail retains precision when the
   // complementary ordinary probability rounds to one.
-  const Scalar logCdf = cdf <= survival
-                            ? (cdf == 0.0 ? negativeInfinity : std::log(cdf))
-                            : std::log1p(-survival);
-  const Scalar logSurvival =
-      survival <= cdf
-          ? (survival == 0.0 ? negativeInfinity : std::log(survival))
-          : std::log1p(-cdf);
+  const auto logSmallTail = [negativeInfinity](Scalar probability) {
+    return probability == 0.0 ? negativeInfinity : std::log(probability);
+  };
+  Scalar logCdf = 0.0;
+  Scalar logSurvival = 0.0;
+  if (cdf <= survival) {
+    logCdf = logSmallTail(cdf);
+    logSurvival = std::log1p(-cdf);
+  } else {
+    logCdf = std::log1p(-survival);
+    logSurvival = logSmallTail(survival);
+  }
   checkLog(value.log_tails.log_cdf, logCdf);
   checkLog(value.log_tails.log_survival, logSurvival);
 }
@@ -79,14 +84,22 @@ void mixtures() {
         }
         const Scalar p = w * a + (1 - w) * b;
         for (const Scalar x : {-1.0, 0.0, 0.5, 1.0, 2.0}) {
-          const Scalar mass = x == 0 ? 1 - p : x == 1 ? p : 0;
-          check(law.value(), x, mass,
-                x < 0   ? 0
-                : x < 1 ? 1 - p
-                        : 1,
-                x < 0   ? 1
-                : x < 1 ? p
-                        : 0);
+          Scalar mass = 0.0;
+          if (x == 0.0) {
+            mass = 1.0 - p;
+          } else if (x == 1.0) {
+            mass = p;
+          }
+          Scalar lower = 0.0;
+          Scalar upper = 1.0;
+          if (x >= 1.0) {
+            lower = 1.0;
+            upper = 0.0;
+          } else if (x >= 0.0) {
+            lower = 1.0 - p;
+            upper = p;
+          }
+          check(law.value(), x, mass, lower, upper);
         }
       }
     }
@@ -141,18 +154,26 @@ void convolutions() {
       const std::array<Scalar, 3> mass{(1 - a) * (1 - b),
                                        a * (1 - b) + b * (1 - a), a * b};
       for (const Scalar x : {-1.0, 0.0, 0.5, 1.0, 1.5, 2.0, 3.0}) {
-        const Scalar pmf = x == 0   ? mass[0]
-                           : x == 1 ? mass[1]
-                           : x == 2 ? mass[2]
-                                    : 0;
-        const Scalar lower = x < 0   ? 0
-                             : x < 1 ? mass[0]
-                             : x < 2 ? mass[0] + mass[1]
-                                     : 1;
-        const Scalar upper = x < 0   ? 1
-                             : x < 1 ? mass[1] + mass[2]
-                             : x < 2 ? mass[2]
-                                     : 0;
+        Scalar pmf = 0.0;
+        if (x == 0.0) {
+          pmf = mass[0];
+        } else if (x == 1.0) {
+          pmf = mass[1];
+        } else if (x == 2.0) {
+          pmf = mass[2];
+        }
+        Scalar lower = 0.0;
+        Scalar upper = 1.0;
+        if (x >= 2.0) {
+          lower = 1.0;
+          upper = 0.0;
+        } else if (x >= 1.0) {
+          lower = mass[0] + mass[1];
+          upper = mass[2];
+        } else if (x >= 0.0) {
+          lower = mass[0];
+          upper = mass[1] + mass[2];
+        }
         check(law.value(), x, pmf, lower, upper);
       }
     }
@@ -209,7 +230,9 @@ void convolutions() {
 }
 } // namespace
 
-int main() {
+int main() try {
   mixtures();
   convolutions();
+} catch (...) {
+  return 1;
 }

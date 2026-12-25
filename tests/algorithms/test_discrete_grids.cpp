@@ -55,14 +55,14 @@ void checkDiscreteStepTails(const Distribution& law,
     }
   };
   for (std::size_t step = 0U; step < masses.size(); ++step) {
-    const Scalar integer = static_cast<Scalar>(step);
+    const auto integer = static_cast<Scalar>(step);
     for (const Scalar x : {std::nextafter(integer, -infinity), integer,
                            std::nextafter(integer, infinity)}) {
       long double lower = 0.0L;
       long double upper = 0.0L;
       long double mass = 0.0L;
       for (std::size_t k = 0U; k < masses.size(); ++k) {
-        const Scalar atom = static_cast<Scalar>(k);
+        const auto atom = static_cast<Scalar>(k);
         if (atom <= x) {
           lower += masses[k];
         } else {
@@ -90,12 +90,18 @@ void checkDiscreteStepTails(const Distribution& law,
       checkLog(value.log_density_or_mass,
                mass == 0.0L ? negativeInfinity : std::log(mass));
       // Sum each tail independently and use the smaller one for log(1-q).
-      const long double logLower =
-          lower <= upper ? (lower == 0.0L ? negativeInfinity : std::log(lower))
-                         : std::log1p(-upper);
-      const long double logUpper =
-          upper <= lower ? (upper == 0.0L ? negativeInfinity : std::log(upper))
-                         : std::log1p(-lower);
+      const auto logSmallTail = [negativeInfinity](long double probability) {
+        return probability == 0.0L ? negativeInfinity : std::log(probability);
+      };
+      long double logLower = 0.0L;
+      long double logUpper = 0.0L;
+      if (lower <= upper) {
+        logLower = logSmallTail(lower);
+        logUpper = std::log1p(-lower);
+      } else {
+        logLower = std::log1p(-upper);
+        logUpper = logSmallTail(upper);
+      }
       checkLog(value.log_tails.log_cdf, logLower);
       checkLog(value.log_tails.log_survival, logUpper);
     }
