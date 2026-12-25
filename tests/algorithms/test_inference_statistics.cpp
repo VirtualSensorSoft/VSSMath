@@ -427,12 +427,17 @@ void informationCriteriaAndGoodnessStatisticsMatchReferences() {
   VSS_CHECK(ksResult.hasValue());
   VSS_CHECK(ksResult.value().statistic == 0.25);
   VSS_CHECK(!ksResult.value().p_value.has_value());
+  VSS_CHECK(!ksResult.value().effective_df.has_value());
+  VSS_CHECK(!ksResult.value().sampling_error.has_value());
   rows.at(0U, 0U) = 0.5;
   rows.at(1U, 0U) = 0.5;
   const auto tiedKs =
       ks(sample, uniform.value(), statisticOnly, rng,
          Limits{.elements = 32U, .bytes = 4096U, .evaluations = 100U});
   VSS_CHECK(tiedKs.hasValue());
+  VSS_CHECK(!tiedKs.value().p_value.has_value());
+  VSS_CHECK(!tiedKs.value().effective_df.has_value());
+  VSS_CHECK(!tiedKs.value().sampling_error.has_value());
   VSS_CHECK(tiedKs.value().statistic == 0.5);
   rows.at(0U, 0U) = 1.5;
   rows.at(1U, 0U) = 0.75;
@@ -440,6 +445,9 @@ void informationCriteriaAndGoodnessStatisticsMatchReferences() {
       ks(sample, uniform.value(), statisticOnly, rng,
          Limits{.elements = 32U, .bytes = 4096U, .evaluations = 100U});
   VSS_CHECK(outsideKs.hasValue());
+  VSS_CHECK(!outsideKs.value().p_value.has_value());
+  VSS_CHECK(!outsideKs.value().effective_df.has_value());
+  VSS_CHECK(!outsideKs.value().sampling_error.has_value());
   VSS_CHECK(std::isinf(outsideKs.value().statistic));
   rows.at(0U, 0U) = 0.25;
   rows.at(1U, 0U) = 0.75;
