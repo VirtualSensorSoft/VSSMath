@@ -171,8 +171,13 @@ void truncationUnresolvedPositiveMass() {
   }
   // The interval has positive normal mass, but its endpoint log tails
   // currently round to the same value.
-  const auto unresolved = truncatedDistribution(
-      base.value(), IntervalSupport{0.0, 1.0e-20, true, true}, policy());
+  const auto unresolved =
+      truncatedDistribution(base.value(),
+                            IntervalSupport{.lower = 0.0,
+                                            .upper = 1.0e-20,
+                                            .include_lower = true,
+                                            .include_upper = true},
+                            policy());
   VSS_CHECK(!unresolved.hasValue());
   VSS_CHECK(unresolved.status().code() == ErrorCode::NoConvergence);
 }
