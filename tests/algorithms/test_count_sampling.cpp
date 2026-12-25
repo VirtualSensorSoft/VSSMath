@@ -21,7 +21,21 @@ constexpr Index bins = 16U;
 constexpr Index maxExperiments = 4096U;
 constexpr Scalar delta = 0.008444020861;
 constexpr Scalar referenceError = 1.0e-8;
-constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
+enum class Family : std::uint8_t {
+  binomial,
+  bernoulli,
+  poisson,
+  negative_binomial
+};
+struct StreamReference {
+  Family family;
+  Scalar n;
+  Scalar p;
+  std::uint64_t seed;
+  std::array<Index, 4> prefix;
+  std::uint64_t next;
+};
+#include "DiscreteCountStreamReferences.inc"
 constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                                  .rel = 1.0e-13,
                                                  .max_iterations = 1000U,
@@ -79,9 +93,11 @@ void qualifyCount(const Result<Distribution>& law, Mass& mass,
     }
     expected.at(bin) += mass.at(k);
   }
-  Rng rng(rootSeed + experiment);
-  Rng replay(rootSeed + experiment);
-  Rng expectedState(rootSeed + experiment);
+  // The first 24 references cover binomial and Bernoulli.
+  const auto& stream = streams.at(24U + experiment - 27U);
+  Rng rng(stream.seed);
+  Rng replay(stream.seed);
+  Rng expectedState(stream.seed);
   std::array<Index, bins> counts{};
   for (Index i = 0U; i < sampling_qualification::settings().draws; ++i) {
     const auto value = sample(law.value(), rng, policy);
@@ -96,6 +112,9 @@ void qualifyCount(const Result<Distribution>& law, Mass& mass,
     if (x < 0.0 || x > static_cast<Scalar>(supportLimit) ||
         x != std::floor(x)) {
       return;
+    }
+    if (i < stream.prefix.size()) {
+      VSS_CHECK(x == static_cast<Scalar>(stream.prefix.at(i)));
     }
     std::size_t bin = 0U;
     while (bin < boundaryCount &&
@@ -115,6 +134,9 @@ void qualifyCount(const Result<Distribution>& law, Mass& mass,
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
+  if (sampling_qualification::settings().draws == 4096U) {
+    VSS_CHECK(next == stream.next);
+  }
 }
 void qualifyCounts() {
   Index experiment = 27U;
