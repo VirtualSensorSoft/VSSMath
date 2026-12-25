@@ -20,7 +20,22 @@ constexpr Index bins = 16U;
 constexpr Index maxExperiments = 4096U;
 constexpr Scalar delta = 0.008444020861;
 constexpr Scalar referenceError = 1.0e-8;
-constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
+
+struct StreamReference {
+  Scalar lo;
+  Scalar hi;
+  std::uint64_t seed;
+  std::array<Scalar, 4> prefix;
+  std::array<Scalar, 15> bounds;
+  std::uint64_t next;
+};
+constexpr Scalar infinity = std::numeric_limits<Scalar>::infinity();
+#include "TruncatedStreamReferences.inc"
+
+// Independent xoshiro reference words after the full qualification screen.
+constexpr std::array<std::uint64_t, 5> fullScreenNext{
+    0x44E40734C996154FULL, 0x4FB19DE0BA065B79ULL, 0x12109CF566F564C0ULL,
+    0xEB505E6A75E52060ULL, 0xE6627409E9625A34ULL};
 constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                                  .rel = 1.0e-13,
                                                  .max_iterations = 1000U,
@@ -74,13 +89,15 @@ void qualify(const Result<Distribution>& law, Index shapeIndex, Scalar scale,
   if (!law || experiment >= maxExperiments) {
     return;
   }
-  std::array<Scalar, bins - 1U> boundaries{};
-  for (std::size_t j = 0U; j < boundaries.size(); ++j) {
-    boundaries.at(j) = scale * referenceQuantiles.at(shapeIndex).at(j);
+  std::array<Scalar, bins - 1U> binBoundaries{};
+  for (std::size_t j = 0U; j < binBoundaries.size(); ++j) {
+    binBoundaries.at(j) = scale * referenceQuantiles.at(shapeIndex).at(j);
   }
-  Rng rng(rootSeed + experiment);
-  Rng replay(rootSeed + experiment);
-  Rng expectedState(rootSeed + experiment);
+  const Index cell = experiment - 215U;
+  const auto& stream = streams.at(cell * 4U);
+  Rng rng(stream.seed);
+  Rng replay(stream.seed);
+  Rng expectedState(stream.seed);
   std::array<Index, bins> counts{};
   for (Index i = 0U; i < sampling_qualification::settings().draws; ++i) {
     const auto value = sample(law.value(), rng, policy);
@@ -90,9 +107,13 @@ void qualify(const Result<Distribution>& law, Index shapeIndex, Scalar scale,
       return;
     }
     const Scalar x = value.value();
+    if (i < stream.prefix.size()) {
+      const auto expected = stream.prefix.at(i);
+      VSS_CHECK(std::abs(x - expected) <= 2e-9 * (1.0 + std::abs(expected)));
+    }
     VSS_CHECK(x == repeated.value() && std::isfinite(x));
     std::size_t bin = 0U;
-    while (bin < boundaries.size() && boundaries.at(bin) < x) {
+    while (bin < binBoundaries.size() && binBoundaries.at(bin) < x) {
       ++bin;
     }
     ++counts.at(bin);
@@ -108,6 +129,9 @@ void qualify(const Result<Distribution>& law, Index shapeIndex, Scalar scale,
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
+  if (sampling_qualification::full()) {
+    VSS_CHECK(next == fullScreenNext.at(cell));
+  }
 }
 void qualifyTruncated() {
   constexpr Scalar inf = std::numeric_limits<Scalar>::infinity();
