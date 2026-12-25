@@ -7,6 +7,7 @@
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/VectorView.hpp>
 #include <vss/math/probability/Distribution.hpp>
+#include <vss/math/probability/DistributionMoments.hpp>
 
 namespace {
 using namespace vss::math;
@@ -43,6 +44,18 @@ void empiricalGrid() {
       VSS_CHECK(law);
       if (!law) {
         continue;
+      }
+      // Duplicate atoms retain their combined weight in the independent mean.
+      const long double expectedMean =
+          static_cast<long double>(offset) + (1.7L * scale);
+      const auto center =
+          mean(law.value(), policy,
+               {.elements = 16U, .bytes = 1024U, .evaluations = 100U});
+      VSS_CHECK(center);
+      if (center) {
+        const long double tolerance =
+            2.0e-13L + (2.0e-11L * std::abs(expectedMean));
+        VSS_CHECK(std::abs(center.value() - expectedMean) <= tolerance);
       }
       const std::array<Scalar, 3> support{atoms.at(0), atoms.at(2),
                                           atoms.at(3)};
@@ -85,3 +98,5 @@ int main() {
 
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.evaluate
 // VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.quantile
+
+// VSS-MATH-TRACEABILITY: C059 CASE-C059.grid.empirical.mean
