@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <vss/math/Core.hpp>
@@ -27,6 +28,27 @@ void check(const Distribution& law, Scalar x, Scalar massOrDensity, Scalar cdf,
   VSS_CHECK(std::abs(value.density_or_mass - massOrDensity) <= 3e-11);
   VSS_CHECK(std::abs(value.cdf - cdf) <= 3e-11);
   VSS_CHECK(std::abs(value.survival - survival) <= 3e-11);
+  const auto checkLog = [](Scalar actual, Scalar expected) {
+    if (expected == -std::numeric_limits<Scalar>::infinity()) {
+      VSS_CHECK(std::isinf(actual) && actual < 0.0);
+    } else {
+      VSS_CHECK(std::abs(actual - expected) <= 2e-9);
+    }
+  };
+  const Scalar negativeInfinity = -std::numeric_limits<Scalar>::infinity();
+  checkLog(value.log_density_or_mass,
+           massOrDensity == 0.0 ? negativeInfinity : std::log(massOrDensity));
+  // The independently computed smaller tail retains precision when the
+  // complementary ordinary probability rounds to one.
+  const Scalar logCdf = cdf <= survival
+                            ? (cdf == 0.0 ? negativeInfinity : std::log(cdf))
+                            : std::log1p(-survival);
+  const Scalar logSurvival =
+      survival <= cdf
+          ? (survival == 0.0 ? negativeInfinity : std::log(survival))
+          : std::log1p(-cdf);
+  checkLog(value.log_tails.log_cdf, logCdf);
+  checkLog(value.log_tails.log_survival, logSurvival);
 }
 
 Scalar normalCdf(Scalar x) { return 0.5 * std::erfc(-x / std::numbers::sqrt2); }
