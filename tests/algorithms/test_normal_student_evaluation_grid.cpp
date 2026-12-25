@@ -13,8 +13,8 @@ namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
 
-constexpr ProbabilityPolicy policy{{1e-13, 1e-13, 1000U, 10000U, std::nullopt},
-                                   10000U, 2e-9};
+constexpr ProbabilityPolicy policy{
+    {1e-13, 1e-13, 1000U, 10000U, std::nullopt}, 10000U, 2e-9};
 
 struct Reference {
   int degrees;
@@ -44,8 +44,8 @@ void evaluateGrid() {
           continue;
         }
         for (const Scalar sign : {-1.0, 1.0}) {
-          const auto result =
-              evaluate(law.value(), location + sign * scale * reference.z, policy);
+          const auto result = evaluate(
+              law.value(), location + sign * scale * reference.z, policy);
           VSS_CHECK(result);
           if (!result) {
             continue;
@@ -56,8 +56,8 @@ void evaluateGrid() {
           const Scalar density = reference.density / scale;
           near(value.cdf, sign < 0 ? reference.tail : large, 3e-10);
           near(value.survival, sign < 0 ? large : reference.tail, 3e-10);
-          near(value.log_tails.log_cdf,
-               sign < 0 ? reference.logTail : logLarge, 3e-9);
+          near(value.log_tails.log_cdf, sign < 0 ? reference.logTail : logLarge,
+               3e-9);
           near(value.log_tails.log_survival,
                sign < 0 ? logLarge : reference.logTail, 3e-9);
           near(value.density_or_mass, density, 3e-10 * density);
@@ -70,7 +70,8 @@ void evaluateGrid() {
             VSS_CHECK(q);
             if (q) {
               const Scalar expected = location + sign * scale * reference.z;
-              near(q.value(), expected, 2e-7 * std::max(1.0, scale * reference.z));
+              near(q.value(), expected,
+                   2e-7 * std::max(1.0, scale * reference.z));
             }
           }
         }
