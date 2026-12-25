@@ -785,6 +785,29 @@ void complexClusterSubspacesHaveInvariantCertificates() {
   if (svd) {
     const auto& factors = svd.value();
     VSS_CHECK(factors.rank == 2U);
+    // Either member of the tied leading block gives an optimal rank-one
+    // approximation. The API returns the full thin SVD, so form both
+    // approximations from its factors and compare their errors.
+    double firstSquaredError = 0.0;
+    double secondSquaredError = 0.0;
+    double squaredDifference = 0.0;
+    for (Index i = 0U; i < 3U; ++i) {
+      for (Index j = 0U; j < 3U; ++j) {
+        const auto term = [&](Index k) {
+          return factors.left.values.view()[(i * 3U) + k] *
+                 factors.singular.at(k) *
+                 factors.right_adjoint.values.view()[(k * 3U) + j];
+        };
+        const Complex first = term(0U);
+        const Complex second = term(1U);
+        firstSquaredError += std::norm(rotated.at((i * 3U) + j) - first);
+        secondSquaredError += std::norm(rotated.at((i * 3U) + j) - second);
+        squaredDifference += std::norm(first - second);
+      }
+    }
+    checkNear({firstSquaredError, 0.0}, {10.0, 0.0}, 1e-12);
+    checkNear({secondSquaredError, 0.0}, {10.0, 0.0}, 1e-12);
+    checkNear({squaredDifference, 0.0}, {18.0, 0.0}, 1e-12);
     for (Index i = 0U; i < 3U; ++i) {
       for (Index j = 0U; j < 3U; ++j) {
         Complex leftProjector{};
