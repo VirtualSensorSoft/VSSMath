@@ -27,6 +27,22 @@ struct StreamReference {
 
 #include "LocationScaleStreamReferences.inc"
 
+// Verify the logistic sampling screen's bin boundaries against the
+// independent sigmoid CDF, using the supplied location and scale.
+void checkLogisticBoundaries() {
+  for (const auto& reference : streams) {
+    if (reference.family != Family::logistic) {
+      continue;
+    }
+    for (std::size_t i = 0; i < reference.bounds.size(); ++i) {
+      const Scalar z = (reference.bounds.at(i) - reference.a) / reference.b;
+      const Scalar expected = static_cast<Scalar>(i + 1U) / 16;
+      const Scalar cdf = 1 / (1 + std::exp(-z));
+      VSS_CHECK(std::abs(cdf - expected) <= 2e-14);
+    }
+  }
+}
+
 void checkStream(const StreamReference& reference) {
   const auto law = reference.family == Family::laplace
                        ? laplace(reference.a, reference.b)
@@ -77,6 +93,7 @@ void checkStream(const StreamReference& reference) {
 } // namespace
 
 int main() {
+  checkLogisticBoundaries();
   for (const auto& reference : streams) {
     checkStream(reference);
   }
