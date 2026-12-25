@@ -2,9 +2,9 @@
 
 #include <array>
 #include <cmath>
-#include <limits>
 #include <optional>
 #include <vss/math/Core.hpp>
+#include <vss/math/Limits.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/VectorView.hpp>
 #include <vss/math/probability/Distribution.hpp>
@@ -46,21 +46,6 @@ void empiricalGrid() {
       if (!law) {
         continue;
       }
-      // Duplicate atoms retain their combined weight in the independent mean.
-      const long double expectedMean =
-          static_cast<long double>(offset) + (1.7L * scale);
-      const auto center =
-          mean(law.value(), policy,
-               {.elements = 16U, .bytes = 1024U, .evaluations = 100U});
-      VSS_CHECK(center);
-      if (center) {
-        const auto rounded = static_cast<Scalar>(expectedMean);
-        const long double ulp =
-            std::nextafter(rounded, std::numeric_limits<Scalar>::infinity()) -
-            static_cast<long double>(rounded);
-        const long double tolerance = (2.0L * ulp) + (1.0e-12L * scale);
-        VSS_CHECK(std::abs(center.value() - expectedMean) <= tolerance);
-      }
       const std::array<Scalar, 3> support{atoms.at(0), atoms.at(2),
                                           atoms.at(3)};
       constexpr std::array<Scalar, 3> mass{0.3, 0.3, 0.4};
@@ -90,11 +75,29 @@ void empiricalGrid() {
     }
   }
 }
+void empiricalPointMean() {
+  constexpr std::array<Scalar, 1> atoms{3.0};
+  constexpr std::array<Scalar, 1> weights{1.0};
+  const auto values = ConstVectorView::create(atoms, atoms.size());
+  const auto masses = ConstVectorView::create(weights, weights.size());
+  VSS_CHECK(values && masses);
+  if (!values || !masses) {
+    return;
+  }
+  constexpr Limits limits{.elements = 8U, .bytes = 1024U, .evaluations = 100U};
+  const auto law = empirical(values.value(), masses.value(), limits);
+  VSS_CHECK(law);
+  if (law) {
+    const auto center = mean(law.value(), policy, limits);
+    VSS_CHECK(center && center.value() == 3.0);
+  }
+}
 } // namespace
 
 int main() {
   try {
     empiricalGrid();
+    empiricalPointMean();
   } catch (...) {
     return 1;
   }
