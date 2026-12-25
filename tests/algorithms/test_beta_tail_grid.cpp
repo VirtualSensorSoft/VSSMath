@@ -89,6 +89,126 @@ constexpr std::array<std::array<Scalar, 2U>, 16U> endpointLogTails{{
     {{-11891.520058678707, -568.26771705143983}},
 }};
 
+// 100-digit regularized incomplete beta integrals and their reflected
+// counterparts at x = 1/4, 1/2, 3/4. Shape order matches endpointLogTails.
+constexpr std::array<std::array<std::array<Scalar, 2U>, 3U>, 16U>
+    interiorLogTails{{
+        {{{{-0.92191457025676216, -0.50709389253987702}},
+          {{-0.69314718055994529, -0.69314718055994529}},
+          {{-0.50709389253987702, -0.92191457025676216}}}},
+        {{{{-0.34657359027997264, -1.2279471772995156}},
+          {{-0.17328679513998632, -1.8381998124887957}},
+          {{-0.071920518112945225, -2.6679384298010023}}}},
+        {{{{-0.17472333335331344, -1.8306414883369573}},
+          {{-0.055503759483602873, -2.9189280439793541}},
+          {{-0.011295896296510389, -4.4889584104239706}}}},
+        {{{{-0.00087021727355931383, -7.0472027148555947}},
+          {{-8.4406364921095944e-07, -13.985038353468662}},
+          {{-9.7607201933437593e-12, -25.352654927929184}}}},
+        {{{{-2.6679384298010023, -0.071920518112945225}},
+          {{-1.8381998124887957, -0.17328679513998632}},
+          {{-1.2279471772995156, -0.34657359027997264}}}},
+        {{{{-1.3862943611198906, -0.2876820724517809}},
+          {{-0.69314718055994529, -0.69314718055994529}},
+          {{-0.2876820724517809, -1.3862943611198906}}}},
+        {{{{-0.82667857318446791, -0.5753641449035618}},
+          {{-0.2876820724517809, -1.3862943611198906}},
+          {{-0.064538521137571178, -2.7725887222397811}}}},
+        {{{{-0.010073160111567329, -4.6029131592284944}},
+          {{-1.5258905479006077e-05, -11.090354888959125}},
+          {{-2.3283064368097468e-10, -22.180709777918249}}}},
+        {{{{-4.4889584104239706, -0.011295896296510389}},
+          {{-2.9189280439793541, -0.055503759483602873}},
+          {{-1.8306414883369573, -0.17472333335331344}}}},
+        {{{{-2.7725887222397811, -0.064538521137571178}},
+          {{-1.3862943611198906, -0.2876820724517809}},
+          {{-0.5753641449035618, -0.82667857318446791}}}},
+        {{{{-1.8562979903656263, -0.16989903679539747}},
+          {{-0.69314718055994529, -0.69314718055994529}},
+          {{-0.16989903679539747, -1.8562979903656263}}}},
+        {{{{-0.051412226499791436, -2.9934752467943944}},
+          {{-0.00013733853206696634, -8.8931303116229063}},
+          {{-3.0267983720810594e-09, -19.615760420456713}}}},
+        {{{{-25.352654927929184, -9.7607201933437593e-12}},
+          {{-13.985038353468662, -8.4406364921095944e-07}},
+          {{-7.0472027148555947, -0.00087021727355931383}}}},
+        {{{{-22.180709777918249, -2.3283064368097468e-10}},
+          {{-11.090354888959125, -1.5258905479006077e-05}},
+          {{-4.6029131592284944, -0.010073160111567329}}}},
+        {{{{-19.615760420456713, -3.0267983720810594e-09}},
+          {{-8.8931303116229063, -0.00013733853206696634}},
+          {{-2.9934752467943944, -0.051412226499791436}}}},
+        {{{{-6.6441414881571346, -0.0013024732496854825}},
+          {{-0.69314718055994529, -0.69314718055994529}},
+          {{-0.0013024732496854825, -6.6441414881571346}}}},
+    }};
+
+void checkInteriorReferences() {
+  Index row = 0U;
+  for (const Scalar a : {0.25, 1.0, 2.0, 16.0}) {
+    for (const Scalar b : {0.25, 1.0, 2.0, 16.0}) {
+      const auto& expected = interiorLogTails.at(row++);
+      const auto law = beta(a, b);
+      VSS_CHECK(law);
+      if (!law) {
+        continue;
+      }
+      Index column = 0U;
+      for (const Scalar x : {0.25, 0.5, 0.75}) {
+        const auto result = evaluate(law.value(), x, policy);
+        VSS_CHECK(result);
+        if (!result) {
+          continue;
+        }
+        const auto& value = result.value();
+        const auto& tails = expected.at(column++);
+        const Scalar logDensity = std::lgamma(a + b) - std::lgamma(a) -
+                                  std::lgamma(b) + (a - 1.0) * std::log(x) +
+                                  (b - 1.0) * std::log1p(-x);
+        VSS_CHECK(std::abs(value.log_density_or_mass - logDensity) <= 2e-9);
+        VSS_CHECK(std::abs(value.log_tails.log_cdf - tails[0U]) <= 2e-9);
+        VSS_CHECK(std::abs(value.log_tails.log_survival - tails[1U]) <= 2e-9);
+        const Scalar cdf = std::exp(tails[0U]);
+        const Scalar survival = std::exp(tails[1U]);
+        VSS_CHECK(std::abs(value.cdf - cdf) <= 2e-13 + 2e-11 * cdf);
+        VSS_CHECK(std::abs(value.survival - survival) <=
+                  2e-13 + 2e-11 * survival);
+      }
+      for (const Scalar x : {0.0, 1.0}) {
+        const auto result = evaluate(law.value(), x, policy);
+        VSS_CHECK(result);
+        if (!result) {
+          continue;
+        }
+        const auto& value = result.value();
+        const Scalar shape = x == 0.0 ? a : b;
+        const Scalar other = x == 0.0 ? b : a;
+        const Scalar inf = std::numeric_limits<Scalar>::infinity();
+        VSS_CHECK(value.cdf == x && value.survival == 1.0 - x);
+        VSS_CHECK(value.log_tails.log_cdf == (x == 0.0 ? -inf : 0.0));
+        VSS_CHECK(value.log_tails.log_survival == (x == 0.0 ? 0.0 : -inf));
+        if (shape < 1.0) {
+          VSS_CHECK(value.density_or_mass == inf &&
+                    value.log_density_or_mass == inf);
+        } else if (shape > 1.0) {
+          VSS_CHECK(value.density_or_mass == 0.0 &&
+                    value.log_density_or_mass == -inf);
+        } else {
+          VSS_CHECK(std::abs(value.density_or_mass - other) <= 2e-11 * other);
+          VSS_CHECK(std::abs(value.log_density_or_mass - std::log(other)) <=
+                    2e-9);
+        }
+      }
+      const auto lower = quantile(law.value(), 0.0, policy);
+      const auto upper = quantile(law.value(), 1.0, policy);
+      VSS_CHECK(lower && upper);
+      if (lower && upper) {
+        VSS_CHECK(lower.value() == 0.0 && upper.value() == 1.0);
+      }
+    }
+  }
+}
+
 void checkEndpointLogTails() {
   Index row = 0U;
   for (const Scalar a : {0.25, 1.0, 2.0, 16.0}) {
@@ -208,6 +328,7 @@ int main() {
   try {
     checkGrid();
     checkEndpointLogTails();
+    checkInteriorReferences();
   } catch (...) {
     return 1;
   }
