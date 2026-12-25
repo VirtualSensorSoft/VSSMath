@@ -19,7 +19,21 @@ constexpr Index bins = 16U;
 constexpr Index maxExperiments = 4096U;
 constexpr Scalar delta = 0.008444020861;
 constexpr Scalar referenceError = 1.0e-8;
-constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
+enum class Family : std::uint8_t {
+  binomial,
+  bernoulli,
+  poisson,
+  negative_binomial
+};
+struct StreamReference {
+  Family family;
+  Scalar n;
+  Scalar p;
+  std::uint64_t seed;
+  std::array<Index, 4> prefix;
+  std::uint64_t next;
+};
+#include "DiscreteCountStreamReferences.inc"
 constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                                  .rel = 1.0e-13,
                                                  .max_iterations = 1000U,
@@ -27,6 +41,17 @@ constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                                  .bracket = std::nullopt},
                                    .max_draws = 10000U,
                                    .abs_log_error = 2.0e-9};
+
+// Independent xoshiro reference words after the full qualification screen.
+constexpr std::array<std::uint64_t, 24> fullScreenNext{
+    0xE746514E081CBAC9ULL, 0x32E4AD37CF1A12C4ULL, 0x287FBDBB4491EAB0ULL,
+    0x5F240EBFEB768D47ULL, 0x762532E5E3618D63ULL, 0x8296D50660BC4A9DULL,
+    0x45929186922F37E0ULL, 0xDFAAE316DBC1872EULL, 0x15A5E1ACBFA927CAULL,
+    0x3E92B6CA9276230BULL, 0x7D1BAEED528F2709ULL, 0x4AA89A2C5F0087E2ULL,
+    0x6B34665C1B415888ULL, 0x743888AAC2181D12ULL, 0x573107999C17EFD8ULL,
+    0x931E61A55C3907C2ULL, 0x6C7045371F551A10ULL, 0x13CE349E64D482CEULL,
+    0x7B7BA52CC01B1917ULL, 0x43FDB860DF95470DULL, 0xBC132CF90FF84BE6ULL,
+    0xA9C2BF40DF657275ULL, 0x574A37185D203810ULL, 0x89D5F7D672860B17ULL};
 
 void qualifyBinomial(std::uint64_t n, Scalar p, Index experiment,
                      bool bernoulliLaw = false) {
@@ -86,9 +111,10 @@ void qualifyBinomial(std::uint64_t n, Scalar p, Index experiment,
     }
     expected.at(bin) += mass.at(k);
   }
-  Rng rng(rootSeed + experiment);
-  Rng replay(rootSeed + experiment);
-  Rng expectedState(rootSeed + experiment);
+  const auto& stream = streams.at(experiment - 3U);
+  Rng rng(stream.seed);
+  Rng replay(stream.seed);
+  Rng expectedState(stream.seed);
   std::array<Index, bins> counts{};
   for (Index i = 0U; i < sampling_qualification::settings().draws; ++i) {
     const auto value = sample(law.value(), rng, policy);
@@ -98,6 +124,9 @@ void qualifyBinomial(std::uint64_t n, Scalar p, Index experiment,
       return;
     }
     const auto x = value.value();
+    if (i < stream.prefix.size()) {
+      VSS_CHECK(x == static_cast<Scalar>(stream.prefix.at(i)));
+    }
     VSS_CHECK(x == repeated.value() && x >= 0.0 &&
               x <= static_cast<Scalar>(n) && x == std::floor(x));
     if (x < 0.0 || x > static_cast<Scalar>(n) || x != std::floor(x)) {
@@ -121,6 +150,9 @@ void qualifyBinomial(std::uint64_t n, Scalar p, Index experiment,
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
+  if (sampling_qualification::full()) {
+    VSS_CHECK(next == fullScreenNext.at(experiment - 3U));
+  }
 }
 void qualifyDiscrete() {
   Index experiment = 3U;
