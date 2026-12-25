@@ -1245,6 +1245,75 @@ bool verifyInstalledEmpiricalJointContract() {
                  "installed empirical joint queries failed");
 }
 
+bool verifyInstalledDiagnosticCounts() {
+  using namespace vss::math;
+  using namespace statistics;
+
+  const Matrix rows =
+      matrixFromArray(std::array<Scalar, 3U>{1.0, 2.0, 4.0}, 3U, 1U);
+  const CenterSpec center{.rule = CenterRule::estimated,
+                          .center = std::nullopt};
+  const PopulationPolicy policy{.normalization = VarianceMode::iid_sample,
+                                .missingness = MissingMode::complete_row,
+                                .estimand = Estimand::observed};
+  const auto covariance = covarianceMatrix(
+      SampleView{.rows = rows.view(), .observation_shape = {}, .valid = {}},
+      center, policy, Limits{128U, 16384U, 0U});
+  if (!require(
+          covariance && covariance.value().diagnostics.global.valid == 3U &&
+              covariance.value().diagnostics.center == CenterRule::estimated &&
+              covariance.value().diagnostics.global.degrees_of_freedom == 2.0,
+          "installed covariance degrees of freedom failed")) {
+    return false;
+  }
+  auto diagnostics = covariance.value().diagnostics;
+  if (!require(validateEstimatorDiagnostics(diagnostics).hasValue(),
+               "installed covariance diagnostics failed validation")) {
+    return false;
+  }
+  diagnostics.global.degrees_of_freedom = 3.0;
+  if (!requireError(
+          validateEstimatorDiagnostics(diagnostics), ErrorCode::InvalidDomain,
+          "installed diagnostic validator accepted inconsistent df")) {
+    return false;
+  }
+
+  auto empiricalPolicy = policy;
+  empiricalPolicy.normalization = VarianceMode::empirical;
+  const SampleView sample{
+      .rows = rows.view(), .observation_shape = {}, .valid = {}};
+  constexpr Limits limits{128U, 16384U, 0U};
+  const auto empirical =
+      covarianceMatrix(sample, center, empiricalPolicy, limits);
+  constexpr std::array<std::uint64_t, 3U> counts{1U, 2U, 0U};
+  const auto frequency = frequencyWeightedCovariance(
+      sample, counts, VarianceMode::iid_sample, limits);
+  const auto frequencyEmpirical = frequencyWeightedCovariance(
+      sample, counts, VarianceMode::empirical, limits);
+  if (!require(empirical &&
+                   !empirical.value().diagnostics.global.degrees_of_freedom &&
+                   frequency &&
+                   frequency.value().diagnostics.global.frequency_mass == 3U &&
+                   frequency.value().diagnostics.global.degrees_of_freedom ==
+                       2.0 &&
+                   frequencyEmpirical &&
+                   !frequencyEmpirical.value()
+                        .diagnostics.global.degrees_of_freedom &&
+                   validateEstimatorDiagnostics(frequency.value().diagnostics)
+                       .hasValue() &&
+                   validateEstimatorDiagnostics(
+                       frequencyEmpirical.value().diagnostics)
+                       .hasValue(),
+               "installed covariance normalization diagnostics failed")) {
+    return false;
+  }
+  auto frequencyDiagnostics = frequency.value().diagnostics;
+  frequencyDiagnostics.global.degrees_of_freedom = 3.0;
+  return requireError(validateEstimatorDiagnostics(frequencyDiagnostics),
+                      ErrorCode::InvalidDomain,
+                      "installed frequency validator accepted inconsistent df");
+}
+
 bool verifyInstalledDiagnosticRangeAnchors() {
   using namespace vss::math;
   using namespace vss::math::statistics;
@@ -2043,6 +2112,9 @@ int main() {
     return 1;
   }
   if (!verifyInstalledEmpiricalJointContract()) {
+    return 1;
+  }
+  if (!verifyInstalledDiagnosticCounts()) {
     return 1;
   }
   if (!verifyInstalledDiagnosticRangeAnchors()) {
