@@ -47,6 +47,16 @@ constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
 constexpr std::size_t supportLimit = 4096U;
 using Mass = std::array<long double, supportLimit + 1U>;
 
+// Independent xoshiro reference words after the full qualification screen.
+constexpr std::array<std::uint64_t, 21> fullScreenNext{
+    0xD40503E2E819EF35ULL, 0xA549C46BFCA438C9ULL, 0xC236D482AC382F16ULL,
+    0x07869F0DD769068EULL, 0x78FCC2007E4C9ABAULL, 0x446E07886964C136ULL,
+    0x1C72E45CFC0F855BULL, 0x41D0B14885671508ULL, 0xA8DDC61637587379ULL,
+    0xD017DE7BA70BD3ADULL, 0xAC7EA30FE934B72DULL, 0x497E72B464E9B5F6ULL,
+    0xDEFD93EAED1B3C40ULL, 0x6F5E4B2E04B4456AULL, 0x525BE2C7A372E8EFULL,
+    0xDFAEA1682B2C3634ULL, 0x44178902712B109CULL, 0x856CDEDB3AF9CACAULL,
+    0xE306D2CE94ED3D73ULL, 0x8958DBAE7EC12F5CULL, 0x8E1854342F8CDE0DULL};
+
 void qualifyCount(const Result<Distribution>& law, Mass& mass,
                   Index experiment) {
   if (!sampling_qualification::includes(experiment)) {
@@ -134,8 +144,8 @@ void qualifyCount(const Result<Distribution>& law, Mass& mass,
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
-  if (sampling_qualification::settings().draws == 4096U) {
-    VSS_CHECK(next == stream.next);
+  if (sampling_qualification::full()) {
+    VSS_CHECK(next == fullScreenNext.at(experiment - 27U));
   }
 }
 void qualifyCounts() {
