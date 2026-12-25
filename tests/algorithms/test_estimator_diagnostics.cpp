@@ -12,8 +12,10 @@
 #include <vss/math/Limits.hpp>
 #include <vss/math/Matrix.hpp>
 #include <vss/math/SampleView.hpp>
+#include <vss/math/Vector.hpp>
 #include <vss/math/VectorView.hpp>
 #include <vss/math/covariance/PropagationResult.hpp>
+#include <vss/math/linear/LU.hpp>
 #include <vss/math/statistics/EstimatorDiagnostics.hpp>
 #include <vss/math/statistics/Missing.hpp>
 #include <vss/math/statistics/Moments.hpp>
@@ -167,6 +169,44 @@ void diagnosticsValidatorRejectsContradictoryAndFatalRecords() {
   const auto warning = validateEstimatorDiagnostics(fatalWarning);
   VSS_CHECK(!warning.hasValue());
   VSS_CHECK(warning.status().code() == ErrorCode::InvalidDomain);
+}
+
+void diagnosticsDistinguishWarningsFromSingularFailure() {
+  constexpr Limits limits{16U, 1024U, 0U};
+  auto diagnostics = diagnosticsWith(unweightedSupport(3U));
+  diagnostics.approximation = Approximation::first_order;
+  const std::array<ErrorCode, 1U> warnings{ErrorCode::IllConditioned};
+  const auto ownedWarnings = Array<ErrorCode>::copy(warnings, limits);
+  VSS_CHECK(ownedWarnings.hasValue());
+  diagnostics.warnings = ownedWarnings.value();
+  const auto validated = validateEstimatorDiagnostics(diagnostics);
+  VSS_CHECK(validated.hasValue());
+  if (validated) {
+    const auto preserved = validated.value().warnings.view();
+    VSS_CHECK(preserved.size() == 1U);
+    VSS_CHECK(preserved[0U] == ErrorCode::IllConditioned);
+    VSS_CHECK(validated.value().approximation == Approximation::first_order);
+  }
+
+  Matrix singular(2U, 2U, 1.0);
+  const auto factor = linear::factorizeLU(singular.view());
+  VSS_CHECK(factor.hasValue());
+  if (!factor) {
+    return;
+  }
+  VSS_CHECK(factor.value().isSingular());
+  const Vector rhs(2U, 1.0);
+  const auto solved = factor.value().solve(rhs.view());
+  VSS_CHECK(!solved.hasValue());
+  VSS_CHECK(solved.status().code() == ErrorCode::Singular);
+
+  const std::array<ErrorCode, 1U> fatal{ErrorCode::Singular};
+  const auto ownedFatal = Array<ErrorCode>::copy(fatal, limits);
+  VSS_CHECK(ownedFatal.hasValue());
+  diagnostics.warnings = ownedFatal.value();
+  const auto rejected = validateEstimatorDiagnostics(diagnostics);
+  VSS_CHECK(!rejected.hasValue());
+  VSS_CHECK(rejected.status().code() == ErrorCode::InvalidDomain);
 }
 
 void diagnosticsValidateConditionCountsAndErrorEvidence() {
@@ -659,6 +699,7 @@ int main() {
   strictCalibrationEvidence();
   diagnosticsValidatorAcceptsExactWeightSupportAndOptionalFields();
   diagnosticsValidatorRejectsContradictoryAndFatalRecords();
+  diagnosticsDistinguishWarningsFromSingularFailure();
   diagnosticsValidateConditionCountsAndErrorEvidence();
   diagnosticsValidatorRequiresSortedUniqueTupleSupport();
   frequencyDiagnosticsDistinguishPhysicalRowsAndReplications();
