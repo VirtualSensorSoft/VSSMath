@@ -49,72 +49,141 @@ Vector scalarResult(Scalar value) {
   return result;
 }
 
-void replicatedAdditiveAndInteractionIndicesMatchAnalyticTargets() {
-  const auto x = probability::normal(0.0, 1.0);
-  const auto y = probability::normal(0.0, 1.0);
-  VSS_CHECK(x && y);
-  if (!x || !y) {
+void checkIndependentlySeededSobolReplicates(bool interaction, Index draws,
+                                             std::uint64_t seed) {
+  const auto normal = probability::normal(0.0, 1.0);
+  VSS_CHECK(normal);
+  if (!normal) {
     return;
   }
-  const std::array<Distribution, 2> marginals{x.value(), y.value()};
+  const std::array<Distribution, 2> marginals{normal.value(), normal.value()};
   const IndependentMarginals law{marginals};
-  const bool fullAcceptance =
-      std::getenv("VSS_MATH_FULL_SENSITIVITY_ACCEPTANCE") != nullptr;
-  const SensitivitySpec spec = fullSpec(fullAcceptance ? 131072U : 4096U);
-  Rng additiveRng(0x51a17eULL);
-  const differentiation::VectorFunction additive =
-      [](ConstVectorView input) -> Result<Vector> {
-    return Result<Vector>::success(
-        scalarResult(input.at(0U) + (2.0 * input.at(1U))));
+  const SensitivitySpec spec = fullSpec(draws);
+  const auto seedFor = [seed](Index replicate) {
+    return seed + (std::uint64_t{0x9e3779b97f4a7c15ULL} *
+                   static_cast<std::uint64_t>(replicate));
   };
-  const auto additiveResult = sensitivityIndices(
-      additive, law, spec, additiveRng,
-      {.elements = 4096U, .bytes = 1048576U, .evaluations = 40000000U});
-  VSS_CHECK(additiveResult.hasValue());
-  if (additiveResult) {
-    const auto& result = additiveResult.value();
-    VSS_CHECK(result.first_order.rows() == 1U &&
-              result.first_order.columns() == 2U);
-    VSS_CHECK(result.total_order.rows() == 1U &&
-              result.total_order.columns() == 2U);
-    VSS_CHECK(result.monte_carlo_error.rows() == 2U &&
-              result.monte_carlo_error.columns() == 2U);
-    for (Index j = 0U; j < 2U; ++j) {
-      const Scalar firstTarget = j == 0U ? 0.2 : 0.8;
-      const Scalar totalTarget = firstTarget;
-      VSS_CHECK(std::abs(result.first_order.at(0U, j) - firstTarget) <=
-                6.0 * result.monte_carlo_error.at(0U, j));
-      VSS_CHECK(std::abs(result.total_order.at(0U, j) - totalTarget) <=
-                6.0 * result.monte_carlo_error.at(1U, j));
-    }
-  }
+  Rng rng(seedFor(0U));
+  std::array<std::array<long double, 4>, 64> references{};
+  std::array<long double, 2> firstSquares{};
+  std::array<long double, 2> totalSquares{};
+  long double pooledSum = 0.0L;
+  long double pooledSquares = 0.0L;
+  long double outputA = 0.0L;
+  long double outputB = 0.0L;
+  Index phase = 0U;
+  Index row = 0U;
+  Index replicate = 0U;
 
-  Rng interactionRng(0x1a2b3cULL);
-  const differentiation::VectorFunction interaction =
-      [](ConstVectorView input) -> Result<Vector> {
-    return Result<Vector>::success(scalarResult(input.at(0U) * input.at(1U)));
-  };
-  const auto interactionResult = sensitivityIndices(
-      interaction, law, fullAcceptance ? fullSpec(16384U) : spec,
-      interactionRng,
-      {.elements = 4096U, .bytes = 1048576U, .evaluations = 40000000U});
-  VSS_CHECK(interactionResult.hasValue());
-  if (interactionResult) {
-    const auto& result = interactionResult.value();
-    bool outsideUnitInterval = false;
-    for (Index j = 0U; j < 2U; ++j) {
-      outsideUnitInterval = outsideUnitInterval ||
-                            result.first_order.at(0U, j) < 0.0 ||
-                            result.total_order.at(0U, j) > 1.0;
-      VSS_CHECK(std::abs(result.first_order.at(0U, j)) <=
-                6.0 * result.monte_carlo_error.at(0U, j));
-      VSS_CHECK(std::abs(result.total_order.at(0U, j) - 1.0) <=
-                6.0 * result.monte_carlo_error.at(1U, j));
+  // The callback observes the A, B, AB_0, AB_1 evaluations for each row.
+  // At the end of each replicate, start a separately seeded stream and retain
+  // an independently computed reference for its two first/total estimates.
+  const differentiation::VectorFunction function =
+      [&](ConstVectorView input) -> Result<Vector> {
+    const Scalar value = interaction ? input.at(0U) * input.at(1U)
+                                     : input.at(0U) + (2.0 * input.at(1U));
+    const long double wide = value;
+    if (phase < 2U) {
+      pooledSum += wide;
+      pooledSquares += wide * wide;
+      if (phase == 0U) {
+        outputA = wide;
+      } else {
+        outputB = wide;
+      }
+    } else {
+      const Index coordinate = phase - 2U;
+      const long double differenceB = outputB - wide;
+      const long double differenceA = outputA - wide;
+      firstSquares.at(coordinate) += differenceB * differenceB;
+      totalSquares.at(coordinate) += differenceA * differenceA;
     }
-    // Finite-sample interaction estimates can cross the population bounds.
-    // The fixed stream must retain at least one such estimate.
+    ++phase;
+    if (phase == 4U) {
+      phase = 0U;
+      ++row;
+      if (row == draws) {
+        const long double count = 2.0L * static_cast<long double>(draws);
+        const long double variance =
+            (pooledSquares - (pooledSum * pooledSum / count)) / count;
+        for (Index coordinate = 0U; coordinate < 2U; ++coordinate) {
+          const long double denominator = count * variance;
+          references.at(replicate).at(coordinate) =
+              1.0L - (firstSquares.at(coordinate) / denominator);
+          references.at(replicate).at(coordinate + 2U) =
+              totalSquares.at(coordinate) / denominator;
+        }
+        ++replicate;
+        if (replicate < spec.replicates) {
+          rng = Rng(seedFor(replicate));
+        }
+        row = 0U;
+        pooledSum = 0.0L;
+        pooledSquares = 0.0L;
+        firstSquares.fill(0.0L);
+        totalSquares.fill(0.0L);
+      }
+    }
+    return Result<Vector>::success(scalarResult(value));
+  };
+
+  const auto estimate = sensitivityIndices(
+      function, law, spec, rng,
+      {.elements = 4096U, .bytes = 1048576U, .evaluations = 40000000U});
+  VSS_CHECK(estimate);
+  VSS_CHECK(replicate == spec.replicates && row == 0U && phase == 0U);
+  if (!estimate) {
+    return;
+  }
+  const auto& result = estimate.value();
+  VSS_CHECK(result.first_order.rows() == 1U &&
+            result.first_order.columns() == 2U);
+  VSS_CHECK(result.total_order.rows() == 1U &&
+            result.total_order.columns() == 2U);
+  VSS_CHECK(result.monte_carlo_error.rows() == 2U &&
+            result.monte_carlo_error.columns() == 2U);
+  bool outsideUnitInterval = false;
+  for (Index coordinate = 0U; coordinate < 4U; ++coordinate) {
+    long double mean = 0.0L;
+    for (const auto& reference : references) {
+      mean += reference.at(coordinate) /
+              static_cast<long double>(references.size());
+    }
+    long double sumSquared = 0.0L;
+    for (const auto& reference : references) {
+      const long double delta = reference.at(coordinate) - mean;
+      sumSquared += delta * delta;
+    }
+    const auto count = static_cast<long double>(references.size());
+    const auto error =
+        static_cast<Scalar>(std::sqrt(sumSquared / (count * (count - 1.0L))));
+    const Index input = coordinate % 2U;
+    const bool first = coordinate < 2U;
+    const Scalar actual = first ? result.first_order.at(0U, input)
+                                : result.total_order.at(0U, input);
+    const Scalar reportedError =
+        result.monte_carlo_error.at(first ? 0U : 1U, input);
+    Scalar target = input == 0U ? 0.2 : 0.8;
+    if (interaction) {
+      target = first ? 0.0 : 1.0;
+    }
+    outsideUnitInterval = outsideUnitInterval || actual < 0.0 || actual > 1.0;
+    VSS_CHECK(std::abs(actual - static_cast<Scalar>(mean)) < 1e-12);
+    VSS_CHECK(std::abs(reportedError - error) < 1e-12);
+    VSS_CHECK(std::abs(actual - target) <= 6.0 * error);
+  }
+  if (interaction) {
     VSS_CHECK(outsideUnitInterval);
   }
+}
+
+void replicatedAdditiveAndInteractionIndicesMatchAnalyticTargets() {
+  const bool fullAcceptance =
+      std::getenv("VSS_MATH_FULL_SENSITIVITY_ACCEPTANCE") != nullptr;
+  checkIndependentlySeededSobolReplicates(
+      false, fullAcceptance ? 131072U : 4096U, 0x51a17eULL);
+  checkIndependentlySeededSobolReplicates(true, fullAcceptance ? 16384U : 4096U,
+                                          0x1a2b3cULL);
 }
 
 void requestedShapesCallbackFailuresAndPreflightAreExplicit() {

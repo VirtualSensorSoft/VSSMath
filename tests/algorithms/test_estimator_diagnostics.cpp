@@ -163,6 +163,63 @@ void diagnosticsValidatorRejectsContradictoryAndFatalRecords() {
   VSS_CHECK(warning.status().code() == ErrorCode::InvalidDomain);
 }
 
+void diagnosticsValidateConditionCountsAndErrorEvidence() {
+  auto support = unweightedSupport(3U);
+  support.degrees_of_freedom = 2.0;
+  auto diagnostics = diagnosticsWith(support);
+  diagnostics.weight = WeightRule::unweighted;
+  diagnostics.algorithm = "iid covariance";
+  diagnostics.premises = "independent identically distributed rows";
+  const auto accepted = validateEstimatorDiagnostics(diagnostics);
+  VSS_CHECK(accepted);
+  if (accepted) {
+    VSS_CHECK(accepted.value().global.degrees_of_freedom == 2.0);
+    VSS_CHECK(!accepted.value().rank && !accepted.value().reciprocal_condition);
+    VSS_CHECK(accepted.value().estimand == diagnostics.estimand);
+    VSS_CHECK(accepted.value().weight == diagnostics.weight);
+    VSS_CHECK(accepted.value().center == diagnostics.center);
+    VSS_CHECK(accepted.value().algorithm == diagnostics.algorithm);
+    VSS_CHECK(accepted.value().premises == diagnostics.premises);
+  }
+  auto invalid = diagnostics;
+  invalid.global.degrees_of_freedom = 3.0;
+  const auto badCount = validateEstimatorDiagnostics(invalid);
+  VSS_CHECK(!badCount && badCount.status().code() == ErrorCode::InvalidDomain);
+  diagnostics.rank = 2U;
+  for (const Scalar condition : {0.0, 0.5, 1.0, 1.01}) {
+    diagnostics.reciprocal_condition = condition;
+    const auto checked = validateEstimatorDiagnostics(diagnostics);
+    if (condition <= 1.0) {
+      VSS_CHECK(checked && checked.value().reciprocal_condition == condition &&
+                checked.value().rank == 2U);
+    } else {
+      VSS_CHECK(!checked &&
+                checked.status().code() == ErrorCode::InvalidDomain);
+    }
+  }
+  diagnostics.reciprocal_condition.reset();
+  diagnostics.rank.reset();
+  diagnostics.numerical_error = 1e-8;
+  diagnostics.sampling_error = 0.1;
+  DiagnosticErrorEvidence evidence{.norm = DiagnosticNorm::absolute_scalar,
+                                   .result_units = "m",
+                                   .calibration = SamplingCalibration::analytic,
+                                   .model = "iid Gaussian",
+                                   .calibration_method = "analytic variance"};
+  const auto withEvidence = validateEstimatorDiagnostics(diagnostics, evidence);
+  VSS_CHECK(withEvidence && withEvidence.value().numerical_error == 1e-8 &&
+            withEvidence.value().sampling_error == 0.1);
+  evidence.result_units.clear();
+  const auto noUnits = validateEstimatorDiagnostics(diagnostics, evidence);
+  VSS_CHECK(!noUnits && noUnits.status().code() == ErrorCode::InvalidDomain);
+  evidence.result_units = "m";
+  evidence.calibration = SamplingCalibration::unavailable;
+  const auto noCalibration =
+      validateEstimatorDiagnostics(diagnostics, evidence);
+  VSS_CHECK(!noCalibration &&
+            noCalibration.status().code() == ErrorCode::InvalidDomain);
+}
+
 void diagnosticsValidatorRequiresSortedUniqueTupleSupport() {
   auto diagnostics = diagnosticsWith(unweightedSupport(4U));
   const std::array<Index, 2U> firstCoordinates{0U, 1U};
@@ -596,6 +653,7 @@ int main() {
   strictCalibrationEvidence();
   diagnosticsValidatorAcceptsExactWeightSupportAndOptionalFields();
   diagnosticsValidatorRejectsContradictoryAndFatalRecords();
+  diagnosticsValidateConditionCountsAndErrorEvidence();
   diagnosticsValidatorRequiresSortedUniqueTupleSupport();
   frequencyDiagnosticsDistinguishPhysicalRowsAndReplications();
   computedWeightedSupportMatchesIndependentReference();

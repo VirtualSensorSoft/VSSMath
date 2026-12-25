@@ -77,6 +77,7 @@
 #include <vss/math/statistics/Diagnostics.hpp>
 #include <vss/math/statistics/Empirical.hpp>
 #include <vss/math/statistics/EstimatorDiagnostics.hpp>
+#include <vss/math/statistics/Inference.hpp>
 #include <vss/math/statistics/Missing.hpp>
 #include <vss/math/statistics/MomentDiagnostics.hpp>
 #include <vss/math/statistics/MomentState.hpp>
@@ -219,6 +220,135 @@ bool verifyInstalledGeometryAnchors() {
                                                 unit.view(), limits),
                       ErrorCode::NonFiniteResult,
                       "installed covariance range failed");
+}
+
+bool verifyInstalledCovarianceUncertaintyAnchors() {
+  using namespace vss::math;
+  using namespace vss::math::statistics;
+  using CovarianceUncertainty = Result<Estimate<Matrix>> (*)(
+      ConstMatrixView, Index, const CovarianceUncertaintySpec&, Limits);
+  using CovarianceBootstrap = Result<BootstrapResult> (*)(
+      const SampleView&, const BootstrapPolicy&, probability::Rng&, Limits);
+  static_assert(std::is_same_v<decltype(&covarianceEstimatorUncertainty),
+                               CovarianceUncertainty>);
+  static_assert(std::is_same_v<decltype(&bootstrapCovarianceUncertainty),
+                               CovarianceBootstrap>);
+  constexpr Limits limits{4096U, 32768U, 4096U};
+  const std::array<CovarianceEntry, 1U> scalarEntry{{{0U, 0U}}};
+  const CovarianceUncertaintySpec scalarSpec{NormalIID{true}, false,
+                                             scalarEntry};
+  Matrix scalar(1U, 1U, 4.0);
+  const auto model =
+      covarianceEstimatorUncertainty(scalar.view(), 5U, scalarSpec, limits);
+  if (!require(model && model.value().value.rows() == 1U &&
+                   model.value().value.columns() == 1U &&
+                   model.value().value.at(0U, 0U) == 8.0 &&
+                   model.value().diagnostics.algorithm ==
+                       "Gaussian-IID model covariance of covariance" &&
+                   model.value().diagnostics.premises.find("true Sigma") !=
+                       std::string::npos &&
+                   !model.value().error_covariance,
+               "installed model covariance uncertainty failed") ||
+      !requireError(
+          covarianceEstimatorUncertainty(scalar.view(), 1U, scalarSpec, limits),
+          ErrorCode::InvalidDomain, "installed covariance count failed") ||
+      !requireError(covarianceEstimatorUncertainty(
+                        scalar.view(), 5U,
+                        {NormalIID{false}, false, scalarEntry}, limits),
+                    ErrorCode::InvalidDomain,
+                    "installed covariance premise failed")) {
+    return false;
+  }
+
+  Matrix diagonal(2U, 2U, 0.0);
+  diagonal.at(0U, 0U) = 1.0;
+  diagonal.at(1U, 1U) = 2.0;
+  const std::array<CovarianceEntry, 3U> selected{
+      {{0U, 0U}, {1U, 1U}, {0U, 1U}}};
+  const auto selectedModel = covarianceEstimatorUncertainty(
+      diagonal.view(), 5U, {NormalIID{true}, false, selected}, limits);
+  if (!require(selectedModel && selectedModel.value().value.rows() == 3U &&
+                   selectedModel.value().value.columns() == 3U,
+               "installed selected covariance shape failed")) {
+    return false;
+  }
+  constexpr std::array<std::array<Scalar, 3U>, 3U> expected{
+      {{{0.5, 0.0, 0.0}}, {{0.0, 2.0, 0.0}}, {{0.0, 0.0, 0.5}}}};
+  for (Index row = 0U; row < 3U; ++row) {
+    for (Index column = 0U; column < 3U; ++column) {
+      if (!require(std::abs(selectedModel.value().value.at(row, column) -
+                            expected.at(row).at(column)) < 1.0e-12,
+                   "installed selected covariance ordering failed")) {
+        return false;
+      }
+    }
+  }
+
+  Matrix rows(3U, 2U);
+  for (Index row = 0U; row < 3U; ++row) {
+    rows.at(row, 0U) = static_cast<Scalar>(row + 1U);
+    rows.at(row, 1U) = 2.0 * rows.at(row, 0U);
+  }
+  const std::array<Index, 1U> shape{2U};
+  const SampleView sample{rows.view(), shape, {}};
+  const BootstrapPolicy policy{.kind = BootstrapKind::iid,
+                               .block_length = 1U,
+                               .draws = 32U,
+                               .confidence = 0.8,
+                               .interval = QuantileInterval::percentile,
+                               .invalid = InvalidDraw::reject};
+  probability::Rng rng(71U);
+  const auto paired =
+      bootstrapCovarianceUncertainty(sample, policy, rng, limits);
+  if (!require(paired && paired.value().estimates.rows() == policy.draws &&
+                   paired.value().estimates.columns() == 4U &&
+                   paired.value().intervals.rows() == 4U &&
+                   paired.value().intervals.columns() == 2U &&
+                   paired.value().rejected == 0U,
+               "installed covariance bootstrap shape failed")) {
+    return false;
+  }
+  for (Index row = 0U; row < policy.draws; ++row) {
+    const Scalar variance = paired.value().estimates.at(row, 0U);
+    if (!require(std::abs(paired.value().estimates.at(row, 1U) -
+                          2.0 * variance) < 1.0e-12 &&
+                     std::abs(paired.value().estimates.at(row, 3U) -
+                              4.0 * variance) < 1.0e-12,
+                 "installed covariance bootstrap pairing failed")) {
+      return false;
+    }
+  }
+  for (Index endpoint = 0U; endpoint < 2U; ++endpoint) {
+    const Scalar variance = paired.value().intervals.at(0U, endpoint);
+    if (!require(std::abs(paired.value().intervals.at(1U, endpoint) -
+                          2.0 * variance) < 1.0e-12 &&
+                     std::abs(paired.value().intervals.at(3U, endpoint) -
+                              4.0 * variance) < 1.0e-12,
+                 "installed covariance bootstrap interval pairing failed")) {
+      return false;
+    }
+  }
+  for (Index row = 0U; row < 3U; ++row) {
+    rows.at(row, 0U) = 4.0;
+    rows.at(row, 1U) = -2.0;
+  }
+  probability::Rng constantRng(72U);
+  const auto constant =
+      bootstrapCovarianceUncertainty(sample, policy, constantRng, limits);
+  if (!require(constant && constant.value().rejected == 0U,
+               "installed constant covariance bootstrap failed")) {
+    return false;
+  }
+  for (Index row = 0U; row < constant.value().intervals.rows(); ++row) {
+    for (Index column = 0U; column < constant.value().intervals.columns();
+         ++column) {
+      if (!require(constant.value().intervals.at(row, column) == 0.0,
+                   "installed constant covariance interval failed")) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 bool verifyRobustOrderStatisticContracts() {
@@ -653,6 +783,131 @@ bool verifyWeightedPopulationContracts() {
                  "installed equal-mass effective sample count is incorrect");
 }
 
+bool verifyInstalledGroupedDiagnosticsAnchors() {
+  using namespace vss::math;
+  using namespace vss::math::statistics;
+  using Grouped = Result<Estimate<Vector>> (*)(
+      const SampleView&, std::span<const Index>, const WeightSpec&,
+      const MomentRequest&, Limits);
+  static_assert(std::is_same_v<decltype(&groupedStatistics), Grouped>);
+  constexpr Limits limits{512U, 65536U, 0U};
+  const MomentRequest request{.orders = 0x01U,
+                              .representation = MomentRepresentation::component,
+                              .selected = {},
+                              .contraction = std::nullopt};
+  Matrix rows(4U, 1U);
+  rows.at(0U, 0U) = 1.0;
+  rows.at(1U, 0U) = 2.0;
+  rows.at(2U, 0U) = 4.0;
+  rows.at(3U, 0U) = 8.0;
+  const std::array<Index, 4U> groups{8U, 3U, 8U, 3U};
+  const Vector weights(std::array{1.0, 1.0, 2.0, 3.0});
+  const WeightSpec weighted{
+      WeightRule::empirical, weights.view(), std::nullopt, {}};
+  const SampleView sample{rows.view(), {}, {}};
+  const auto grouped =
+      groupedStatistics(sample, groups, weighted, request, limits);
+  if (!require(
+          grouped && grouped.value().value.size() == 2U &&
+              grouped.value().value.at(0U) == 6.5 &&
+              grouped.value().value.at(1U) == 3.0 &&
+              !grouped.value().diagnostics.global.weight_mass &&
+              !grouped.value().diagnostics.global.effective_count &&
+              grouped.value().diagnostics.coordinate_support.view().size() ==
+                  2U,
+          "installed grouped diagnostics failed")) {
+    return false;
+  }
+  const auto support = grouped.value().diagnostics.coordinate_support.view();
+  if (!require(support[0U].input == 2U && support[0U].valid == 2U &&
+                   support[0U].weight_mass == 4.0 && support[1U].input == 2U &&
+                   support[1U].valid == 2U && support[1U].weight_mass == 3.0,
+               "installed grouped support failed")) {
+    return false;
+  }
+  const std::array<Index, 2U> wrongGroups{1U, 1U};
+  const std::array<std::uint8_t, 4U> valid{1U, 0U, 1U, 0U};
+  if (!requireError(
+          groupedStatistics(sample, wrongGroups, weighted, request, limits),
+          ErrorCode::DimensionMismatch, "installed group count failed") ||
+      !requireError(groupedStatistics(SampleView{rows.view(), {}, valid},
+                                      groups, weighted, request, limits),
+                    ErrorCode::InsufficientSamples,
+                    "installed empty group failed")) {
+    return false;
+  }
+
+  Matrix scalarRows(3U, 1U);
+  scalarRows.at(0U, 0U) = 1.0;
+  scalarRows.at(1U, 0U) = 4.0;
+  scalarRows.at(2U, 0U) = 100.0;
+  const SampleView scalarSample{scalarRows.view(), {}, {}};
+  const Vector scalarWeights(std::array{1.0, 2.0, 0.0});
+  const auto mean = weightedMean(
+      scalarSample,
+      {WeightRule::empirical, scalarWeights.view(), std::nullopt, {}}, limits);
+  const std::array<std::uint64_t, 3U> frequencies{1U, 2U, 0U};
+  const auto frequency = frequencyWeightedCovariance(
+      scalarSample, frequencies, VarianceMode::empirical, limits);
+  if (!require(mean && mean.value().value.at(0U) == 3.0 && frequency,
+               "installed weighted diagnostics failed")) {
+    return false;
+  }
+  const auto& empirical = mean.value().diagnostics.global;
+  const auto& replicated = frequency.value().diagnostics.global;
+  if (!require(empirical.input == 3U && empirical.valid == 3U &&
+                   empirical.positive == 2U && empirical.weight_mass == 3.0 &&
+                   empirical.squared_weight_mass == 5.0 &&
+                   empirical.normalized_weight_powers[0U] == 5.0 / 9.0 &&
+                   empirical.normalized_weight_powers[1U] == 1.0 / 3.0 &&
+                   empirical.normalized_weight_powers[2U] == 17.0 / 81.0 &&
+                   empirical.effective_count &&
+                   std::abs(*empirical.effective_count - 9.0 / 5.0) < 1.0e-14 &&
+                   !empirical.degrees_of_freedom && replicated.input == 3U &&
+                   replicated.positive == 2U &&
+                   replicated.frequency_mass == 3U &&
+                   replicated.effective_count == 3.0 &&
+                   replicated.normalized_weight_powers[0U] == 1.0 / 3.0 &&
+                   replicated.normalized_weight_powers[1U] == 1.0 / 9.0 &&
+                   replicated.normalized_weight_powers[2U] == 1.0 / 27.0,
+               "installed weighted support semantics failed")) {
+    return false;
+  }
+
+  Matrix pairRows(5U, 3U);
+  const std::array<std::uint8_t, 15U> mask{1U, 1U, 0U, 1U, 0U, 1U, 0U, 1U,
+                                           1U, 1U, 1U, 1U, 1U, 0U, 0U};
+  const MissingPolicy pairwise{.mode = MissingMode::pairwise,
+                               .policy = {},
+                               .minimum_support = 2U,
+                               .initial_mean = std::nullopt,
+                               .initial_covariance = std::nullopt};
+  const auto covariance = covarianceWithMissing(
+      SampleView{pairRows.view(), {}, mask}, pairwise, limits);
+  if (!require(
+          covariance && !covariance.value().diagnostics.global.weight_mass &&
+              covariance.value().diagnostics.tuple_support.view().size() == 6U,
+          "installed pairwise support shape failed")) {
+    return false;
+  }
+  constexpr std::array<Index, 6U> counts{4U, 2U, 2U, 3U, 2U, 3U};
+  constexpr std::array<std::array<Index, 2U>, 6U> coordinates{
+      {{{0U, 0U}}, {{0U, 1U}}, {{0U, 2U}}, {{1U, 1U}}, {{1U, 2U}}, {{2U, 2U}}}};
+  const auto tuples = covariance.value().diagnostics.tuple_support.view();
+  for (Index i = 0U; i < counts.size(); ++i) {
+    const auto actual = tuples[i].coordinates.view();
+    if (!require(tuples[i].support.input == 5U &&
+                     tuples[i].support.valid == counts[i] &&
+                     tuples[i].support.positive == counts[i] &&
+                     actual.size() == 2U && actual[0U] == coordinates[i][0U] &&
+                     actual[1U] == coordinates[i][1U],
+                 "installed pairwise support counts failed")) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool verifyInstalledInnovationStatisticsContract() {
   using namespace vss::math;
   const signal::StateEstimate prior{.state = Vector(1U, 3.0),
@@ -680,6 +935,74 @@ bool verifyInstalledInnovationStatisticsContract() {
           statistics.value().rank == 1U &&
           !statistics.value().log_likelihood.has_value(),
       "installed innovation-statistics API failed");
+}
+
+bool verifyInstalledDiagnosticWarningAnchors() {
+  using namespace vss::math;
+  using namespace vss::math::statistics;
+  constexpr Limits limits{512U, 65536U, 0U};
+  Matrix rows(2U, 1U);
+  rows.at(0U, 0U) = 1.0;
+  rows.at(1U, 0U) = 3.0;
+  Matrix variances(2U, 1U);
+  variances.at(0U, 0U) = 1.0;
+  variances.at(1U, 0U) = 3.0;
+  const auto precision = precisionWeightedMean(SampleView{rows.view(), {}, {}},
+                                               variances.view(), limits);
+  if (!require(
+          precision && precision.value().value.at(0U) == 1.5 &&
+              precision.value().error_covariance &&
+              precision.value().error_covariance->at(0U, 0U) == 0.75 &&
+              precision.value().diagnostics.weight == WeightRule::precision &&
+              precision.value().diagnostics.estimand == Estimand::estimate &&
+              !precision.value().diagnostics.global.effective_count &&
+              !precision.value().diagnostics.global.degrees_of_freedom,
+          "installed precision diagnostics failed")) {
+    return false;
+  }
+
+  Matrix disjoint(6U, 3U, 0.0);
+  disjoint.at(1U, 0U) = 1.0;
+  disjoint.at(1U, 1U) = 1.0;
+  disjoint.at(3U, 0U) = 1.0;
+  disjoint.at(3U, 2U) = 1.0;
+  disjoint.at(4U, 2U) = 1.0;
+  disjoint.at(5U, 1U) = 1.0;
+  const std::array<std::uint8_t, 18U> mask{1U, 1U, 0U, 1U, 1U, 0U, 1U, 0U, 1U,
+                                           1U, 0U, 1U, 0U, 1U, 1U, 0U, 1U, 1U};
+  const MissingPolicy policy{.mode = MissingMode::pairwise,
+                             .policy = {},
+                             .minimum_support = 2U,
+                             .initial_mean = std::nullopt,
+                             .initial_covariance = std::nullopt};
+  const auto pairwise = covarianceWithMissing(
+      SampleView{disjoint.view(), {}, mask}, policy, limits);
+  if (!require(pairwise &&
+                   pairwise.value().diagnostics.warnings.view().size() == 1U &&
+                   pairwise.value().diagnostics.warnings.view()[0U] ==
+                       ErrorCode::NotPositiveSemidefinite,
+               "installed pairwise covariance warning failed")) {
+    return false;
+  }
+  auto diagnostics = pairwise.value().diagnostics;
+  const auto validated =
+      validateEstimatorDiagnostics(diagnostics, DiagnosticErrorEvidence{});
+  if (!require(validated && validated.value().warnings.view().size() == 1U &&
+                   validated.value().warnings.view()[0U] ==
+                       ErrorCode::NotPositiveSemidefinite,
+               "installed covariance warning preservation failed")) {
+    return false;
+  }
+  const std::array<ErrorCode, 1U> fatal{ErrorCode::Singular};
+  const auto fatalWarnings = Array<ErrorCode>::copy(fatal, limits);
+  if (!require(fatalWarnings.hasValue(),
+               "installed warning allocation failed")) {
+    return false;
+  }
+  diagnostics.warnings = fatalWarnings.value();
+  return requireError(
+      validateEstimatorDiagnostics(diagnostics, DiagnosticErrorEvidence{}),
+      ErrorCode::InvalidDomain, "installed fatal warning rejection failed");
 }
 
 bool verifyInstalledMomentStateContracts() {
@@ -739,6 +1062,50 @@ bool verifyInstalledMomentStateContracts() {
       "installed reset retained old online samples");
 }
 
+bool verifyInstalledMomentBoundsAnchors() {
+  using namespace vss::math;
+  using namespace vss::math::probability;
+  using Bound = Result<Scalar> (*)(Scalar, Scalar);
+  static_assert(std::is_same_v<decltype(&chebyshevBound), Bound>);
+  static_assert(std::is_same_v<decltype(&cantelliBound), Bound>);
+  const Scalar epsilon = std::numeric_limits<Scalar>::epsilon();
+  const Scalar smallest = std::numeric_limits<Scalar>::denorm_min();
+  const Scalar largest = std::numeric_limits<Scalar>::max();
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  const Scalar nan = std::numeric_limits<Scalar>::quiet_NaN();
+  const auto cheb = chebyshevBound(1.0, 2.0);
+  const auto cant = cantelliBound(1.0, 1.0);
+  const auto below = cantelliBound(4.0, 1.0);
+  const auto above = cantelliBound(1.0, 2.0);
+  const auto zero = chebyshevBound(0.0, 3.0);
+  const auto capped = chebyshevBound(9.0, 1.0);
+  const auto midpoint = chebyshevBound(4.0, 2.0);
+  const auto tinyCheb = chebyshevBound(smallest, largest);
+  const auto tinyCant = cantelliBound(smallest, largest);
+  return require(cheb && cheb.value() >= 0.25 &&
+                     cheb.value() <= 0.25 * (1.0 + 16.0 * epsilon) && cant &&
+                     cant.value() >= 0.5 &&
+                     cant.value() <= 0.5 * (1.0 + 16.0 * epsilon) && below &&
+                     below.value() >= 0.8 &&
+                     below.value() <= 0.8 * (1.0 + 16.0 * epsilon) && above &&
+                     above.value() >= 0.2 &&
+                     above.value() <= 0.2 * (1.0 + 16.0 * epsilon),
+                 "installed conservative moment bounds failed") &&
+         require(
+             zero && zero.value() == 0.0 && capped && capped.value() == 1.0 &&
+                 midpoint && midpoint.value() == 1.0 && tinyCheb &&
+                 tinyCheb.value() > 0.0 && tinyCant && tinyCant.value() > 0.0,
+             "installed moment bound extremes failed") &&
+         requireError(chebyshevBound(-1.0, 1.0), ErrorCode::InvalidDomain,
+                      "installed negative variance failed") &&
+         requireError(cantelliBound(1.0, 0.0), ErrorCode::InvalidDomain,
+                      "installed zero radius failed") &&
+         requireError(chebyshevBound(nan, 1.0), ErrorCode::NonFiniteInput,
+                      "installed NaN variance failed") &&
+         requireError(cantelliBound(1.0, infinity), ErrorCode::NonFiniteInput,
+                      "installed infinite radius failed");
+}
+
 bool verifyInstalledProbabilityAndSamplingContracts() {
   using namespace vss::math;
   using namespace vss::math::probability;
@@ -766,24 +1133,23 @@ bool verifyInstalledProbabilityAndSamplingContracts() {
       policy);
   const auto bin = quantizedLikelihood(
       standardNormal.value(), IntervalSupport{-0.5, 0.5, true, true}, policy);
-  const auto chebyshev = chebyshevBound(1.0, 2.0);
-  const auto cantelli = cantelliBound(1.0, 1.0);
+  if (!verifyInstalledMomentBoundsAnchors()) {
+    return false;
+  }
   if (!require(truncated.hasValue(),
                "installed truncation constructor failed")) {
     return false;
   }
   const auto median = quantile(truncated.value(), 0.5, policy);
-  if (!require(
-          mixed.hasValue() && logDensity.hasValue() &&
-              std::abs(logDensity.value() +
-                       0.5 * std::log(2.0 * std::numbers::pi)) < 2.0e-12 &&
-              median.hasValue() && std::abs(median.value() - 0.5) < 2.0e-10 &&
-              event.hasValue() &&
-              std::abs(event.value() - std::log(0.5)) < 1.0e-14 &&
-              bin.hasValue() && chebyshev.hasValue() &&
-              std::abs(chebyshev.value() - 0.25) < 1.0e-15 &&
-              cantelli.hasValue() && std::abs(cantelli.value() - 0.5) < 1.0e-15,
-          "installed composite probability APIs failed")) {
+  if (!require(mixed.hasValue() && logDensity.hasValue() &&
+                   std::abs(logDensity.value() +
+                            0.5 * std::log(2.0 * std::numbers::pi)) < 2.0e-12 &&
+                   median.hasValue() &&
+                   std::abs(median.value() - 0.5) < 2.0e-10 &&
+                   event.hasValue() &&
+                   std::abs(event.value() - std::log(0.5)) < 1.0e-14 &&
+                   bin.hasValue(),
+               "installed composite probability APIs failed")) {
     return false;
   }
 
@@ -946,6 +1312,68 @@ bool verifyInstalledDiagnosticCounts() {
   return requireError(validateEstimatorDiagnostics(frequencyDiagnostics),
                       ErrorCode::InvalidDomain,
                       "installed frequency validator accepted inconsistent df");
+}
+
+bool verifyInstalledDiagnosticRangeAnchors() {
+  using namespace vss::math;
+  using namespace vss::math::statistics;
+  using Validator = Result<EstimatorDiagnostics> (*)(
+      const EstimatorDiagnostics&, const DiagnosticErrorEvidence&);
+  [[maybe_unused]] constexpr Validator validate = &validateEstimatorDiagnostics;
+  constexpr Limits limits{128U, 16384U, 0U};
+  Matrix rows(2U, 1U);
+  rows.at(0U, 0U) = 1.0;
+  rows.at(1U, 0U) = 3.0;
+  const Scalar largest = std::numeric_limits<Scalar>::max();
+  const Vector weights(std::array{largest, largest});
+  const WeightSpec spec{
+      WeightRule::empirical, weights.view(), std::nullopt, {}};
+  const auto mean = weightedMean(SampleView{rows.view(), {}, {}}, spec, limits);
+  if (!require(mean && mean.value().value.at(0U) == 2.0,
+               "installed extreme weight mean failed")) {
+    return false;
+  }
+  const auto& support = mean.value().diagnostics.global;
+  if (!require(!support.weight_mass && !support.squared_weight_mass &&
+                   support.normalized_weight_powers[0U] == 0.5 &&
+                   support.normalized_weight_powers[1U] == 0.25 &&
+                   support.normalized_weight_powers[2U] == 0.125 &&
+                   support.effective_count == 2.0 &&
+                   mean.value().diagnostics.premises.find("unrepresentable") !=
+                       std::string::npos,
+               "installed extreme weight support failed")) {
+    return false;
+  }
+
+  auto diagnostics = mean.value().diagnostics;
+  diagnostics.numerical_error = 1.0e-12;
+  diagnostics.sampling_error = 0.1;
+  DiagnosticErrorEvidence evidence{.norm = DiagnosticNorm::absolute_scalar,
+                                   .result_units = "m",
+                                   .calibration = SamplingCalibration::analytic,
+                                   .model = "independent normal",
+                                   .calibration_method = "sigma/sqrt(n)"};
+  const auto checked = validate(diagnostics, evidence);
+  if (!require(checked && checked.value().numerical_error == 1.0e-12 &&
+                   checked.value().sampling_error == 0.1,
+               "installed diagnostic error evidence failed")) {
+    return false;
+  }
+  evidence.result_units.clear();
+  if (!requireError(validate(diagnostics, evidence), ErrorCode::InvalidDomain,
+                    "installed diagnostic units failed")) {
+    return false;
+  }
+  evidence.result_units = "m";
+  evidence.calibration = SamplingCalibration::unavailable;
+  if (!requireError(validate(diagnostics, evidence), ErrorCode::InvalidDomain,
+                    "installed diagnostic calibration failed")) {
+    return false;
+  }
+  evidence.calibration = SamplingCalibration::analytic;
+  evidence.model.clear();
+  return requireError(validate(diagnostics, evidence), ErrorCode::InvalidDomain,
+                      "installed diagnostic model failed");
 }
 
 bool verifyInstalledU06StatisticsContracts() {
@@ -1659,7 +2087,8 @@ int main() {
     }
   }
 
-  if (!verifyInstalledGeometryAnchors() ||
+  if (!verifyInstalledCovarianceUncertaintyAnchors() ||
+      !verifyInstalledGeometryAnchors() ||
       !verifyRobustOrderStatisticContracts() ||
       !verifyPopulationCovarianceContracts() || !verifyCorrelationContracts()) {
     return 1;
@@ -1667,7 +2096,13 @@ int main() {
   if (!verifyWeightedPopulationContracts()) {
     return 1;
   }
+  if (!verifyInstalledGroupedDiagnosticsAnchors()) {
+    return 1;
+  }
   if (!verifyInstalledInnovationStatisticsContract()) {
+    return 1;
+  }
+  if (!verifyInstalledDiagnosticWarningAnchors()) {
     return 1;
   }
   if (!verifyInstalledMomentStateContracts()) {
@@ -1680,6 +2115,9 @@ int main() {
     return 1;
   }
   if (!verifyInstalledDiagnosticCounts()) {
+    return 1;
+  }
+  if (!verifyInstalledDiagnosticRangeAnchors()) {
     return 1;
   }
   if (!verifyInstalledU06StatisticsContracts()) {

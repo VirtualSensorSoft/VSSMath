@@ -377,6 +377,56 @@ void sobolRangeShiftAndInteriorMetadata() {
   }
 }
 
+void sobolShiftedRangeChunksReplay() {
+  constexpr Limits limits{
+      .elements = 256U, .bytes = 131072U, .evaluations = 0U};
+  const auto whole = sobolDesignRange(3U, 11U, 5U, 42U, true, limits);
+  const auto first = sobolDesignRange(3U, 11U, 2U, 42U, true, limits);
+  // An unrelated shifted request must not advance the seed-42 shift.
+  const auto other = sobolDesignRange(3U, 11U, 5U, 43U, true, limits);
+  const auto second = sobolDesignRange(3U, 13U, 3U, 42U, true, limits);
+  const auto replay = sobolDesignRange(3U, 11U, 5U, 42U, true, limits);
+  VSS_CHECK(whole && first && other && second && replay);
+  if (!whole || !first || !other || !second || !replay) {
+    return;
+  }
+  const auto& wholeProvenance = whole.value().provenance;
+  const auto& firstProvenance = first.value().provenance;
+  const auto& secondProvenance = second.value().provenance;
+  const auto& replayProvenance = replay.value().provenance;
+  VSS_CHECK(wholeProvenance && firstProvenance && secondProvenance &&
+            replayProvenance);
+  if (!wholeProvenance.has_value() || !firstProvenance.has_value() ||
+      !secondProvenance.has_value() || !replayProvenance.has_value()) {
+    return;
+  }
+  const auto& meta = *wholeProvenance;
+  VSS_CHECK(meta.first_index == 11U && meta.count == 5U);
+  VSS_CHECK(meta.dimension == 3U && meta.digital_shift && meta.seed == 42U);
+  VSS_CHECK(sameProvenance(meta, *replayProvenance));
+  auto firstMeta = *firstProvenance;
+  auto secondMeta = *secondProvenance;
+  VSS_CHECK(firstMeta.first_index == 11U && firstMeta.count == 2U);
+  VSS_CHECK(secondMeta.first_index == 13U && secondMeta.count == 3U);
+  // All other provenance describes the same shift and direction table.
+  firstMeta.count = meta.count;
+  secondMeta.first_index = meta.first_index;
+  secondMeta.count = meta.count;
+  VSS_CHECK(sameProvenance(meta, firstMeta));
+  VSS_CHECK(sameProvenance(meta, secondMeta));
+  for (Index row = 0U; row < 5U; ++row) {
+    for (Index column = 0U; column < 3U; ++column) {
+      const auto expected =
+          coordinateWord(whole.value().points.at(row, column));
+      const auto chunk = row < 2U ? first.value().points.at(row, column)
+                                  : second.value().points.at(row - 2U, column);
+      VSS_CHECK(coordinateWord(chunk) == expected);
+      VSS_CHECK(coordinateWord(replay.value().points.at(row, column)) ==
+                expected);
+    }
+  }
+}
+
 void sobolCompleteDigitalShiftGridHasExactMean() {
   const auto design =
       sobolDesign(1U, 2U, 0U, false,
@@ -471,6 +521,7 @@ int main() try {
   sobolEdgesAndFullTable();
   sobolCompleteDigitalShiftGridHasExactMean();
   sobolRangeShiftAndInteriorMetadata();
+  sobolShiftedRangeChunksReplay();
   return 0;
 } catch (...) {
   return 1;
