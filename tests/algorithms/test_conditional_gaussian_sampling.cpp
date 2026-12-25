@@ -46,6 +46,62 @@ constexpr Scalar referenceError = 1e-8;
 
 Scalar normalCdf(Scalar x) { return 0.5 * std::erfc(-x / std::numbers::sqrt2); }
 
+struct StreamReference {
+  Index cell;
+  std::uint64_t seed;
+  std::array<Scalar, 4> prefix;
+  std::uint64_t next;
+};
+
+// Independent normal inverse-CDF values and xoshiro continuation after
+// 4096 draws. Rank-zero conditionals consume no words.
+constexpr std::array<StreamReference, 12> streams{{
+    {410U,
+     8312287121633814665ULL,
+     {2.9244977058600261, 4.4456215499021479, 3.6405916453791916,
+      2.4032996377253939},
+     9787110701972451512ULL},
+    {410U,
+     387455264ULL,
+     {3.9025512374905342, 1.6424119546778488, 7.3719576684170258,
+      1.3587663785098893},
+     744428101778485174ULL},
+    {410U,
+     66ULL,
+     {3.8979592541758357, 3.6135593378938404, 4.9565010003072274,
+      5.6322296468959596},
+     220491088651587688ULL},
+    {410U,
+     305419896ULL,
+     {3.8552742875457686, 2.8463690440997698, 4.7978423398658876,
+      3.429281377492321},
+     4036580238971778162ULL},
+    {411U, 8312287121633814666ULL, {9, 9, 9, 9}, 1383325949248418085ULL},
+    {411U, 387455264ULL, {9, 9, 9, 9}, 10282715413869261750ULL},
+    {411U, 66ULL, {9, 9, 9, 9}, 10262231994545698493ULL},
+    {411U, 305419896ULL, {9, 9, 9, 9}, 10071458145178912551ULL},
+    {412U,
+     8312287121633814667ULL,
+     {1.5356086108161966, -0.50346851372025903, -2.1560428405071059,
+      6.157045542065771},
+     7416272454443250515ULL},
+    {412U,
+     387455264ULL,
+     {1.2888984183569381, -1.4791955768985625, 5.5380361514071561,
+      -1.8265890416031834},
+     744428101778485174ULL},
+    {412U,
+     66ULL,
+     {1.2832744103427454, 0.93495707145217399, 2.5797179850710643,
+      3.4073131794329941},
+     220491088651587688ULL},
+    {412U,
+     305419896ULL,
+     {1.2309962163770496, -0.004655306253520175, 2.3854016043936745,
+      0.70926358453991123},
+     4036580238971778162ULL},
+}};
+
 void qualify(Index cell) {
   const bool singular = cell == 411U;
   const bool independent = cell == 412U;
@@ -110,6 +166,34 @@ void qualify(Index cell) {
           std::abs(normalCdf((boundaries.at(j) - mean) / std::sqrt(variance)) -
                    p) < 1e-14);
     }
+  }
+  for (const auto& reference : streams) {
+    if (reference.cell != cell) {
+      continue;
+    }
+    Rng first(reference.seed);
+    Rng replay(reference.seed);
+    for (Index i = 0U; i < 4096U; ++i) {
+      const auto a = multivariateNormalSample(conditional.value(), first,
+                                              probability, limits);
+      const auto b = multivariateNormalSample(conditional.value(), replay,
+                                              probability, limits);
+      VSS_CHECK(a && b);
+      if (!a || !b || a.value().size() != 1U || b.value().size() != 1U) {
+        VSS_CHECK(false);
+        return;
+      }
+      const Scalar x = a.value().at(0U);
+      VSS_CHECK(std::isfinite(x) &&
+                std::bit_cast<std::uint64_t>(x) ==
+                    std::bit_cast<std::uint64_t>(b.value().at(0U)));
+      if (i < reference.prefix.size()) {
+        const Scalar expected = reference.prefix.at(i);
+        VSS_CHECK(std::abs(x - expected) <= 2e-9 * (1.0 + std::abs(expected)));
+      }
+    }
+    const auto next = reference.next;
+    VSS_CHECK(first.next() == next && replay.next() == next);
   }
   Rng rng(rootSeed + cell);
   Rng replay = rng;
