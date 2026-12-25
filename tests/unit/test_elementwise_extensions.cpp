@@ -404,10 +404,16 @@ void testTensorElementwise() {
       tensor(std::array<Extent, 1>{2U}, std::array<Scalar, 2>{1.0, 2.0});
   const std::array<Extent, 2> destination{2U, 3U};
   const std::array<Index, 1> map{0U};
-  const auto broadcast = broadcastTo(input, destination, map, limits);
+  const Tensor broadcastInput =
+      tensor(std::array<Extent, 2>{2U, 1U}, std::array<Scalar, 2>{1.0, 2.0});
+  const std::array<Index, 2> broadcastMap{0U, 1U};
+  const auto broadcast =
+      broadcastTo(broadcastInput, destination, broadcastMap, limits);
   VSS_CHECK(broadcast.hasValue());
   const std::array<Scalar, 6> expected{1, 1, 1, 2, 2, 2};
-  VSS_CHECK(std::ranges::equal(elements(broadcast.value()), expected));
+  if (broadcast.hasValue()) {
+    VSS_CHECK(std::ranges::equal(elements(broadcast.value()), expected));
+  }
   const std::array<Index, 1> badAxis{2U};
   checkCode(broadcastTo(input, destination, badAxis, limits),
             ErrorCode::IndexOutOfRange);
@@ -473,15 +479,28 @@ void testTensorElementwise() {
                 Limits{.elements = 32U, .bytes = 4096U, .evaluations = 1U}),
             ErrorCode::ResourceLimit);
   VSS_CHECK(calls.front() == 0U);
-  const UnaryFunction failure =
-      [calls = Index{0U}](Scalar x) mutable -> Result<Scalar> {
-    if (calls++ == 1U) {
+  checkCode(transformElements(
+                input, limited,
+                Limits{.elements = 32U,
+                       .bytes = sizeof(Extent) + 2U * sizeof(Scalar) - 1U,
+                       .evaluations = 32U}),
+            ErrorCode::ResourceLimit);
+  VSS_CHECK(calls.front() == 0U);
+  const Tensor nonfiniteInput =
+      tensor(std::array<Extent, 1>{2U}, nonfiniteValues);
+  checkCode(transformElements(nonfiniteInput, limited, limits),
+            ErrorCode::NonFiniteInput);
+  VSS_CHECK(calls.front() == 0U);
+  const UnaryFunction failure = [&calls](Scalar x) -> Result<Scalar> {
+    if (calls.front()++ == 1U) {
       return Result<Scalar>::failure(ErrorCode::InvalidDomain, "callback");
     }
     return Result<Scalar>::success(x);
   };
-  checkCode(transformElements(input, failure, limits),
-            ErrorCode::InvalidDomain);
+  const auto failed = transformElements(input, failure, limits);
+  checkCode(failed, ErrorCode::InvalidDomain);
+  VSS_CHECK(!failed.hasValue());
+  VSS_CHECK(calls.front() == 2U);
   const UnaryFunction nonfinite = [](Scalar) -> Result<Scalar> {
     return Result<Scalar>::success(std::numeric_limits<Scalar>::infinity());
   };
