@@ -1,12 +1,12 @@
 #include "Test.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
 #include <optional>
 #include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/probability/Distribution.hpp>
 
@@ -49,8 +49,8 @@ void checkGrid() {
       mass[0] = std::pow(static_cast<long double>(p), r);
       for (std::size_t k = 1; k < mass.size(); ++k) {
         const auto n = static_cast<long double>(k);
-        mass[k] =
-            mass[k - 1] * (n - 1 + r) / n * (1 - static_cast<long double>(p));
+        mass.at(k) = mass.at(k - 1) * (n - 1 + r) / n *
+                     (1 - static_cast<long double>(p));
       }
       for (const std::size_t k : {0U, 1U, 2U, 8U, 32U, 100U, 500U, 1000U}) {
         const auto at = static_cast<Scalar>(k);
@@ -59,7 +59,7 @@ void checkGrid() {
           long double lower = 0;
           long double upper = 0;
           for (std::size_t j = 0; j < mass.size(); ++j) {
-            (static_cast<Scalar>(j) <= x ? lower : upper) += mass[j];
+            (static_cast<Scalar>(j) <= x ? lower : upper) += mass.at(j);
           }
           const auto result = evaluate(law.value(), x, policy);
           VSS_CHECK(result);
@@ -67,7 +67,7 @@ void checkGrid() {
             continue;
           }
           const auto& value = result.value();
-          const long double pmf = x == at ? mass[k] : 0;
+          const long double pmf = x == at ? mass.at(k) : 0;
           const auto checkProbability = [](Scalar actual,
                                            long double expected) {
             const long double tolerance = expected < 1e-8L
@@ -96,7 +96,7 @@ void checkGrid() {
         long double cumulative = 0;
         std::size_t crossing = 0;
         while (crossing < mass.size() && cumulative < target) {
-          cumulative += mass[crossing++];
+          cumulative += mass.at(crossing++);
         }
         const auto q = quantile(law.value(), target, policy);
         VSS_CHECK(q && crossing > 0 && crossing < mass.size());
@@ -109,4 +109,10 @@ void checkGrid() {
 }
 } // namespace
 
-int main() { checkGrid(); }
+int main() {
+  try {
+    checkGrid();
+  } catch (...) {
+    return 1;
+  }
+}
