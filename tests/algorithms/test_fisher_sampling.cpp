@@ -19,7 +19,21 @@ constexpr Index bins = 16U;
 constexpr Index maxExperiments = 4096U;
 constexpr Scalar delta = 0.008444020861;
 constexpr Scalar referenceError = 1.0e-8;
-constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
+
+struct StreamReference {
+  Scalar a;
+  Scalar b;
+  std::uint64_t seed;
+  std::array<Scalar, 4> prefix;
+  std::array<Scalar, 15> bounds;
+  std::uint64_t next;
+};
+#include "FisherStreamReferences.inc"
+
+// Independent xoshiro reference words after the full qualification screen.
+constexpr std::array<std::uint64_t, 4> fullScreenNext{
+    0x56DE8FBA7C2E7795ULL, 0x6AAEF556C6CF04D7ULL, 0xC4DB4BE27341A2C5ULL,
+    0x5752BDC08506DD9EULL};
 constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                                  .rel = 1.0e-13,
                                                  .max_iterations = 1000U,
@@ -71,13 +85,15 @@ void qualify(const Result<Distribution>& law, Index shapeIndex,
   if (!law || experiment >= maxExperiments) {
     return;
   }
-  std::array<Scalar, bins - 1U> boundaries{};
-  for (std::size_t j = 0U; j < boundaries.size(); ++j) {
-    boundaries.at(j) = fisherQuantiles.at(shapeIndex).at(j);
+  std::array<Scalar, bins - 1U> binBoundaries{};
+  for (std::size_t j = 0U; j < binBoundaries.size(); ++j) {
+    binBoundaries.at(j) = fisherQuantiles.at(shapeIndex).at(j);
   }
-  Rng rng(rootSeed + experiment);
-  Rng replay(rootSeed + experiment);
-  Rng expectedState(rootSeed + experiment);
+  const Index cell = experiment - 236U;
+  const auto& stream = streams.at(cell * 4U);
+  Rng rng(stream.seed);
+  Rng replay(stream.seed);
+  Rng expectedState(stream.seed);
   std::array<Index, bins> counts{};
   for (Index i = 0U; i < sampling_qualification::settings().draws; ++i) {
     const auto value = sample(law.value(), rng, policy);
@@ -87,9 +103,13 @@ void qualify(const Result<Distribution>& law, Index shapeIndex,
       return;
     }
     const Scalar x = value.value();
+    if (i < stream.prefix.size()) {
+      const auto expected = stream.prefix.at(i);
+      VSS_CHECK(std::abs(x - expected) <= 2e-9 * (1.0 + std::abs(expected)));
+    }
     VSS_CHECK(x == repeated.value() && std::isfinite(x));
     std::size_t bin = 0U;
-    while (bin < boundaries.size() && boundaries.at(bin) < x) {
+    while (bin < binBoundaries.size() && binBoundaries.at(bin) < x) {
       ++bin;
     }
     ++counts.at(bin);
@@ -105,6 +125,9 @@ void qualify(const Result<Distribution>& law, Index shapeIndex,
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
+  if (sampling_qualification::full()) {
+    VSS_CHECK(next == fullScreenNext.at(cell));
+  }
 }
 void qualifyFisher() {
   constexpr std::array<std::array<Scalar, 2>, 4> degrees{
