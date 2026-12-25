@@ -66,6 +66,54 @@ constexpr std::array<std::array<Scalar, 7>, 16> quantiles{
      {{0.21712093912618557, 0.30137562089861697, 0.44013229005379845, 0.5,
        0.5598677099462015, 0.69862437910138309, 0.78287906087381443}}}};
 
+// 100-decimal-digit regularized incomplete beta integrals, rounded to Scalar.
+// Shape order is (0.25, 1, 2, 16) in each dimension. The columns are
+// log I_(2^-1074)(a,b) and log I_(2^-53)(b,a), respectively.
+// The latter uses reflection at the largest binary64 value below one.
+constexpr std::array<std::array<Scalar, 2U>, 16U> endpointLogTails{{
+    {{-186.72740372569689, -9.8015858877708393}},
+    {{-186.1100179803453, -38.123094930796995}},
+    {{-185.88687442903111, -75.329899129719834}},
+    {{-185.32448812286245, -591.16216234071044}},
+    {{-745.82636628250111, -9.1842001424192752}},
+    {{-744.44007192138122, -36.736800569677101}},
+    {{-743.74692474082133, -73.473601139354201}},
+    {{-741.66748319914143, -587.78880911483361}},
+    {{-1490.7364418331281, -8.9610565911050664}},
+    {{-1488.8801438427624, -36.043653389117154}},
+    {{-1487.7815315540945, -72.374988850686094}},
+    {{-1483.9674889570265, -584.95559577077745}},
+    {{-11914.414503967977, -8.398670284936415}},
+    {{-11911.041150742099, -33.964211847437319}},
+    {{-11908.207937398043, -68.560946253618155}},
+    {{-11891.520058678707, -568.26771705143983}},
+}};
+
+void checkEndpointLogTails() {
+  Index row = 0U;
+  for (const Scalar a : {0.25, 1.0, 2.0, 16.0}) {
+    for (const Scalar b : {0.25, 1.0, 2.0, 16.0}) {
+      const auto& expected = endpointLogTails.at(row++);
+      const auto law = beta(a, b);
+      VSS_CHECK(law);
+      if (!law) {
+        continue;
+      }
+      const auto lower =
+          evaluate(law.value(), std::nextafter(0.0, 1.0), policy);
+      const auto upper =
+          evaluate(law.value(), std::nextafter(1.0, 0.0), policy);
+      VSS_CHECK(lower && upper);
+      if (lower && upper) {
+        VSS_CHECK(std::abs(lower.value().log_tails.log_cdf - expected[0U]) <=
+                  2.0e-9);
+        VSS_CHECK(std::abs(upper.value().log_tails.log_survival -
+                           expected[1U]) <= 2.0e-9);
+      }
+    }
+  }
+}
+
 void checkGrid() {
   const Scalar infinity = std::numeric_limits<Scalar>::infinity();
   for (const Scalar invalid :
@@ -159,6 +207,7 @@ void checkGrid() {
 int main() {
   try {
     checkGrid();
+    checkEndpointLogTails();
   } catch (...) {
     return 1;
   }
