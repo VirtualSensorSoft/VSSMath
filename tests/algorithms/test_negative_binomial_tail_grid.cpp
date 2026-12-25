@@ -14,8 +14,8 @@ namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
 
-constexpr ProbabilityPolicy policy{{1e-13, 1e-13, 1000U, 10000U, std::nullopt},
-                                   10000U, 2e-9};
+constexpr ProbabilityPolicy policy{
+    {1e-13, 1e-13, 1000U, 10000U, std::nullopt}, 10000U, 2e-9};
 
 void checkLog(Scalar actual, long double expected) {
   if (expected == 0.0L) {
@@ -39,7 +39,8 @@ void checkGrid() {
       mass[0] = std::pow(static_cast<long double>(p), r);
       for (std::size_t k = 1; k < mass.size(); ++k) {
         const auto n = static_cast<long double>(k);
-        mass[k] = mass[k - 1] * (n - 1 + r) / n * (1 - static_cast<long double>(p));
+        mass[k] =
+            mass[k - 1] * (n - 1 + r) / n * (1 - static_cast<long double>(p));
       }
       for (const std::size_t k : {0U, 1U, 2U, 8U, 32U, 100U, 500U, 1000U}) {
         long double lower = 0;
@@ -64,8 +65,8 @@ void checkGrid() {
           checkLog(value.log_tails.log_survival, upper);
         }
       }
-      for (const Scalar target : {0x1p-12, 0.01, 0.25, 0.5, 0.75, 0.99,
-                                  1.0 - 0x1p-12}) {
+      for (const Scalar target :
+           {0x1p-12, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0 - 0x1p-12}) {
         long double cumulative = 0;
         std::size_t crossing = 0;
         while (crossing < mass.size() && cumulative < target) {
