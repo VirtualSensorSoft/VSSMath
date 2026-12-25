@@ -19,7 +19,24 @@ constexpr Index bins = 16U;
 constexpr Index maxExperiments = 4096U;
 constexpr Scalar delta = 0.008444020861;
 constexpr Scalar referenceError = 1.0e-8;
-constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
+enum class Family : std::uint8_t { laplace, logistic };
+struct StreamReference {
+  Family family;
+  Scalar a;
+  Scalar b;
+  std::uint64_t seed;
+  std::array<Scalar, 4> prefix;
+  std::array<Scalar, 15> bounds;
+  std::uint64_t next;
+};
+#include "LocationScaleStreamReferences.inc"
+
+// Independent xoshiro reference words after the full qualification screen.
+constexpr std::array<std::uint64_t, 12> fullScreenNext{
+    0x6AEDB8F4B8A259B6ULL, 0x47CA92EDF4EB77BAULL, 0x7EC80E6BC7C6F445ULL,
+    0xDA6BE73520F8053CULL, 0x5698CCC52ACFB0F5ULL, 0x8F0AEF1107C205D9ULL,
+    0x3FDE2A95FDBD5BA0ULL, 0x849E9A6A970FA1ABULL, 0x6A454A04691C701CULL,
+    0x7FE382F09B1F3096ULL, 0x91192E00CA6A2359ULL, 0xC0C30252F6646F33ULL};
 constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                                  .rel = 1.0e-13,
                                                  .max_iterations = 1000U,
@@ -37,7 +54,7 @@ void qualify(const Result<Distribution>& law, Scalar location, Scalar scale,
   if (!law || experiment >= maxExperiments) {
     return;
   }
-  std::array<Scalar, bins - 1U> boundaries{};
+  std::array<Scalar, bins - 1U> binBoundaries{};
   for (std::size_t j = 1U; j < bins; ++j) {
     const Scalar p = static_cast<Scalar>(j) / bins;
     Scalar z = std::log(p / (1.0 - p));
@@ -48,11 +65,16 @@ void qualify(const Result<Distribution>& law, Scalar location, Scalar scale,
         z = -std::log(2.0 * (1.0 - p));
       }
     }
-    boundaries.at(j - 1U) = location + (scale * z);
+    binBoundaries.at(j - 1U) = location + (scale * z);
   }
-  Rng rng(rootSeed + experiment);
-  Rng replay(rootSeed + experiment);
-  Rng expectedState(rootSeed + experiment);
+  const Index cell = experiment - 93U;
+  const auto& stream = streams.at(cell * 4U);
+  VSS_CHECK(stream.family ==
+            (logisticLaw ? Family::logistic : Family::laplace));
+  VSS_CHECK(stream.a == location && stream.b == scale);
+  Rng rng(stream.seed);
+  Rng replay(stream.seed);
+  Rng expectedState(stream.seed);
   std::array<Index, bins> counts{};
   for (Index i = 0U; i < sampling_qualification::settings().draws; ++i) {
     const auto value = sample(law.value(), rng, policy);
@@ -62,9 +84,13 @@ void qualify(const Result<Distribution>& law, Scalar location, Scalar scale,
       return;
     }
     const Scalar x = value.value();
+    if (i < stream.prefix.size()) {
+      const auto expected = stream.prefix.at(i);
+      VSS_CHECK(std::abs(x - expected) <= 2e-9 * (1.0 + std::abs(expected)));
+    }
     VSS_CHECK(x == repeated.value() && std::isfinite(x));
     std::size_t bin = 0U;
-    while (bin < boundaries.size() && boundaries.at(bin) < x) {
+    while (bin < binBoundaries.size() && binBoundaries.at(bin) < x) {
       ++bin;
     }
     ++counts.at(bin);
@@ -80,6 +106,9 @@ void qualify(const Result<Distribution>& law, Scalar location, Scalar scale,
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
+  if (sampling_qualification::full()) {
+    VSS_CHECK(next == fullScreenNext.at(cell));
+  }
 }
 void qualifyLocationScale() {
   Index experiment = 93U;
