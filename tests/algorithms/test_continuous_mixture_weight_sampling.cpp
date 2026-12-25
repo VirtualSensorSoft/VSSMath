@@ -39,6 +39,62 @@ Scalar referenceCdf(Scalar x, Scalar weight, Scalar location, Scalar scale) {
          ((1.0 - weight) * normalCdf(((x - location) / scale) - 3.0));
 }
 
+struct MixtureStreamReference {
+  std::uint64_t seed;
+  std::array<Scalar, 4> prefix;
+  std::uint64_t next;
+};
+#include "ContinuousMixtureStreamReferences.inc"
+
+void qualifyCanonicalStream(Index cell, const Distribution& law,
+                            const std::array<Scalar, 15>& boundaries) {
+  const auto& reference = mixtureStreams.at(cell - 420U);
+  Rng rng(reference.seed);
+  Rng replay(reference.seed);
+  std::array<Index, 16> counts{};
+  const Index draws = sampling_qualification::full() ? 4096U : 64U;
+  for (Index i = 0U; i < draws; ++i) {
+    const auto value = sample(law, rng, policy);
+    const auto repeated = sample(law, replay, policy);
+    VSS_CHECK(value && repeated);
+    if (!value || !repeated) {
+      return;
+    }
+    const Scalar x = value.value();
+    VSS_CHECK(std::isfinite(x) &&
+              std::bit_cast<std::uint64_t>(x) ==
+                  std::bit_cast<std::uint64_t>(repeated.value()));
+    if (!std::isfinite(x)) {
+      return;
+    }
+    if (i < reference.prefix.size()) {
+      VSS_CHECK(std::abs(x - reference.prefix.at(i)) <=
+                2e-9 * (1.0 + std::abs(reference.prefix.at(i))));
+    }
+    Index bin = 0U;
+    while (bin < boundaries.size() && boundaries.at(bin) < x) {
+      ++bin;
+    }
+    ++counts.at(bin);
+  }
+  const auto next = rng.next();
+  VSS_CHECK(replay.next() == next);
+  if (sampling_qualification::full()) {
+    VSS_CHECK(next == reference.next);
+    // DKW union bound across at most 256 cells, familywise alpha 0.001.
+    const Scalar tolerance =
+        std::sqrt(std::log(512.0 / 0.001) / (2.0 * static_cast<Scalar>(draws)));
+    Index cumulative = 0U;
+    for (Index i = 0U; i < boundaries.size(); ++i) {
+      cumulative += counts.at(i);
+      const Scalar observed =
+          static_cast<Scalar>(cumulative) / static_cast<Scalar>(draws);
+      const Scalar expected = static_cast<Scalar>(i + 1U) / 16.0;
+      VSS_CHECK(std::abs(observed - expected) <= tolerance + referenceError);
+    }
+  }
+}
+
 void qualify(Index cell) {
   const Index index = cell >= 424U ? cell - 424U : 0U;
   const Scalar weight =
@@ -46,9 +102,9 @@ void qualify(Index cell) {
   const Scalar location = cell < 424U ? 0.0 : locations.at(index / 12U);
   const Scalar scale = cell < 424U ? 1.0 : scales.at((index / 4U) % 3U);
   const auto left =
-      cell < 424U ? normal(-8.0, 0.5) : normal(location - 3.0 * scale, scale);
+      cell < 424U ? normal(-8.0, 0.5) : normal(location - (3.0 * scale), scale);
   const auto right =
-      cell < 424U ? normal(8.0, 1.0) : normal(location + 3.0 * scale, scale);
+      cell < 424U ? normal(8.0, 1.0) : normal(location + (3.0 * scale), scale);
   const auto cdf = [&](Scalar x) {
     if (cell < 424U) {
       return (weight * normalCdf((x + 8.0) / 0.5)) +
@@ -71,8 +127,8 @@ void qualify(Index cell) {
   std::array<Scalar, 15> boundaries{};
   for (Index j = 0U; j < boundaries.size(); ++j) {
     const Scalar p = static_cast<Scalar>(j + 1U) / 16.0;
-    Scalar lo = cell < 424U ? -20.0 : location - 16.0 * scale;
-    Scalar hi = cell < 424U ? 20.0 : location + 16.0 * scale;
+    Scalar lo = cell < 424U ? -20.0 : location - (16.0 * scale);
+    Scalar hi = cell < 424U ? 20.0 : location + (16.0 * scale);
     for (Index k = 0U; k < 100U; ++k) {
       const Scalar mid = (lo + hi) / 2.0;
       if (cdf(mid) < p) {
@@ -84,6 +140,7 @@ void qualify(Index cell) {
     boundaries.at(j) = (lo + hi) / 2.0;
     VSS_CHECK(std::abs(cdf(boundaries.at(j)) - p) < 1e-14);
   }
+  qualifyCanonicalStream(cell, law.value(), boundaries);
   Rng rng(rootSeed + cell);
   Rng replay = rng;
   Rng expected = rng;

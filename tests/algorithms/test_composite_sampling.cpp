@@ -31,6 +31,78 @@ constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                    .max_draws = 10000U,
                                    .abs_log_error = 2.0e-9};
 
+struct CompositeStreamReference {
+  Index cell;
+  std::uint64_t seed;
+  std::array<Scalar, 4> prefix;
+  std::uint64_t next;
+};
+#include "CompositeStreamReferences.inc"
+
+void qualifyCanonicalStream(Index cell, const Distribution& law,
+                            std::span<const Scalar> boundaries,
+                            std::span<const Scalar> masses = {}) {
+  const Index referenceIndex = cell < 3U ? cell : cell - 237U;
+  const auto& reference = compositeStreams.at(referenceIndex);
+  VSS_CHECK(reference.cell == cell);
+  Rng rng(reference.seed);
+  Rng replay(reference.seed);
+  std::array<Index, bins> counts{};
+  const Index draws = sampling_qualification::full() ? 4096U : 64U;
+  for (Index i = 0U; i < draws; ++i) {
+    const auto value = sample(law, rng, policy);
+    const auto repeated = sample(law, replay, policy);
+    VSS_CHECK(value && repeated);
+    if (!value || !repeated) {
+      return;
+    }
+    const Scalar x = value.value();
+    VSS_CHECK(std::isfinite(x) &&
+              std::bit_cast<std::uint64_t>(x) ==
+                  std::bit_cast<std::uint64_t>(repeated.value()));
+    if (!std::isfinite(x)) {
+      return;
+    }
+    if (i < reference.prefix.size()) {
+      VSS_CHECK(std::abs(x - reference.prefix.at(i)) <=
+                2e-9 * (1.0 + std::abs(reference.prefix.at(i))));
+    }
+    Index bin = 0U;
+    if (masses.empty()) {
+      while (bin < boundaries.size() && boundaries[bin] < x) {
+        ++bin;
+      }
+    } else {
+      const auto found = std::ranges::find(boundaries, x);
+      VSS_CHECK(found != boundaries.end());
+      if (found == boundaries.end()) {
+        return;
+      }
+      bin = static_cast<Index>(found - boundaries.begin());
+    }
+    ++counts.at(bin);
+  }
+  const auto next = rng.next();
+  VSS_CHECK(replay.next() == next);
+  if (sampling_qualification::full()) {
+    VSS_CHECK(next == reference.next);
+    const Scalar tolerance =
+        std::sqrt(std::log(512.0 / 0.001) / (2.0 * static_cast<Scalar>(draws)));
+    Index cumulative = 0U;
+    Scalar expected = 0.0;
+    const Index thresholds =
+        masses.empty() ? boundaries.size() : masses.size() - 1U;
+    for (Index i = 0U; i < thresholds; ++i) {
+      cumulative += counts.at(i);
+      expected = masses.empty() ? static_cast<Scalar>(i + 1U) / 16.0
+                                : expected + masses[i];
+      VSS_CHECK(std::abs((static_cast<Scalar>(cumulative) /
+                          static_cast<Scalar>(draws)) -
+                         expected) <= tolerance + referenceError);
+    }
+  }
+}
+
 Scalar normalCdf(Scalar x) {
   return 0.5 * std::erfc(-x / std::numbers::sqrt2_v<Scalar>);
 }
@@ -81,6 +153,7 @@ void qualify(bool convolution) {
     VSS_CHECK(std::abs(referenceCdf(boundaries.at(j), convolution) - p) <
               1.0e-14);
   }
+  qualifyCanonicalStream(convolution ? 241U : 240U, law.value(), boundaries);
   Rng rng(rootSeed + (convolution ? 241U : 240U));
   Rng replay = rng;
   Rng expected = rng;
@@ -146,6 +219,7 @@ void qualifyDiscreteComposite(const Distribution& law,
   if (experimentId >= maxExperiments) {
     return;
   }
+  qualifyCanonicalStream(experimentId, law, atoms, probabilitiesAtAtoms);
   Rng rng(rootSeed + experimentId);
   Rng replay(rootSeed + experimentId);
   Rng expectedState(rootSeed + experimentId);

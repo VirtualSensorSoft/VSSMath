@@ -21,10 +21,19 @@ constexpr ProbabilityPolicy policy{.iteration = {.abs = 1e-13,
                                                  .bracket = std::nullopt},
                                    .max_draws = 10000U,
                                    .abs_log_error = 2e-9};
-constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
 constexpr Scalar delta = 0.008444020861;
 constexpr Scalar referenceError = 1e-8;
 constexpr std::array<Scalar, 4> parameters{0.0, 0.25, 0.75, 1.0};
+
+struct StreamReference {
+  Scalar left;
+  Scalar right;
+  Scalar weight;
+  std::uint64_t seed;
+  std::array<Index, 4> prefix;
+  std::uint64_t next;
+};
+#include "BernoulliMixtureStreamReferences.inc"
 
 void qualify(Index cell) {
   const Scalar leftP = parameters.at(cell / 16U);
@@ -45,7 +54,10 @@ void qualify(Index cell) {
     return;
   }
   const Scalar p = (weight * leftP) + ((1.0 - weight) * rightP);
-  Rng rng(rootSeed + 310U + cell);
+  const auto& stream = streams.at(cell);
+  VSS_CHECK(stream.left == leftP && stream.right == rightP &&
+            stream.weight == weight);
+  Rng rng(stream.seed);
   Rng replay = rng;
   Rng expected = rng;
   std::array<Index, 16> counts{};
@@ -62,6 +74,9 @@ void qualify(Index cell) {
     VSS_CHECK(value.value() == 0.0 || value.value() == 1.0);
     if (value.value() != 0.0 && value.value() != 1.0) {
       return;
+    }
+    if (i < stream.prefix.size()) {
+      VSS_CHECK(value.value() == static_cast<Scalar>(stream.prefix.at(i)));
     }
     ++counts.at(value.value() == 0.0 ? 0U : 1U);
     static_cast<void>(expected.next());
@@ -84,6 +99,9 @@ void qualify(Index cell) {
   }
   const auto next = expected.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
+  if (sampling_qualification::full()) {
+    VSS_CHECK(next == stream.next);
+  }
 }
 } // namespace
 

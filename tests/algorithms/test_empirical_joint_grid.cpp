@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <optional>
@@ -12,6 +13,7 @@
 #include <vss/math/SampleView.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/covariance/PropagationResult.hpp>
+#include <vss/math/probability/Distribution.hpp>
 #include <vss/math/probability/DistributionMoments.hpp>
 #include <vss/math/probability/Gaussian.hpp>
 #include <vss/math/probability/Likelihood.hpp>
@@ -20,6 +22,106 @@
 namespace {
 using namespace vss::math;
 using namespace vss::math::probability;
+
+struct EmpiricalStream {
+  std::uint64_t seed;
+  std::uint64_t first_word;
+  std::uint64_t after_draws;
+};
+
+// Independently generated xoshiro continuation words, before and after
+// 4096 draws. A single distinct atom consumes no words.
+constexpr std::array<EmpiricalStream, 4> streams{{
+    {.seed = 123ULL,
+     .first_word = 3628370374969813497ULL,
+     .after_draws = 11711754082603309541ULL},
+    {.seed = 456ULL,
+     .first_word = 10683566989966844401ULL,
+     .after_draws = 5182545515405024783ULL},
+    {.seed = 789ULL,
+     .first_word = 6601175727002653040ULL,
+     .after_draws = 3066876274055885138ULL},
+    {.seed = 305419896ULL,
+     .first_word = 10071458145178912551ULL,
+     .after_draws = 4036580238971778162ULL},
+}};
+
+void checkEmpiricalStreams(const Matrix& rows, const Vector& masses,
+                           const JointDistribution& law,
+                           ProbabilityPolicy policy, Limits limits) {
+  const Index count = rows.rows();
+  const Index dimension = rows.columns();
+  std::array<Index, 8> order{};
+  VSS_CHECK(count > 0U && count <= order.size());
+  if (count == 0U || count > order.size()) {
+    return;
+  }
+  for (Index i = 0U; i < count; ++i) {
+    order.at(i) = i;
+  }
+  const auto less = [&](Index a, Index b) {
+    for (Index j = 0U; j < dimension; ++j) {
+      if (rows.at(a, j) != rows.at(b, j)) {
+        return rows.at(a, j) < rows.at(b, j);
+      }
+    }
+    return false;
+  };
+  // The fixture contains at most eight rows. Insertion sort keeps the
+  // bound explicit for optimized builds and preserves equal-row order.
+  for (Index i = 1U; i < count; ++i) {
+    const Index row = order.at(i);
+    Index position = i;
+    while (position > 0U && less(row, order.at(position - 1U))) {
+      order.at(position) = order.at(position - 1U);
+      --position;
+    }
+    order.at(position) = row;
+  }
+  const bool singleAtom = !less(order.front(), order.at(count - 1U));
+  // This grid uses small integer masses, so the reference comparison is exact.
+  std::uint64_t total = 0U;
+  for (Index i = 0U; i < count; ++i) {
+    total += static_cast<std::uint64_t>(masses.at(i));
+  }
+  for (const auto& reference : streams) {
+    Rng first(reference.seed);
+    Rng replay(reference.seed);
+    Rng words(reference.seed);
+    for (Index n = 0U; n < 4096U; ++n) {
+      Index atom = order.front();
+      if (!singleAtom) {
+        // Exact midpoint-uniform comparison with integer replication masses.
+        const std::uint64_t numerator = (2U * (words.next() >> 12U)) + 1U;
+        std::uint64_t cumulative = 0U;
+        for (Index k = 0U; k < count; ++k) {
+          const Index row = order.at(k);
+          cumulative += static_cast<std::uint64_t>(masses.at(row));
+          atom = row;
+          if (cumulative * (std::uint64_t{1} << 53U) > numerator * total) {
+            break;
+          }
+        }
+      }
+      const auto a = sample(law, first, policy, limits);
+      const auto b = sample(law, replay, policy, limits);
+      VSS_CHECK(a && b);
+      if (!a || !b || a.value().size() != dimension ||
+          b.value().size() != dimension) {
+        VSS_CHECK(false);
+        return;
+      }
+      for (Index j = 0U; j < dimension; ++j) {
+        VSS_CHECK(a.value().at(j) == rows.at(atom, j));
+        VSS_CHECK(b.value().at(j) == rows.at(atom, j));
+      }
+    }
+    const auto next = singleAtom ? reference.first_word : reference.after_draws;
+    VSS_CHECK(first.next() == next);
+    VSS_CHECK(replay.next() == next);
+    VSS_CHECK(words.next() == next);
+  }
+}
 
 void empiricalJointGrid() {
   const ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
@@ -69,6 +171,7 @@ void empiricalJointGrid() {
         if (!law) {
           continue;
         }
+        checkEmpiricalStreams(rows, masses, law.value(), policy, limits);
         Vector referenceMean(dimension, 0.0);
         for (Index i = 0; i < count; ++i) {
           for (Index j = 0; j < dimension; ++j) {

@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <numbers>
 #include <optional>
@@ -284,6 +285,114 @@ void jointSamplerReplayAndLimits() {
     VSS_CHECK(first.next() == expected.next());
   }
 }
+struct RankOneStream {
+  std::uint64_t seed;
+  std::array<Scalar, 4> standard;
+  std::uint64_t next;
+};
+
+// Independent inverse-normal values and xoshiro continuation after 4096 words.
+// NOLINTBEGIN(modernize-use-std-numbers): pinned inverse-CDF values.
+constexpr std::array<RankOneStream, 8> rankOneStreams{{
+    {.seed = 8312287121633814505ULL,
+     .standard = {-0.48282502398016619, 1.4697559057731884,
+                  -0.57385850634726665, 1.2152984487942693},
+     .next = 8613030745669238222ULL},
+    {.seed = 8312287121633814506ULL,
+     .standard = {0.45426916291634051, -0.10541898026011046,
+                  -0.90508568356996821, -2.1290114549449588},
+     .next = 8016407927341974457ULL},
+    {.seed = 8312287121633814507ULL,
+     .standard = {-0.44929183348335183, 2.6136432163413246, 1.5058772893775252,
+                  -1.1548896150737678},
+     .next = 8175349697186829167ULL},
+    {.seed = 8312287121633814510ULL,
+     .standard = {0.03898001102866358, 0.76055226022616063, 0.54475821153842818,
+                  0.59621100785811942},
+     .next = 10581470419357331781ULL},
+    {.seed = 8312287121633814513ULL,
+     .standard = {-1.0218989616649976, -3.2995227745397928, 1.1380825988136223,
+                  0.27210895672304475},
+     .next = 8279109465279616017ULL},
+    {.seed = 66ULL,
+     .standard = {0.14163720517137265, -0.032521464273912976,
+                  0.78985899253553216, 1.203656589716497},
+     .next = 220491088651587688ULL},
+    {.seed = 305419896ULL,
+     .standard = {0.11549810818852477, -0.50232765312676009,
+                  0.69270080219683738, -0.14536820773004439},
+     .next = 4036580238971778162ULL},
+    {.seed = 387455264ULL,
+     .standard = {0.14444920917846901, -1.2395977884492813, 2.2690180757035781,
+                  -1.4132945208015917},
+     .next = 744428101778485174ULL},
+}};
+// NOLINTEND(modernize-use-std-numbers)
+
+void jointRankOneStreams(Index cell) {
+  constexpr Limits limits{
+      .elements = 128U, .bytes = 4096U, .evaluations = 10000U};
+  // Match the corresponding prespecified qualification cells.
+  constexpr std::array<Index, 5> cells{250U, 251U, 252U, 255U, 258U};
+  std::size_t selected = 0U;
+  while (selected < cells.size() && cells.at(selected) != cell) {
+    ++selected;
+  }
+  if (selected == cells.size()) {
+    return;
+  }
+  Index d = 1U;
+  if (cell == 255U) {
+    d = 2U;
+  } else if (cell == 258U) {
+    d = 4U;
+  }
+  const Scalar variance = cell == 251U ? 2.0 : 1.0;
+  const std::array<Scalar, 4> center{};
+  const auto location = ConstVectorView::create(std::span(center).first(d), d);
+  VSS_CHECK(location);
+  if (!location) {
+    return;
+  }
+  Matrix covariance(d, d, variance);
+  const auto law =
+      multivariateNormal(location.value(), covariance.view(), solve, limits);
+  VSS_CHECK(law);
+  if (!law) {
+    return;
+  }
+  VSS_CHECK(law.value().supportRank() == 1U);
+  for (std::size_t j = 0U; j < rankOneStreams.size(); ++j) {
+    if (j != selected && j < cells.size()) {
+      continue;
+    }
+    const auto& reference = rankOneStreams.at(j);
+    Rng first(reference.seed);
+    Rng replay(reference.seed);
+    for (Index n = 0U; n < 4096U; ++n) {
+      const auto a = sample(law.value(), first, probability, limits);
+      const auto b = sample(law.value(), replay, probability, limits);
+      VSS_CHECK(a && b);
+      if (!a || !b || a.value().size() != d || b.value().size() != d) {
+        VSS_CHECK(false);
+        return;
+      }
+      for (Index i = 0U; i < d; ++i) {
+        const Scalar x = a.value().at(i);
+        VSS_CHECK(std::isfinite(x) && x == b.value().at(i));
+        if (n < reference.standard.size()) {
+          const Scalar expected =
+              std::sqrt(variance) * reference.standard.at(n);
+          VSS_CHECK(std::abs(x - expected) <=
+                    2e-9 * (1.0 + std::abs(expected)));
+        }
+      }
+    }
+    VSS_CHECK(first.next() == reference.next);
+    VSS_CHECK(replay.next() == reference.next);
+  }
+}
+
 struct JointStreamReference {
   bool student;
   Index kind;
@@ -360,6 +469,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   try {
+    jointRankOneStreams(selected);
     qualify(selected - 250U);
   } catch (...) {
     VSS_CHECK(false);
