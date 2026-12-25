@@ -96,8 +96,8 @@ void qualifyCanonicalStream(Index cell, const Distribution& law,
       cumulative += counts.at(i);
       expected = masses.empty() ? static_cast<Scalar>(i + 1U) / 16.0
                                 : expected + masses[i];
-      VSS_CHECK(std::abs(static_cast<Scalar>(cumulative) /
-                             static_cast<Scalar>(draws) -
+      VSS_CHECK(std::abs((static_cast<Scalar>(cumulative) /
+                          static_cast<Scalar>(draws)) -
                          expected) <= tolerance + referenceError);
     }
   }

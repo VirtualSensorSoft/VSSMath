@@ -102,9 +102,9 @@ void qualify(Index cell) {
   const Scalar location = cell < 424U ? 0.0 : locations.at(index / 12U);
   const Scalar scale = cell < 424U ? 1.0 : scales.at((index / 4U) % 3U);
   const auto left =
-      cell < 424U ? normal(-8.0, 0.5) : normal(location - 3.0 * scale, scale);
+      cell < 424U ? normal(-8.0, 0.5) : normal(location - (3.0 * scale), scale);
   const auto right =
-      cell < 424U ? normal(8.0, 1.0) : normal(location + 3.0 * scale, scale);
+      cell < 424U ? normal(8.0, 1.0) : normal(location + (3.0 * scale), scale);
   const auto cdf = [&](Scalar x) {
     if (cell < 424U) {
       return (weight * normalCdf((x + 8.0) / 0.5)) +
@@ -127,8 +127,8 @@ void qualify(Index cell) {
   std::array<Scalar, 15> boundaries{};
   for (Index j = 0U; j < boundaries.size(); ++j) {
     const Scalar p = static_cast<Scalar>(j + 1U) / 16.0;
-    Scalar lo = cell < 424U ? -20.0 : location - 16.0 * scale;
-    Scalar hi = cell < 424U ? 20.0 : location + 16.0 * scale;
+    Scalar lo = cell < 424U ? -20.0 : location - (16.0 * scale);
+    Scalar hi = cell < 424U ? 20.0 : location + (16.0 * scale);
     for (Index k = 0U; k < 100U; ++k) {
       const Scalar mid = (lo + hi) / 2.0;
       if (cdf(mid) < p) {

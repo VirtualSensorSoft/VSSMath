@@ -1,6 +1,5 @@
 #include "Test.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -14,6 +13,7 @@
 #include <vss/math/SampleView.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/covariance/PropagationResult.hpp>
+#include <vss/math/probability/Distribution.hpp>
 #include <vss/math/probability/DistributionMoments.hpp>
 #include <vss/math/probability/Gaussian.hpp>
 #include <vss/math/probability/Likelihood.hpp>
@@ -32,10 +32,18 @@ struct EmpiricalStream {
 // Independently generated xoshiro continuation words, before and after
 // 4096 draws. A single distinct atom consumes no words.
 constexpr std::array<EmpiricalStream, 4> streams{{
-    {123ULL, 3628370374969813497ULL, 11711754082603309541ULL},
-    {456ULL, 10683566989966844401ULL, 5182545515405024783ULL},
-    {789ULL, 6601175727002653040ULL, 3066876274055885138ULL},
-    {305419896ULL, 10071458145178912551ULL, 4036580238971778162ULL},
+    {.seed = 123ULL,
+     .first_word = 3628370374969813497ULL,
+     .after_draws = 11711754082603309541ULL},
+    {.seed = 456ULL,
+     .first_word = 10683566989966844401ULL,
+     .after_draws = 5182545515405024783ULL},
+    {.seed = 789ULL,
+     .first_word = 6601175727002653040ULL,
+     .after_draws = 3066876274055885138ULL},
+    {.seed = 305419896ULL,
+     .first_word = 10071458145178912551ULL,
+     .after_draws = 4036580238971778162ULL},
 }};
 
 void checkEmpiricalStreams(const Matrix& rows, const Vector& masses,
@@ -84,7 +92,7 @@ void checkEmpiricalStreams(const Matrix& rows, const Vector& masses,
       Index atom = order.front();
       if (!singleAtom) {
         // Exact midpoint-uniform comparison with integer replication masses.
-        const std::uint64_t numerator = 2U * (words.next() >> 12U) + 1U;
+        const std::uint64_t numerator = (2U * (words.next() >> 12U)) + 1U;
         std::uint64_t cumulative = 0U;
         for (Index k = 0U; k < count; ++k) {
           const Index row = order.at(k);
