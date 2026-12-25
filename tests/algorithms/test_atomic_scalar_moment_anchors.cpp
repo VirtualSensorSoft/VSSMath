@@ -47,7 +47,6 @@ void empiricalVariance() {
   }
 }
 
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.moments.scalar-variance.empirical
 
 void mixtureMoments() {
   constexpr std::array<Scalar, 2> observations{0.0, 2.0};
@@ -84,8 +83,6 @@ void mixtureMoments() {
   }
 }
 
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.moments.scalar-mean.mixture
-// VSS-MATH-TRACEABILITY: C059 CASE-C059.moments.scalar-variance.mixture
 } // namespace
 
 int main() {
