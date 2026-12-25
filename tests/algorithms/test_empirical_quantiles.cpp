@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <vss/math/Core.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
@@ -53,8 +54,11 @@ void empiricalGrid() {
                {.elements = 16U, .bytes = 1024U, .evaluations = 100U});
       VSS_CHECK(center);
       if (center) {
-        const long double tolerance =
-            2.0e-13L + (2.0e-11L * std::abs(expectedMean));
+        const Scalar rounded = static_cast<Scalar>(expectedMean);
+        const long double ulp =
+            std::nextafter(rounded, std::numeric_limits<Scalar>::infinity()) -
+            static_cast<long double>(rounded);
+        const long double tolerance = (2.0L * ulp) + (1.0e-12L * scale);
         VSS_CHECK(std::abs(center.value() - expectedMean) <= tolerance);
       }
       const std::array<Scalar, 3> support{atoms.at(0), atoms.at(2),
