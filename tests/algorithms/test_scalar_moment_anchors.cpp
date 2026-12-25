@@ -5,6 +5,7 @@
 #include <numbers>
 #include <optional>
 #include <vss/math/Core.hpp>
+#include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/Result.hpp>
@@ -91,9 +92,35 @@ void locationScaleMomentGrids() {
   }
 }
 
+void scalarMomentPolicyBoundaries() {
+  const auto gaussian = normal(0.0, 1.0);
+  VSS_CHECK(gaussian);
+  if (!gaussian) {
+    return;
+  }
+  auto invalid = policy;
+  invalid.iteration.abs = 0.0;
+  const auto center = mean(gaussian.value(), invalid, limits);
+  const auto spread = variance(gaussian.value(), invalid, limits);
+  VSS_CHECK(!center && center.status().code() == ErrorCode::InvalidTolerance);
+  VSS_CHECK(!spread && spread.status().code() == ErrorCode::InvalidTolerance);
+
+  const auto narrow = truncatedNormal(0.0, 1.0, 8.0, 8.001);
+  VSS_CHECK(narrow);
+  if (!narrow) {
+    return;
+  }
+  auto exhausted = policy;
+  exhausted.iteration.max_evaluations = 0U;
+  const auto narrowVariance = variance(narrow.value(), exhausted, limits);
+  VSS_CHECK(!narrowVariance &&
+            narrowVariance.status().code() == ErrorCode::ResourceLimit);
+}
+
 } // namespace
 
 int main() {
   scalarMomentAnchors();
   locationScaleMomentGrids();
+  scalarMomentPolicyBoundaries();
 }
