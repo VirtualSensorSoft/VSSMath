@@ -1,6 +1,5 @@
 #include "Test.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -35,10 +34,15 @@ void weibullEvaluation() {
         }
         const auto& value = result.value();
         if (x == 0) {
-          const Scalar density = shape < 1 ? inf : shape == 1 ? 1 / scale : 0;
-          const Scalar logDensity = shape < 1    ? inf
-                                    : shape == 1 ? -std::log(scale)
-                                                 : -inf;
+          Scalar density = 0;
+          Scalar logDensity = -inf;
+          if (shape < 1) {
+            density = inf;
+            logDensity = inf;
+          } else if (shape == 1) {
+            density = 1 / scale;
+            logDensity = -std::log(scale);
+          }
           VSS_CHECK(value.density_or_mass == density);
           VSS_CHECK(value.log_density_or_mass == logDensity);
           VSS_CHECK(value.on_support);
@@ -83,4 +87,10 @@ void weibullEvaluation() {
 }
 } // namespace
 
-int main() { weibullEvaluation(); }
+int main() {
+  try {
+    weibullEvaluation();
+  } catch (...) {
+    return 1;
+  }
+}
