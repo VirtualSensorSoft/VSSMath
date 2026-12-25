@@ -1,9 +1,9 @@
 """Generate independent streams for continuous composite sampling fixtures.
 
-The P07 seed encodes mixture parameters as binary64 values and convolution
+The parameter-derived seed encodes mixture parameters as binary64 values and convolution
 components as a uint32 family tag followed by two binary64 parameters.
 Tags 1, 2 and 3 denote normal, Bernoulli and uniform respectively.
-The fixed P08 streams remain separate.
+Fixed-seed qualification streams remain separate.
 """
 import math
 from pathlib import Path

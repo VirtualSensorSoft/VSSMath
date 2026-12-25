@@ -1,9 +1,9 @@
 """Generate independent scalar empirical stream references.
 
 Parameters are the four input observations followed by their four weights,
-encoded as little-endian binary64 values. The P07 seed uses the SHA-256
+encoded as little-endian binary64 values. The parameter-derived seed uses the SHA-256
 domain separator and the independent SplitMix64/xoshiro256** stream.
-The P08 root-plus-experiment stream remains a separate qualification.
+The root-plus-experiment stream remains a separate qualification.
 """
 from pathlib import Path
 import struct

@@ -1,8 +1,8 @@
 """Generate independent streams for the continuous Gaussian-mixture grid.
 
 Encode left location/scale, right location/scale, and both weights as
-little-endian binary64 values. The P07 SHA-256 seed and SplitMix64/xoshiro
-reference are independent of the product. P08 retains its separate fixed seeds.
+little-endian binary64 values. The parameter-derived SHA-256 seed and SplitMix64/xoshiro
+reference are independent of the product. Fixed-seed qualification uses separate streams.
 """
 import math
 from pathlib import Path
