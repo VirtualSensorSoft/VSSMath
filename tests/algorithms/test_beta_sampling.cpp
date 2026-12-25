@@ -19,7 +19,73 @@ constexpr Index bins = 16U;
 constexpr Index maxExperiments = 4096U;
 constexpr Scalar delta = 0.008444020861;
 constexpr Scalar referenceError = 1.0e-8;
-constexpr std::uint64_t rootSeed = 0x735B2D18C409A6EFULL;
+struct StreamReference {
+  std::uint64_t seed;
+  std::array<Scalar, 4> prefix;
+};
+// SHA-256 seeds for (a, b); prefixes use independent beta quantiles.
+// NOLINTBEGIN(modernize-use-std-numbers): independent numerical references.
+constexpr std::array<StreamReference, 16> streams{{
+    {.seed = 1052401966070829137ULL,
+     .prefix = {0.64736573892154525, 0.99003488741258616, 0.90899464474710845,
+                2.4638802756322367e-05}},
+    {.seed = 878085529875076983ULL,
+     .prefix = {0.082902968716462785, 0.0043538077201497466,
+                0.43754411681832717, 0.15745421437479773}},
+    {.seed = 12837347692200933433ULL,
+     .prefix = {0.004341597228657422, 0.013152119742404903,
+                0.068939398513085601, 0.0088873301118853523}},
+    {.seed = 2622611596343444680ULL,
+     .prefix = {0.069942144476926371, 0.032610198833518914,
+                0.00017585721201760748, 0.031823904201436493}},
+    {.seed = 3018485983312350998ULL,
+     .prefix = {0.94628956276706555, 0.99558834565245746, 0.99926461917908105,
+                0.96107942768900678}},
+    {.seed = 9363914619196346283ULL,
+     .prefix = {0.59361808804757821, 0.32793589001251588, 0.25200164145644133,
+                0.82430826472879437}},
+    {.seed = 16626010763838672830ULL,
+     .prefix = {0.31888226466596886, 0.50328256327824583, 0.11124398695435143,
+                0.017355563057042847}},
+    {.seed = 4599943482731706528ULL,
+     .prefix = {0.038420888652338288, 0.044725765032161621,
+                0.080925438423584739, 0.10424557526514823}},
+    {.seed = 3898186115438004762ULL,
+     .prefix = {0.99954222363674095, 0.99999908883547128, 0.99998607997936262,
+                0.87648671395819133}},
+    {.seed = 5209747974027570630ULL,
+     .prefix = {0.35639999615962853, 0.91362849833720028, 0.92112667753282107,
+                0.13622637532886073}},
+    {.seed = 13297167602810403443ULL,
+     .prefix = {0.28665107047771832, 0.44162224317414711, 0.61792710458635969,
+                0.52838996175861874}},
+    {.seed = 7996126720418439446ULL,
+     .prefix = {0.14489449850151187, 0.20100477759183022, 0.16419944668505307,
+                0.13439217963807285}},
+    {.seed = 2195084571166010680ULL,
+     .prefix = {0.99971751569029177, 0.99999972288583061, 0.98873422806477596,
+                0.9580934092223935}},
+    {.seed = 13328013921919955833ULL,
+     .prefix = {0.84745247699140958, 0.99178686530763682, 0.88377287492701917,
+                0.91486652590574169}},
+    {.seed = 3337311902614886116ULL,
+     .prefix = {0.78819108993493792, 0.93536596481181966, 0.97622121465200284,
+                0.99026621450084629}},
+    {.seed = 3049386701334507146ULL,
+     .prefix = {0.55374684437780242, 0.33110163300801437, 0.49114479741243339,
+                0.48831340347529784}},
+}};
+
+// NOLINTEND(modernize-use-std-numbers)
+
+// Independent xoshiro reference words after the full qualification screen.
+constexpr std::array<std::uint64_t, 16> fullScreenNext{
+    0x3048C2968870095BULL, 0x4B723900AE7337A0ULL, 0xD025920EBF8C370CULL,
+    0xD9CD0289ADDC2126ULL, 0x403DBFE1C0F1869DULL, 0xBA3F9DB2C3613F4BULL,
+    0x485484D7EE454102ULL, 0xA02403D878228BBDULL, 0x39A8137F3123ECDBULL,
+    0x0ECB42ECA4AC5B08ULL, 0x7A1F36813FE9DFF1ULL, 0x0ACA5327A77FE052ULL,
+    0xC0377BC549AC500CULL, 0xC3CF03F71D277DD4ULL, 0x34487E8397CCA90FULL,
+    0xAF019A9DAA3CBDE0ULL};
 constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                                  .rel = 1.0e-13,
                                                  .max_iterations = 1000U,
@@ -137,13 +203,15 @@ void qualify(const Result<Distribution>& law, Index shapeIndex,
   if (!law || experiment >= maxExperiments) {
     return;
   }
-  std::array<Scalar, bins - 1U> boundaries{};
-  for (std::size_t j = 0U; j < boundaries.size(); ++j) {
-    boundaries.at(j) = betaQuantiles.at(shapeIndex).at(j);
+  std::array<Scalar, bins - 1U> binBoundaries{};
+  for (std::size_t j = 0U; j < binBoundaries.size(); ++j) {
+    binBoundaries.at(j) = betaQuantiles.at(shapeIndex).at(j);
   }
-  Rng rng(rootSeed + experiment);
-  Rng replay(rootSeed + experiment);
-  Rng expectedState(rootSeed + experiment);
+  const Index cell = experiment - 145U;
+  const auto& stream = streams.at(cell);
+  Rng rng(stream.seed);
+  Rng replay(stream.seed);
+  Rng expectedState(stream.seed);
   std::array<Index, bins> counts{};
   for (Index i = 0U; i < sampling_qualification::settings().draws; ++i) {
     const auto value = sample(law.value(), rng, policy);
@@ -153,9 +221,13 @@ void qualify(const Result<Distribution>& law, Index shapeIndex,
       return;
     }
     const Scalar x = value.value();
+    if (i < stream.prefix.size()) {
+      const auto expected = stream.prefix.at(i);
+      VSS_CHECK(std::abs(x - expected) <= 2e-9 * (1.0 + std::abs(expected)));
+    }
     VSS_CHECK(x == repeated.value() && std::isfinite(x));
     std::size_t bin = 0U;
-    while (bin < boundaries.size() && boundaries.at(bin) < x) {
+    while (bin < binBoundaries.size() && binBoundaries.at(bin) < x) {
       ++bin;
     }
     ++counts.at(bin);
@@ -171,6 +243,9 @@ void qualify(const Result<Distribution>& law, Index shapeIndex,
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
+  if (sampling_qualification::full()) {
+    VSS_CHECK(next == fullScreenNext.at(cell));
+  }
 }
 void qualifyBeta() {
   constexpr std::array<Scalar, 4> shapes{0.25, 1.0, 2.0, 16.0};
