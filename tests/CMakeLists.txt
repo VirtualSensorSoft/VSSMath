@@ -260,6 +260,9 @@ vss_math_add_algorithm_test(test_continuous_convolution_quantiles
 vss_math_add_algorithm_test(test_distributions
                              algorithms/test_distributions.cpp
                              math.probability.distributions)
+vss_math_add_algorithm_test(test_bounded_support_evaluation
+                             algorithms/test_bounded_support_evaluation.cpp
+                             math.probability.bounded_support_evaluation)
 vss_math_add_algorithm_test(test_bounded_moments
                              algorithms/test_bounded_moments.cpp
                              math.probability.bounded_moments)
@@ -290,6 +293,9 @@ vss_math_add_algorithm_test(test_empirical_quantiles
 vss_math_add_algorithm_test(test_truncated_normal_moment_grid
                              algorithms/test_truncated_normal_moment_grid.cpp
                              math.probability.truncated_normal_moment_grid)
+vss_math_add_algorithm_test(test_normal_student_evaluation_grid
+                             algorithms/test_normal_student_evaluation_grid.cpp
+                             math.probability.normal_student_evaluation_grid)
 vss_math_add_algorithm_test(test_truncated_normal
                              algorithms/test_truncated_normal.cpp
                              math.probability.truncated_normal)
@@ -348,6 +354,9 @@ vss_math_add_algorithm_test(test_laplace_evaluation_grid
 vss_math_add_algorithm_test(test_lognormal_quantile_tail_grid
                              algorithms/test_lognormal_quantile_tail_grid.cpp
                              math.probability.lognormal_quantile_tail_grid)
+vss_math_add_algorithm_test(test_location_shape_construction
+                             algorithms/test_location_shape_construction.cpp
+                             math.probability.location_shape_construction)
 vss_math_add_algorithm_test(test_positive_family_construction
                              algorithms/test_positive_family_construction.cpp
                              math.probability.positive_family_construction)
@@ -369,6 +378,9 @@ vss_math_add_algorithm_test(test_fisher_quantile_grid
 vss_math_add_algorithm_test(test_weibull_moment_grid
                              algorithms/test_weibull_moment_grid.cpp
                              math.probability.weibull_moment_grid)
+vss_math_add_algorithm_test(test_weibull_evaluation_grid
+                             algorithms/test_weibull_evaluation_grid.cpp
+                             math.probability.weibull_evaluation_grid)
 vss_math_add_algorithm_test(test_weibull_quantile_grid
                              algorithms/test_weibull_quantile_grid.cpp
                              math.probability.weibull_quantile_grid)
@@ -554,6 +566,9 @@ set_property(TEST
 vss_math_add_algorithm_test(test_poisson_quantile_grid
                              algorithms/test_poisson_quantile_grid.cpp
                              math.probability.poisson_quantile_grid)
+vss_math_add_algorithm_test(test_negative_binomial_tail_grid
+                             algorithms/test_negative_binomial_tail_grid.cpp
+                             math.probability.negative_binomial_tail_grid)
 vss_math_add_algorithm_test(test_count_grids
                              algorithms/test_count_grids.cpp
                              math.probability.count_grids)
@@ -603,6 +618,9 @@ vss_math_add_algorithm_test(test_bounded_streams
 set_tests_properties(math.probability.bounded.canonical_streams
                      PROPERTIES LABELS "statistical-qualification;ci-extended")
 
+vss_math_add_algorithm_test(test_laplace_sampling_boundaries
+                             algorithms/test_laplace_sampling_boundaries.cpp
+                             math.probability.laplace.sampling_boundaries)
 vss_math_add_algorithm_test(test_location_scale_streams
                              algorithms/test_location_scale_streams.cpp
                              math.probability.location_scale.canonical_streams)
@@ -621,6 +639,9 @@ vss_math_add_algorithm_test(test_empirical_variance_grid
                              algorithms/test_empirical_variance_grid.cpp
                              math.probability.empirical_variance_grid)
 
+vss_math_add_algorithm_test(test_composite_evaluation_grid
+                             algorithms/test_composite_evaluation_grid.cpp
+                             math.probability.composite_evaluation_grid)
 vss_math_add_algorithm_test(test_composite_evaluation_contract
                              algorithms/test_composite_evaluation_contract.cpp
                              math.probability.composite_evaluation_contract)

@@ -34,6 +34,7 @@
 #include <vss/math/TensorShape.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/covariance/Conditioning.hpp>
+#include <vss/math/covariance/Covariance.hpp>
 #include <vss/math/covariance/Diagnostics.hpp>
 #include <vss/math/covariance/PropagationResult.hpp>
 #include <vss/math/covariance/Structured.hpp>
@@ -222,6 +223,65 @@ bool verifyInstalledGeometryAnchors() {
                       "installed covariance range failed");
 }
 
+bool verifyInstalledKnownErrorCovariance() {
+  using namespace vss::math;
+  Matrix difference(1U, 2U);
+  difference.at(0U, 0U) = 1.0;
+  difference.at(0U, 1U) = -1.0;
+  Matrix observedError(2U, 2U);
+  observedError.at(0U, 0U) = 7.0;
+  observedError.at(0U, 1U) = 2.0;
+  observedError.at(1U, 0U) = 2.0;
+  observedError.at(1U, 1U) = 1.0;
+  Matrix signalError(2U, 2U);
+  signalError.at(0U, 0U) = 4.0;
+  signalError.at(0U, 1U) = 1.0;
+  signalError.at(1U, 0U) = 1.0;
+  signalError.at(1U, 1U) = 1.0;
+  const auto recovered =
+      covariance::propagateCovariance(difference.view(), observedError.view());
+  Matrix transform(2U, 2U);
+  transform.at(0U, 0U) = 1.0;
+  transform.at(0U, 1U) = 1.0;
+  transform.at(1U, 1U) = 1.0;
+  const auto reconstructed =
+      covariance::propagateCovariance(transform.view(), signalError.view());
+  if (!require(recovered && recovered.value().at(0U, 0U) == 4.0 &&
+                   reconstructed && reconstructed.value().at(0U, 0U) == 7.0 &&
+                   reconstructed.value().at(0U, 1U) == 2.0 &&
+                   reconstructed.value().at(1U, 1U) == 1.0,
+               "installed known-error covariance failed")) {
+    return false;
+  }
+  Matrix independentObserved(2U, 2U);
+  independentObserved.at(0U, 0U) = 7.0;
+  independentObserved.at(1U, 1U) = 1.0;
+  const auto omittedObserved = covariance::propagateCovariance(
+      difference.view(), independentObserved.view());
+  Matrix incompleteObserved(2U, 2U);
+  incompleteObserved.at(0U, 0U) = 7.0;
+  incompleteObserved.at(0U, 1U) = 1.0;
+  incompleteObserved.at(1U, 0U) = 1.0;
+  incompleteObserved.at(1U, 1U) = 1.0;
+  const auto omittedSignalCross = covariance::propagateCovariance(
+      difference.view(), incompleteObserved.view());
+  Matrix indefinite(2U, 2U, 2.0);
+  indefinite.at(0U, 0U) = 1.0;
+  indefinite.at(1U, 1U) = 1.0;
+  Matrix singular(2U, 2U, 1.0);
+  const auto cancelled =
+      covariance::propagateCovariance(difference.view(), singular.view());
+  return require(omittedObserved && omittedObserved.value().at(0U, 0U) == 8.0 &&
+                     omittedSignalCross &&
+                     omittedSignalCross.value().at(0U, 0U) == 6.0 &&
+                     cancelled && cancelled.value().at(0U, 0U) == 0.0,
+                 "installed covariance cross terms failed") &&
+         requireError(covariance::propagateCovariance(difference.view(),
+                                                      indefinite.view()),
+                      ErrorCode::NotPositiveSemidefinite,
+                      "installed indefinite covariance accepted");
+}
+
 bool verifyInstalledCovarianceUncertaintyAnchors() {
   using namespace vss::math;
   using namespace vss::math::statistics;
@@ -243,6 +303,15 @@ bool verifyInstalledCovarianceUncertaintyAnchors() {
   if (!require(model && model.value().value.rows() == 1U &&
                    model.value().value.columns() == 1U &&
                    model.value().value.at(0U, 0U) == 8.0 &&
+                   model.value().diagnostics.estimand == Estimand::estimate &&
+                   model.value().diagnostics.weight == WeightRule::fixed_iid &&
+                   model.value().diagnostics.center == CenterRule::estimated &&
+                   model.value().diagnostics.approximation ==
+                       Approximation::exact &&
+                   model.value().diagnostics.global.input == 5U &&
+                   model.value().diagnostics.global.valid == 5U &&
+                   model.value().diagnostics.global.degrees_of_freedom == 4.0 &&
+                   !model.value().diagnostics.sampling_error &&
                    model.value().diagnostics.algorithm ==
                        "Gaussian-IID model covariance of covariance" &&
                    model.value().diagnostics.premises.find("true Sigma") !=
@@ -2087,7 +2156,8 @@ int main() {
     }
   }
 
-  if (!verifyInstalledCovarianceUncertaintyAnchors() ||
+  if (!verifyInstalledKnownErrorCovariance() ||
+      !verifyInstalledCovarianceUncertaintyAnchors() ||
       !verifyInstalledGeometryAnchors() ||
       !verifyRobustOrderStatisticContracts() ||
       !verifyPopulationCovarianceContracts() || !verifyCorrelationContracts()) {

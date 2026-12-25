@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numbers>
 #include <optional>
 #include <vss/math/Core.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
@@ -24,6 +25,37 @@ struct StreamReference {
 };
 
 #include "SkewStreamReferences.inc"
+
+// The sampling screen uses these standardized quantile boundaries. Verify
+// them by integrating the independent skew-normal density 2 phi(z) Phi(alpha
+// z).
+Scalar referenceCdf(Scalar z, Scalar alpha) {
+  constexpr Index panels = 4096U;
+  constexpr Scalar lower = -12;
+  const Scalar step = (z - lower) / static_cast<Scalar>(panels);
+  const auto density = [alpha](Scalar t) {
+    return std::exp(-0.5 * t * t) / std::sqrt(2 * std::numbers::pi) *
+           std::erfc(-alpha * t / std::numbers::sqrt2);
+  };
+  Scalar sum = density(lower) + density(z);
+  for (Index i = 1U; i < panels; ++i) {
+    const Scalar t = lower + step * static_cast<Scalar>(i);
+    sum += (i % 2U == 0U ? 2 : 4) * density(t);
+  }
+  return sum * step / 3;
+}
+
+void checkSamplingBoundaries() {
+  constexpr std::array<Scalar, 5> shapes{-8, -1, 0, 1, 8};
+  for (std::size_t shape = 0; shape < shapes.size(); ++shape) {
+    for (std::size_t i = 0; i < boundaries.at(shape).size(); ++i) {
+      const Scalar expected = static_cast<Scalar>(i + 1U) / 16;
+      const Scalar actual =
+          referenceCdf(boundaries.at(shape).at(i), shapes.at(shape));
+      VSS_CHECK(std::abs(actual - expected) <= 2e-10);
+    }
+  }
+}
 
 void checkStream(const StreamReference& reference) {
   const auto law =
@@ -83,6 +115,7 @@ void checkStream(const StreamReference& reference) {
 } // namespace
 
 int main() {
+  checkSamplingBoundaries();
   for (const auto& reference : streams) {
     checkStream(reference);
   }

@@ -1199,7 +1199,7 @@ void laplaceGridQuantilesAndMoments() {
 }
 
 void logisticGridQuantilesAndMoments() {
-  constexpr Scalar standardizedBracket = 2.0e-8;
+  constexpr Scalar standardizedBracket = 2.0e-12;
   constexpr Limits limits{64U, 4096U, 10000U};
   for (const Scalar scale : scales) {
     const auto law = logistic(0.0, scale);
@@ -1223,6 +1223,12 @@ void logisticGridQuantilesAndMoments() {
       const Scalar standardized = value.value() / scale;
       VSS_CHECK(standardized >= expectedZ - standardizedBracket);
       VSS_CHECK(standardized <= expectedZ + standardizedBracket);
+      const Scalar independentLogTail = probability <= 0.5
+                                            ? logisticLogCdf(standardized)
+                                            : logisticLogSurvival(standardized);
+      const Scalar expectedLogTail =
+          probability <= 0.5 ? std::log(probability) : std::log1p(-probability);
+      VSS_CHECK(std::abs(independentLogTail - expectedLogTail) <= 2.0e-9);
       const auto atQuantile = evaluate(law.value(), value.value(), policy());
       VSS_CHECK(atQuantile.hasValue());
       if (atQuantile && probability != 0.5) {
