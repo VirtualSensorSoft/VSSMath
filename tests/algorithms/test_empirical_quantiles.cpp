@@ -4,9 +4,11 @@
 #include <cmath>
 #include <optional>
 #include <vss/math/Core.hpp>
+#include <vss/math/Limits.hpp>
 #include <vss/math/ProbabilityPolicy.hpp>
 #include <vss/math/VectorView.hpp>
 #include <vss/math/probability/Distribution.hpp>
+#include <vss/math/probability/DistributionMoments.hpp>
 
 namespace {
 using namespace vss::math;
@@ -73,11 +75,29 @@ void empiricalGrid() {
     }
   }
 }
+void empiricalPointMean() {
+  constexpr std::array<Scalar, 1> atoms{3.0};
+  constexpr std::array<Scalar, 1> weights{1.0};
+  const auto values = ConstVectorView::create(atoms, atoms.size());
+  const auto masses = ConstVectorView::create(weights, weights.size());
+  VSS_CHECK(values && masses);
+  if (!values || !masses) {
+    return;
+  }
+  constexpr Limits limits{.elements = 8U, .bytes = 1024U, .evaluations = 100U};
+  const auto law = empirical(values.value(), masses.value(), limits);
+  VSS_CHECK(law);
+  if (law) {
+    const auto center = mean(law.value(), policy, limits);
+    VSS_CHECK(center && center.value() == 3.0);
+  }
+}
 } // namespace
 
 int main() {
   try {
     empiricalGrid();
+    empiricalPointMean();
   } catch (...) {
     return 1;
   }
