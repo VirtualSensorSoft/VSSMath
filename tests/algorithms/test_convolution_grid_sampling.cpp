@@ -26,6 +26,60 @@ constexpr Scalar delta = 0.008444020861;
 constexpr Scalar referenceError = 1e-8;
 constexpr std::array<Scalar, 4> parameters{0.0, 0.25, 0.75, 1.0};
 
+struct ConvolutionStreamReference {
+  Scalar left;
+  Scalar right;
+  std::uint64_t seed;
+  std::array<Index, 4> prefix;
+  std::uint64_t next;
+};
+#include "BernoulliConvolutionStreamReferences.inc"
+
+void qualifyCanonicalStream(Index cell, const Distribution& law, Scalar p,
+                            Scalar q, const std::array<Scalar, 3>& mass) {
+  const auto& reference = convolutionStreams.at(cell);
+  VSS_CHECK(reference.left == p && reference.right == q);
+  Rng rng(reference.seed);
+  Rng replay(reference.seed);
+  std::array<Index, 3> counts{};
+  const Index draws = sampling_qualification::full() ? 4096U : 64U;
+  for (Index i = 0U; i < draws; ++i) {
+    const auto value = sample(law, rng, policy);
+    const auto repeated = sample(law, replay, policy);
+    VSS_CHECK(value && repeated);
+    if (!value || !repeated) {
+      return;
+    }
+    const Scalar x = value.value();
+    VSS_CHECK(std::bit_cast<std::uint64_t>(x) ==
+              std::bit_cast<std::uint64_t>(repeated.value()));
+    VSS_CHECK(x == 0.0 || x == 1.0 || x == 2.0);
+    if (x != 0.0 && x != 1.0 && x != 2.0) {
+      return;
+    }
+    const auto index = static_cast<Index>(x);
+    ++counts.at(index);
+    if (i < reference.prefix.size()) {
+      VSS_CHECK(index == reference.prefix.at(i));
+    }
+  }
+  const auto next = rng.next();
+  VSS_CHECK(replay.next() == next);
+  if (sampling_qualification::full()) {
+    VSS_CHECK(next == reference.next);
+    const Scalar tolerance =
+        std::sqrt(std::log(512.0 / 0.001) / (2.0 * static_cast<Scalar>(draws)));
+    Scalar observed = 0.0;
+    Scalar expected = 0.0;
+    for (Index i = 0U; i < 2U; ++i) {
+      observed +=
+          static_cast<Scalar>(counts.at(i)) / static_cast<Scalar>(draws);
+      expected += mass.at(i);
+      VSS_CHECK(std::abs(observed - expected) <= tolerance + referenceError);
+    }
+  }
+}
+
 void qualify(Index cell) {
   const Scalar p = parameters.at(cell / 4U);
   const Scalar q = parameters.at(cell % 4U);
@@ -43,6 +97,7 @@ void qualify(Index cell) {
   }
   const std::array<Scalar, 3> mass{(1.0 - p) * (1.0 - q),
                                    (p * (1.0 - q)) + (q * (1.0 - p)), p * q};
+  qualifyCanonicalStream(cell, law.value(), p, q, mass);
   Rng rng(rootSeed + 380U + cell);
   Rng replay = rng;
   Rng expected = rng;
