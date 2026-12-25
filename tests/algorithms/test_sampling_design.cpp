@@ -390,18 +390,22 @@ void sobolShiftedRangeChunksReplay() {
   if (!whole || !first || !other || !second || !replay) {
     return;
   }
-  VSS_CHECK(whole.value().provenance && first.value().provenance &&
-            second.value().provenance && replay.value().provenance);
-  if (!whole.value().provenance || !first.value().provenance ||
-      !second.value().provenance || !replay.value().provenance) {
+  const auto& wholeProvenance = whole.value().provenance;
+  const auto& firstProvenance = first.value().provenance;
+  const auto& secondProvenance = second.value().provenance;
+  const auto& replayProvenance = replay.value().provenance;
+  VSS_CHECK(wholeProvenance && firstProvenance && secondProvenance &&
+            replayProvenance);
+  if (!wholeProvenance.has_value() || !firstProvenance.has_value() ||
+      !secondProvenance.has_value() || !replayProvenance.has_value()) {
     return;
   }
-  const auto& meta = *whole.value().provenance;
+  const auto& meta = *wholeProvenance;
   VSS_CHECK(meta.first_index == 11U && meta.count == 5U);
   VSS_CHECK(meta.dimension == 3U && meta.digital_shift && meta.seed == 42U);
-  VSS_CHECK(sameProvenance(meta, *replay.value().provenance));
-  auto firstMeta = *first.value().provenance;
-  auto secondMeta = *second.value().provenance;
+  VSS_CHECK(sameProvenance(meta, *replayProvenance));
+  auto firstMeta = *firstProvenance;
+  auto secondMeta = *secondProvenance;
   VSS_CHECK(firstMeta.first_index == 11U && firstMeta.count == 2U);
   VSS_CHECK(secondMeta.first_index == 13U && secondMeta.count == 3U);
   // All other provenance describes the same shift and direction table.
