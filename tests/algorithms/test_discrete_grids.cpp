@@ -30,6 +30,22 @@ namespace {
 void checkDiscreteStepTails(const Distribution& law,
                             std::span<const long double> masses) {
   const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  // Infinite query endpoints carry exact tail and log-tail conventions,
+  // including deterministic zero/one-probability laws.
+  for (const Scalar x : {-infinity, infinity}) {
+    const auto result = evaluate(law, x, policy());
+    VSS_CHECK(result);
+    if (!result) {
+      continue;
+    }
+    const auto& value = result.value();
+    VSS_CHECK(value.density_or_mass == 0.0);
+    VSS_CHECK(value.log_density_or_mass == -infinity);
+    VSS_CHECK(value.cdf == (x < 0 ? 0.0 : 1.0));
+    VSS_CHECK(value.survival == (x < 0 ? 1.0 : 0.0));
+    VSS_CHECK(value.log_tails.log_cdf == (x < 0 ? -infinity : 0.0));
+    VSS_CHECK(value.log_tails.log_survival == (x < 0 ? 0.0 : -infinity));
+  }
   const auto checkLog = [](Scalar actual, long double expected) {
     if (expected == -std::numeric_limits<long double>::infinity()) {
       VSS_CHECK(std::isinf(actual) && actual < 0.0);
