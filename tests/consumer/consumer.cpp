@@ -738,6 +738,50 @@ bool verifyInstalledMomentStateContracts() {
       "installed reset retained old online samples");
 }
 
+bool verifyInstalledMomentBoundsAnchors() {
+  using namespace vss::math;
+  using namespace vss::math::probability;
+  using Bound = Result<Scalar> (*)(Scalar, Scalar);
+  static_assert(std::is_same_v<decltype(&chebyshevBound), Bound>);
+  static_assert(std::is_same_v<decltype(&cantelliBound), Bound>);
+  const Scalar epsilon = std::numeric_limits<Scalar>::epsilon();
+  const Scalar smallest = std::numeric_limits<Scalar>::denorm_min();
+  const Scalar largest = std::numeric_limits<Scalar>::max();
+  const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+  const Scalar nan = std::numeric_limits<Scalar>::quiet_NaN();
+  const auto cheb = chebyshevBound(1.0, 2.0);
+  const auto cant = cantelliBound(1.0, 1.0);
+  const auto below = cantelliBound(4.0, 1.0);
+  const auto above = cantelliBound(1.0, 2.0);
+  const auto zero = chebyshevBound(0.0, 3.0);
+  const auto capped = chebyshevBound(9.0, 1.0);
+  const auto midpoint = chebyshevBound(4.0, 2.0);
+  const auto tinyCheb = chebyshevBound(smallest, largest);
+  const auto tinyCant = cantelliBound(smallest, largest);
+  return require(cheb && cheb.value() >= 0.25 &&
+                     cheb.value() <= 0.25 * (1.0 + 16.0 * epsilon) && cant &&
+                     cant.value() >= 0.5 &&
+                     cant.value() <= 0.5 * (1.0 + 16.0 * epsilon) && below &&
+                     below.value() >= 0.8 &&
+                     below.value() <= 0.8 * (1.0 + 16.0 * epsilon) && above &&
+                     above.value() >= 0.2 &&
+                     above.value() <= 0.2 * (1.0 + 16.0 * epsilon),
+                 "installed conservative moment bounds failed") &&
+         require(
+             zero && zero.value() == 0.0 && capped && capped.value() == 1.0 &&
+                 midpoint && midpoint.value() == 1.0 && tinyCheb &&
+                 tinyCheb.value() > 0.0 && tinyCant && tinyCant.value() > 0.0,
+             "installed moment bound extremes failed") &&
+         requireError(chebyshevBound(-1.0, 1.0), ErrorCode::InvalidDomain,
+                      "installed negative variance failed") &&
+         requireError(cantelliBound(1.0, 0.0), ErrorCode::InvalidDomain,
+                      "installed zero radius failed") &&
+         requireError(chebyshevBound(nan, 1.0), ErrorCode::NonFiniteInput,
+                      "installed NaN variance failed") &&
+         requireError(cantelliBound(1.0, infinity), ErrorCode::NonFiniteInput,
+                      "installed infinite radius failed");
+}
+
 bool verifyInstalledProbabilityAndSamplingContracts() {
   using namespace vss::math;
   using namespace vss::math::probability;
@@ -765,8 +809,9 @@ bool verifyInstalledProbabilityAndSamplingContracts() {
       policy);
   const auto bin = quantizedLikelihood(
       standardNormal.value(), IntervalSupport{-0.5, 0.5, true, true}, policy);
-  const auto chebyshev = chebyshevBound(1.0, 2.0);
-  const auto cantelli = cantelliBound(1.0, 1.0);
+  if (!verifyInstalledMomentBoundsAnchors()) {
+    return false;
+  }
   if (!require(truncated.hasValue(),
                "installed truncation constructor failed")) {
     return false;
@@ -779,9 +824,7 @@ bool verifyInstalledProbabilityAndSamplingContracts() {
               median.hasValue() && std::abs(median.value() - 0.5) < 2.0e-10 &&
               event.hasValue() &&
               std::abs(event.value() - std::log(0.5)) < 1.0e-14 &&
-              bin.hasValue() && chebyshev.hasValue() &&
-              std::abs(chebyshev.value() - 0.25) < 1.0e-15 &&
-              cantelli.hasValue() && std::abs(cantelli.value() - 0.5) < 1.0e-15,
+              bin.hasValue(),
           "installed composite probability APIs failed")) {
     return false;
   }
