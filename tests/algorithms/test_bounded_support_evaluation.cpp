@@ -1,7 +1,7 @@
 #include "Test.hpp"
 
-#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <vss/math/Core.hpp>
@@ -108,4 +108,11 @@ void grid() {
 }
 } // namespace
 
-int main() { grid(); }
+int main() {
+  try {
+    grid();
+  } catch (...) {
+    return EXIT_FAILURE;
+  }
+  return EXIT_SUCCESS;
+}
