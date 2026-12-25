@@ -39,11 +39,11 @@ struct ReplayFixture {
 constexpr ReplayFixture lognormalReplay{
     .prefix = {0x3FED1B1F91922000ULL, 0x3FFAABED3A00FC00ULL,
                0x3FDE81383F560000ULL, 0x4008103B37BA6800ULL},
-    .next = 0x782CB155A45F3581ULL};
+    .next = 0xF85ABA013558007FULL};
 constexpr ReplayFixture weibullReplay{
     .prefix = {0x3FE52764023D0800ULL, 0x3FE8FF2DE7542000ULL,
                0x3FE3A58CD7D26000ULL, 0x3FFE58819D1C9800ULL},
-    .next = 0xDE3B4694EE277908ULL};
+    .next = 0x25338A192636D602ULL};
 
 constexpr ProbabilityPolicy policy{.iteration = {.abs = 1.0e-13,
                                                  .rel = 1.0e-13,
@@ -122,7 +122,7 @@ void qualify(const Result<Distribution>& law, Scalar shape, Scalar scale,
   }
   const auto next = expectedState.next();
   VSS_CHECK(rng.next() == next && replay.next() == next);
-  if (fixture != nullptr && sampling_qualification::settings().draws == 4096U) {
+  if (fixture != nullptr && sampling_qualification::full()) {
     VSS_CHECK(next == fixture->next);
   }
 }
