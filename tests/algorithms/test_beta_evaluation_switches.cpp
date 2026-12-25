@@ -54,9 +54,9 @@ void checkSwitches() {
           const Scalar cdf = std::exp(reference.logCdf);
           const Scalar survival = std::exp(reference.logSurvival);
           const Scalar density = std::exp(reference.logDensity);
-          VSS_CHECK(std::abs(e.cdf - cdf) <= 2e-13 + 2e-11 * cdf);
+          VSS_CHECK(std::abs(e.cdf - cdf) <= 2e-13 + (2e-11 * cdf));
           VSS_CHECK(std::abs(e.survival - survival) <=
-                    2e-13 + 2e-11 * survival);
+                    2e-13 + (2e-11 * survival));
           VSS_CHECK(std::abs(e.density_or_mass - density) <= 2e-11 * density);
         }
       }
@@ -80,4 +80,10 @@ void checkSwitches() {
 }
 } // namespace
 
-int main() { checkSwitches(); }
+int main() {
+  try {
+    checkSwitches();
+  } catch (...) {
+    return 1;
+  }
+}

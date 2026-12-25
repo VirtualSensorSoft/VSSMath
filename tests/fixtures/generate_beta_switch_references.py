@@ -23,7 +23,10 @@ def main():
                                - mp.log(mp.beta(aa, bb)))
                 vals = [float(v) for v in (log_cdf, log_sf, log_density)]
                 assert all(math.isfinite(v) for v in vals)
-                lines.append("  {" + ", ".join(format(v, ".17g") for v in vals) + "},")
+                fields = ("logCdf", "logSurvival", "logDensity")
+                lines.append("  {" + ", ".join(
+                    f".{field} = {value:.17g}" for field, value in zip(fields, vals)
+                ) + "},")
     lines.append("}};")
     path = Path(__file__).resolve().parents[1] / "algorithms" / "BetaSwitchReferences.inc"
     path.write_text("\n".join(lines) + "\n")
