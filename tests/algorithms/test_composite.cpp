@@ -241,6 +241,54 @@ void truncatedNormalSharedNormalizer() {
   }
 }
 
+void convolutionDepthAndWorkLimits() {
+  const auto base = normal(0.0, 1.0);
+  const auto gammaLaw = gamma(2.0, 1.0);
+  VSS_CHECK(base && gammaLaw);
+  if (!base || !gammaLaw) {
+    return;
+  }
+  const IntervalSupport full{-std::numeric_limits<Scalar>::infinity(),
+                             std::numeric_limits<Scalar>::infinity(), true,
+                             true};
+  auto nested = base;
+  for (Index depth = 1U; depth < 31U; ++depth) {
+    auto next = truncatedDistribution(nested.value(), full, policy());
+    VSS_CHECK(next);
+    if (!next) {
+      return;
+    }
+    nested = std::move(next);
+  }
+  // The retained child has depth 31, so the new convolution reaches 32.
+  const std::array<Distribution, 2> atLimit{gammaLaw.value(), nested.value()};
+  const auto accepted = finiteConvolution(atLimit, policy());
+  VSS_CHECK(accepted);
+  const auto deeper = truncatedDistribution(nested.value(), full, policy());
+  VSS_CHECK(deeper);
+  if (deeper) {
+    const std::array<Distribution, 2> beyondLimit{gammaLaw.value(),
+                                                  deeper.value()};
+    const auto rejected = finiteConvolution(beyondLimit, policy());
+    VSS_CHECK(!rejected &&
+              rejected.status().code() == ErrorCode::ResourceLimit);
+  }
+
+  const auto first = bernoulli(0.25);
+  const auto second = bernoulli(0.75);
+  VSS_CHECK(first && second);
+  if (!first || !second) {
+    return;
+  }
+  const std::array<Distribution, 2> coins{first.value(), second.value()};
+  // Two first-stage and four second-stage products consume six evaluations.
+  const auto exact = finiteConvolution(coins, policy(), {16U, 4096U, 6U});
+  const auto exhausted = finiteConvolution(coins, policy(), {16U, 4096U, 5U});
+  VSS_CHECK(exact);
+  VSS_CHECK(!exhausted &&
+            exhausted.status().code() == ErrorCode::ResourceLimit);
+}
+
 void truncationUnresolvedPositiveMass() {
   const auto base = normal(0.0, 1.0);
   VSS_CHECK(base.hasValue());
@@ -522,6 +570,7 @@ int main() {
   publicSignatures();
   empiricalCdfAndMixtureLogDensity();
   mixtureOwnershipAndLimits();
+  convolutionDepthAndWorkLimits();
   truncatedNormalSharedNormalizer();
   truncationAndIntervalLikelihoods();
   truncationUnresolvedPositiveMass();
