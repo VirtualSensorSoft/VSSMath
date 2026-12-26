@@ -303,6 +303,9 @@ void probabilityLogIntegrals() {
                                           .include_lower = true,
                                           .include_upper = true},
                                          probabilityPolicy());
+  // The entropy scalar is interpreted against the law's reference measure.
+  VSS_CHECK(bernoulli.value().measure() == probability::Measure::integer_mass);
+  VSS_CHECK(uniform.value().measure() == probability::Measure::real_density);
   VSS_CHECK(hBernoulli && std::abs(hBernoulli.value() - std::log(2.0)) < 1e-14);
   VSS_CHECK(hUniform && std::abs(hUniform.value() - std::log(2.0)) < 1e-14);
   const auto n0 = probability::normal(0.0, 1.0);

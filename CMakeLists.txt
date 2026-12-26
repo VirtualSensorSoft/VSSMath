@@ -140,6 +140,7 @@ add_library(vss_math STATIC
   src/linear/GeneralizedEigen.cpp
   src/linear/FullQR.cpp
   src/linear/RankAware.cpp
+  src/linear/InverseDifferential.cpp
   src/linear/ImplicitSensitivity.cpp
   src/linear/GeneralizedLinearEstimate.cpp
   src/linear/Reduction.cpp

@@ -17,8 +17,12 @@
 #include <vss/math/Error.hpp>
 #include <vss/math/Limits.hpp>
 #include <vss/math/Matrix.hpp>
+#include <vss/math/Operations.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/SampleView.hpp>
+#include <vss/math/Tensor.hpp>
+#include <vss/math/TensorLimits.hpp>
+#include <vss/math/TensorShape.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/covariance/PropagationResult.hpp>
 #include <vss/math/statistics/MomentState.hpp>
@@ -737,10 +741,41 @@ void shapedOnlineMatchesBatch() {
   }
 }
 
+void allocationFreeFrobeniusInner() {
+  const Matrix matrix{2U, 2U, 2.0};
+  const Matrix empty{0U, 2U};
+  const std::array<Extent, 2U> shape{2U, 2U};
+  const auto tensorShape = TensorShape::create(shape);
+  VSS_CHECK(tensorShape);
+  const auto tensor =
+      Tensor::create(tensorShape.value(), 2.0, TensorLimits{4U});
+  VSS_CHECK(tensor);
+  const std::array<Extent, 2U> emptyShape{0U, 2U};
+  const auto emptyTensorShape = TensorShape::create(emptyShape);
+  VSS_CHECK(emptyTensorShape);
+  const auto emptyTensor =
+      Tensor::create(emptyTensorShape.value(), 0.0, TensorLimits{0U});
+  VSS_CHECK(emptyTensor);
+  observedAllocations.store(0U, std::memory_order_relaxed);
+  countAllocations.store(true, std::memory_order_relaxed);
+  const auto matrixResult = frobeniusInner(matrix.view(), matrix.view());
+  const auto tensorResult = frobeniusInner(tensor.value(), tensor.value());
+  const auto emptyMatrixResult = frobeniusInner(empty.view(), empty.view());
+  const auto emptyTensorResult =
+      frobeniusInner(emptyTensor.value(), emptyTensor.value());
+  countAllocations.store(false, std::memory_order_relaxed);
+  VSS_CHECK(observedAllocations.load(std::memory_order_relaxed) == 0U);
+  VSS_CHECK(matrixResult && matrixResult.value() == 16.0);
+  VSS_CHECK(tensorResult && tensorResult.value() == 16.0);
+  VSS_CHECK(emptyMatrixResult && emptyMatrixResult.value() == 0.0);
+  VSS_CHECK(emptyTensorResult && emptyTensorResult.value() == 0.0);
+}
+
 } // namespace
 
 int main() {
   try {
+    allocationFreeFrobeniusInner();
     emptyAndMergedOnlineMoments();
     weightedOffsetAndReset();
     rollingCapacityEvictionAndReset();

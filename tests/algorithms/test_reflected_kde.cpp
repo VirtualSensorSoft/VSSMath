@@ -85,6 +85,17 @@ void reflectedReference() {
       (integral + 0.5 * (density.value().at(0U) + density.value().at(100U))) /
       100.0;
   VSS_CHECK(std::abs(integral - 1.0) < 1e-10);
+  // A work cap is independent of the bandwidth. Even the narrow kernel
+  // needs more than one reflected image evaluation for this fixture.
+  const Vector narrowBandwidth(1U, 0.05);
+  KernelSpec narrow = kernel;
+  narrow.bandwidth = narrowBandwidth.view();
+  Limits insufficient = limits;
+  insufficient.evaluations = 1U;
+  const auto exhausted =
+      kernelDensityEstimate(x, weights, points, narrow, policy, insufficient);
+  VSS_CHECK(!exhausted.hasValue() &&
+            exhausted.status().code() == ErrorCode::NoConvergence);
   for (const Scalar invalid : {-1.0, std::numeric_limits<Scalar>::infinity(),
                                std::numeric_limits<Scalar>::quiet_NaN()}) {
     ProbabilityPolicy bad = policy;

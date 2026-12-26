@@ -43,6 +43,7 @@
 #include <vss/math/linear/Complex.hpp>
 #include <vss/math/linear/Decomposition.hpp>
 #include <vss/math/linear/FactorizationOptions.hpp>
+#include <vss/math/linear/InverseDifferential.hpp>
 #include <vss/math/linear/Iterative.hpp>
 #include <vss/math/linear/LU.hpp>
 #include <vss/math/linear/RankAware.hpp>
@@ -2394,6 +2395,14 @@ int main() {
                "installed matrix Frobenius API failed")) {
     return 1;
   }
+  using MatrixInner = Result<Scalar> (*)(ConstMatrixView, ConstMatrixView);
+  using TensorInner = Result<Scalar> (*)(const Tensor&, const Tensor&);
+  static_assert(
+      std::is_same_v<decltype(static_cast<MatrixInner>(&frobeniusInner)),
+                     MatrixInner>);
+  static_assert(
+      std::is_same_v<decltype(static_cast<TensorInner>(&frobeniusInner)),
+                     TensorInner>);
   const auto matrixInner = frobeniusInner(matrix.view(), matrix.view());
   if (!require(matrixInner.hasValue() && matrixInner.value() == 30.0,
                "installed matrix Frobenius inner-product API failed")) {
@@ -2604,6 +2613,32 @@ int main() {
           illConditionedFactor.value().solve(infiniteMatrix.view()),
           ErrorCode::NonFiniteInput,
           "ill-conditioned matrix solve did not prioritize infinity")) {
+    return 1;
+  }
+
+  using InverseDifferentialFunction =
+      Result<linear::FixedRankInverseDifferential> (*)(
+          const linear::FixedRankInverseRequest&, Limits);
+  const InverseDifferentialFunction inverseDifferential =
+      &linear::fixedRankInverseDifferential;
+  Matrix inverseResponse(1U, 1U, 2.0);
+  Vector inverseObserved(1U, 4.0);
+  Matrix inverseCovariance(2U, 2U, 0.0);
+  inverseCovariance.at(0U, 0U) = 1.0;
+  inverseCovariance.at(1U, 1U) = 1.0;
+  SolvePolicy inversePolicy{};
+  inversePolicy.iteration.max_iterations = 64U;
+  const auto inverseResult =
+      inverseDifferential({inverseResponse.view(), inverseObserved.view(),
+                           inverseCovariance.view(), 0.5, 0.0, inversePolicy},
+                          Limits{4096U, 65536U, 0U});
+  if (!require(inverseResult.hasValue() &&
+                   inverseResult.value().retained_rank == 1U &&
+                   std::abs(inverseResult.value().value.at(0U) - 2.0) <
+                       1.0e-12 &&
+                   std::abs(inverseResult.value().jacobian.at(0U, 0U) + 1.0) <
+                       1.0e-12,
+               "installed fixed-rank inverse differential failed")) {
     return 1;
   }
 
