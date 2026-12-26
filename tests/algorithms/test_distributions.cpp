@@ -2533,6 +2533,59 @@ void quantilePolicyAndTailBoundaries() {
   }
 }
 
+// Independent small-tail formulas at the representable point just inside
+// each finite support boundary. Ordinary probabilities can round to zero or
+// one here, so check the corresponding logarithms as well.
+void c059AdjacentSupportTails() {
+  constexpr Scalar inf = std::numeric_limits<Scalar>::infinity();
+  constexpr Scalar tolerance = 2.0e-9;
+  const auto arcsine = beta(0.5, 0.5);
+  const auto flat = uniform(-1.0, 2.0);
+  const auto triangle = triangular(-1.0, 0.0, 2.0);
+  VSS_CHECK(arcsine && flat && triangle);
+  if (!arcsine || !flat || !triangle) {
+    return;
+  }
+  for (const bool lower : {true, false}) {
+    const Scalar betaX = std::nextafter(lower ? 0.0 : 1.0, lower ? inf : -inf);
+    const auto betaValue = evaluate(arcsine.value(), betaX, policy());
+    VSS_CHECK(betaValue);
+    if (betaValue) {
+      const Scalar smallTail =
+          2.0 / std::numbers::pi *
+          std::asin(std::sqrt(lower ? betaX : 1.0 - betaX));
+      const Scalar logTail = lower ? betaValue.value().log_tails.log_cdf
+                                   : betaValue.value().log_tails.log_survival;
+      const Scalar logDensity = -std::log(std::numbers::pi) -
+                                (0.5 * (std::log(betaX) + std::log1p(-betaX)));
+      VSS_CHECK(std::abs(logTail - std::log(smallTail)) < tolerance);
+      VSS_CHECK(std::abs(betaValue.value().log_density_or_mass - logDensity) <
+                tolerance);
+    }
+
+    const Scalar x = std::nextafter(lower ? -1.0 : 2.0, lower ? inf : -inf);
+    const Scalar distance = lower ? x + 1.0 : 2.0 - x;
+    for (const bool triangularLaw : {false, true}) {
+      const auto value = evaluate(
+          triangularLaw ? triangle.value() : flat.value(), x, policy());
+      VSS_CHECK(value);
+      if (!value) {
+        continue;
+      }
+      const Scalar expectedTail =
+          triangularLaw ? distance * distance / (lower ? 3.0 : 6.0)
+                        : distance / 3.0;
+      const Scalar expectedDensity =
+          triangularLaw ? 2.0 * distance / (lower ? 3.0 : 6.0) : 1.0 / 3.0;
+      const Scalar logTail = lower ? value.value().log_tails.log_cdf
+                                   : value.value().log_tails.log_survival;
+      VSS_CHECK(std::abs(logTail - std::log(expectedTail)) < tolerance);
+      VSS_CHECK(std::abs(value.value().log_density_or_mass -
+                         std::log(expectedDensity)) < tolerance);
+    }
+  }
+}
+
 void c059SupportEndpointRegimes() {
   const auto infinity = std::numeric_limits<Scalar>::infinity();
   struct EndpointCase final {
@@ -3090,6 +3143,7 @@ int main() {
     c059QuantileRegimes();
     quantilePolicyAndTailBoundaries();
     c059SupportEndpointRegimes();
+    c059AdjacentSupportTails();
     mixtureEvaluationGrid();
     convolutionEvaluationGrid();
     convolutionRegimes();
