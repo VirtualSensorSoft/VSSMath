@@ -5,17 +5,23 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
+#include <vss/math/Integration.hpp>
 #include <vss/math/Limits.hpp>
 #include <vss/math/Matrix.hpp>
 #include <vss/math/Result.hpp>
 #include <vss/math/SampleView.hpp>
+#include <vss/math/TensorElementwise.hpp>
 #include <vss/math/Vector.hpp>
 #include <vss/math/VectorView.hpp>
 #include <vss/math/covariance/PropagationResult.hpp>
+#include <vss/math/differentiation/ForwardAD.hpp>
+#include <vss/math/linear/Iterative.hpp>
+#include <vss/math/linear/SolvePolicy.hpp>
 #include <vss/math/probability/Distribution.hpp>
 #include <vss/math/statistics/Bootstrap.hpp>
 #include <vss/math/statistics/Moments.hpp>
@@ -499,6 +505,72 @@ void conditionalSimulationUsesOnlyDrawsStrictlyAboveTheFloor() {
   VSS_CHECK(empty.status().code() == ErrorCode::InsufficientSamples);
 }
 
+// Signed reciprocal maps use the generic differentiation contract. Their
+// population moments require a separate support argument.
+void signedReciprocalHasOnlyConditionalFiniteMoments() {
+  using namespace vss::math::differentiation;
+  constexpr Limits resources{
+      .elements = 100000U, .bytes = 4194304U, .evaluations = 100000U};
+  const IterPolicy policy{.abs = 1e-12,
+                          .rel = 1e-12,
+                          .max_iterations = 128U,
+                          .max_evaluations = 100000U,
+                          .bracket = std::nullopt};
+  const auto integral = [&](const UnaryFunction& f, Scalar lo, Scalar hi) {
+    const auto value =
+        quadratureAdaptive(f, {.lower = lo, .upper = hi}, policy, resources);
+    VSS_CHECK(value && value.value().termination == Termination::converged);
+    return value.value().value;
+  };
+  const auto check = [](Scalar actual, Scalar expected) {
+    VSS_CHECK(std::abs(actual - expected) <=
+              1e-11 + (1e-11 * std::abs(expected)));
+  };
+  const Dual numerator{.primal = 1.0, .tangent = Vector(1U)};
+  const auto singular =
+      dualBinary(DualBinaryOp::divide, numerator,
+                 Dual{.primal = 0.0, .tangent = Vector(1U)}, resources);
+  VSS_CHECK(!singular && singular.status().code() == ErrorCode::InvalidDomain);
+  for (const Scalar d : {-0.5, 0.5}) {
+    const auto reciprocal =
+        dualBinary(DualBinaryOp::divide, numerator,
+                   Dual{.primal = d, .tangent = Vector(1U)}, resources);
+    VSS_CHECK(reciprocal);
+    check(reciprocal.value().primal, 1.0 / d);
+  }
+
+  // D is uniform on [-1,1]. The excluded neighborhood has probability
+  // epsilon. The truncated absolute moment grows as log(1/epsilon).
+  const UnaryFunction absolute = [](Scalar d) {
+    return Result<Scalar>::success(0.5 / std::abs(d));
+  };
+  for (const Scalar epsilon : {0.5, 0.125, 0.0078125}) {
+    const Scalar value =
+        integral(absolute, -1.0, -epsilon) + integral(absolute, epsilon, 1.0);
+    check(value, -std::log(epsilon));
+  }
+
+  const UnaryFunction mass = [](Scalar) {
+    return Result<Scalar>::success(0.5);
+  };
+  const UnaryFunction first = [](Scalar d) {
+    return Result<Scalar>::success(0.5 / d);
+  };
+  const UnaryFunction second = [](Scalar d) {
+    return Result<Scalar>::success(0.5 / (d * d));
+  };
+  const auto conditionalIntegral = [&](const UnaryFunction& f) {
+    return integral(f, -1.0, -0.5) + integral(f, 0.5, 1.0);
+  };
+  const Scalar probability = conditionalIntegral(mass);
+  check(probability, 0.5);
+  const Scalar mean = conditionalIntegral(first) / probability;
+  const Scalar moment2 = conditionalIntegral(second) / probability;
+  check(mean, 0.0);
+  check(moment2, 2.0);
+  check(moment2 - (mean * mean), 2.0);
+}
+
 } // namespace
 
 // NOLINTNEXTLINE(bugprone-exception-escape)
@@ -515,4 +587,5 @@ int main() {
   simulationPreservesTheJointPairingAcrossCoordinates();
   simulationDistinguishesMeanOfRatiosFromRatioOfExpectations();
   conditionalSimulationUsesOnlyDrawsStrictlyAboveTheFloor();
+  signedReciprocalHasOnlyConditionalFiniteMoments();
 }
