@@ -260,6 +260,9 @@ vss_math_add_algorithm_test(test_continuous_convolution_quantiles
 vss_math_add_algorithm_test(test_distributions
                              algorithms/test_distributions.cpp
                              math.probability.distributions)
+vss_math_add_algorithm_test(test_mixture_evaluation_regimes
+                             algorithms/test_mixture_evaluation_regimes.cpp
+                             math.probability.mixture_evaluation_regimes)
 vss_math_add_algorithm_test(test_bounded_support_evaluation
                              algorithms/test_bounded_support_evaluation.cpp
                              math.probability.bounded_support_evaluation)
@@ -674,3 +677,7 @@ set_tests_properties(math.probability.joint_canonical_grid
 vss_math_add_algorithm_test(test_scalar_endpoint_anchors
                              algorithms/test_scalar_endpoint_anchors.cpp
                              math.probability.scalar_endpoint_anchors)
+
+vss_math_add_algorithm_test(test_beta_evaluation_switches
+                             algorithms/test_beta_evaluation_switches.cpp
+                             math.probability.beta_evaluation_switches)
