@@ -38,6 +38,7 @@
 #include <vss/math/covariance/Diagnostics.hpp>
 #include <vss/math/covariance/PropagationResult.hpp>
 #include <vss/math/covariance/Structured.hpp>
+#include <vss/math/covariance/TaylorCertificate.hpp>
 #include <vss/math/covariance/UncertaintySummary.hpp>
 #include <vss/math/linear/Complex.hpp>
 #include <vss/math/linear/Decomposition.hpp>
@@ -3592,5 +3593,30 @@ int main() {
   }
 
   std::cout << "VirtualSensorMath " << version::string << " consumer passed\n";
+  {
+    using namespace vss::math::covariance;
+    using CertificateFunction = Result<TaylorRemainderCertificate> (*)(
+        const TaylorRemainderInput&, Limits);
+    static_assert(
+        std::is_same_v<decltype(&certifyTaylorRemainder), CertificateFunction>);
+    const Vector center{1U, 0.0};
+    const Vector derivative{1U, 6.0};
+    const Vector sigma{1U, 1.0};
+    const TaylorRemainderInput input{
+        .input_center = center.view(),
+        .support_radius = 1.0,
+        .third_derivative_bounds = derivative.view(),
+        .polynomial_standard_deviations = sigma.view(),
+        .exterior_remainder_l2 = std::nullopt,
+        .intervals = {}};
+    const auto certificate =
+        certifyTaylorRemainder(input, Limits{4096U, 1048576U, 0U});
+    if (!require(certificate.hasValue() &&
+                     certificate.value().covariance_absolute_error.at(0U, 0U) ==
+                         3.0,
+                 "installed Taylor certificate failed")) {
+      return 1;
+    }
+  }
   return 0;
 }
