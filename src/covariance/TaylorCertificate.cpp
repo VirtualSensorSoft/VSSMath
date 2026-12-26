@@ -1,13 +1,20 @@
+#include "../signal/detail/ExactInteger.hpp"
 #include "../signal/detail/ExactRational.hpp"
 
-#include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <new>
+#include <optional>
+#include <stdexcept>
 #include <utility>
+#include <vss/math/Core.hpp>
 #include <vss/math/Error.hpp>
+#include <vss/math/Limits.hpp>
+#include <vss/math/Result.hpp>
+#include <vss/math/Vector.hpp>
 #include <vss/math/covariance/TaylorCertificate.hpp>
 
 namespace vss::math::covariance {
@@ -218,11 +225,11 @@ certifyTaylorRemainder(const TaylorRemainderInput& input, Limits limits) {
         lower.subtract(penalty);
         auto upper = Rational::fromBinary64(budget, interval.expanded.upper);
         upper.add(penalty);
-        result.interval_probability->at(i) = {
-            lowerProbability(lower, budget),
-            upper.compare(Rational(budget, 1)) >= 0
-                ? 1.0
-                : upperBound(upper, budget, false)};
+        result.interval_probability.value().at(i) = {
+            .lower = lowerProbability(lower, budget),
+            .upper = upper.compare(Rational(budget, 1)) >= 0
+                         ? 1.0
+                         : upperBound(upper, budget, false)};
       }
     }
     return Outcome::success(std::move(result));
