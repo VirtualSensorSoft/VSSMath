@@ -163,6 +163,84 @@ void empiricalCdfAndMixtureLogDensity() {
   }
 }
 
+void mixtureOwnershipAndLimits() {
+  const auto owned = [] {
+    const auto left = normal(-1.0, 1.0);
+    const auto right = normal(2.0, 2.0);
+    VSS_CHECK(left && right);
+    const std::array<WeightedLaw, 2> terms{
+        {{.law = left.value(), .weight = 1.0},
+         {.law = right.value(), .weight = 3.0}}};
+    return mixture(terms, policy());
+  }();
+  VSS_CHECK(owned);
+  if (owned) {
+    constexpr Scalar x = 0.5;
+    const auto density = evaluate(owned.value(), x, policy());
+    const Scalar normalizer = 1.0 / std::sqrt(2.0 * std::numbers::pi);
+    const Scalar expected =
+        0.25 * normalizer * std::exp(-0.5 * (x + 1.0) * (x + 1.0)) +
+        0.75 * normalizer * 0.5 *
+            std::exp(-0.5 * ((x - 2.0) / 2.0) * ((x - 2.0) / 2.0));
+    VSS_CHECK(density);
+    if (density) {
+      VSS_CHECK(std::abs(density.value().density_or_mass - expected) < 2e-13);
+      VSS_CHECK(std::abs(density.value().log_density_or_mass -
+                         std::log(expected)) < 2e-12);
+    }
+  }
+
+  const auto left = normal(-1.0, 1.0);
+  const auto right = normal(2.0, 2.0);
+  VSS_CHECK(left && right);
+  if (!left || !right) {
+    return;
+  }
+  const std::array<WeightedLaw, 2> terms{
+      {{.law = left.value(), .weight = 1.0},
+       {.law = right.value(), .weight = 3.0}}};
+  constexpr std::size_t retainedBytes =
+      2U * (sizeof(std::shared_ptr<const void>) + sizeof(Scalar));
+  const auto exact = mixture(terms, policy(), {2U, retainedBytes, 2U});
+  const auto elementCap = mixture(terms, policy(), {1U, retainedBytes, 2U});
+  const auto byteCap = mixture(terms, policy(), {2U, retainedBytes - 1U, 2U});
+  VSS_CHECK(exact);
+  VSS_CHECK(!elementCap &&
+            elementCap.status().code() == ErrorCode::ResourceLimit);
+  VSS_CHECK(!byteCap && byteCap.status().code() == ErrorCode::ResourceLimit);
+}
+
+void truncatedNormalSharedNormalizer() {
+  const auto base = normal(0.0, 1.0);
+  VSS_CHECK(base);
+  if (!base) {
+    return;
+  }
+  const IntervalSupport interval{0.0, 1.0, true, true};
+  const auto law = truncatedDistribution(base.value(), interval, policy());
+  VSS_CHECK(law);
+  if (!law) {
+    return;
+  }
+  const Scalar z = 0.5 * std::erf(1.0 / std::numbers::sqrt2);
+  const Scalar phiZero = 1.0 / std::sqrt(2.0 * std::numbers::pi);
+  const Scalar phiOne = phiZero * std::exp(-0.5);
+  const auto at = evaluate(law.value(), 0.5, policy());
+  const auto zeroth = rawMoment(law.value(), 0U, policy());
+  const auto first = rawMoment(law.value(), 1U, policy());
+  const auto second = rawMoment(law.value(), 2U, policy());
+  const auto logMass = censoredLogProbability(base.value(), interval, policy());
+  VSS_CHECK(at && zeroth && first && second && logMass);
+  if (at && zeroth && first && second && logMass) {
+    VSS_CHECK(std::abs(logMass.value() - std::log(z)) < 2e-12);
+    VSS_CHECK(std::abs(at.value().density_or_mass -
+                       phiZero * std::exp(-0.125) / z) < 2e-12);
+    VSS_CHECK(std::abs(zeroth.value() - 1.0) < 2e-12);
+    VSS_CHECK(std::abs(first.value() - (phiZero - phiOne) / z) < 2e-12);
+    VSS_CHECK(std::abs(second.value() - (1.0 - phiOne / z)) < 2e-12);
+  }
+}
+
 void truncationUnresolvedPositiveMass() {
   const auto base = normal(0.0, 1.0);
   VSS_CHECK(base.hasValue());
@@ -443,6 +521,8 @@ int main() {
   mixtureMomentGrid();
   publicSignatures();
   empiricalCdfAndMixtureLogDensity();
+  mixtureOwnershipAndLimits();
+  truncatedNormalSharedNormalizer();
   truncationAndIntervalLikelihoods();
   truncationUnresolvedPositiveMass();
   compositeBoundaryContracts();
