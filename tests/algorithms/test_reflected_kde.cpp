@@ -34,6 +34,20 @@ Scalar reference(Scalar x) {
   return sum;
 }
 
+// Integrate each reflected Gaussian analytically over the bounded interval.
+// This reference does not use the product KDE or its quadrature grid.
+Scalar referenceIntegral() {
+  const Scalar scale = std::numbers::sqrt2;
+  Scalar sum = 0.0;
+  for (int k = -12; k <= 12; ++k) {
+    for (const Scalar center : {0.375 + (2.0 * k), -0.375 + (2.0 * k)}) {
+      sum +=
+          0.5 * (std::erf((1.0 - center) / scale) - std::erf(-center / scale));
+    }
+  }
+  return sum;
+}
+
 void reflectedReference() {
   const Matrix observations(1U, 1U, 0.375);
   Matrix evaluation(101U, 1U, 0.0);
@@ -69,6 +83,7 @@ void reflectedReference() {
   if (!density) {
     return;
   }
+  VSS_CHECK(density.value().size() == points.rows.rows());
   const Scalar tailBound =
       4.0 * gaussian(23.5) / (1.0 - std::exp(-((2.0 * 23.5) + 2.0)));
   VSS_CHECK(tailBound < 1e-12);
@@ -84,7 +99,12 @@ void reflectedReference() {
   integral =
       (integral + 0.5 * (density.value().at(0U) + density.value().at(100U))) /
       100.0;
-  VSS_CHECK(std::abs(integral - 1.0) < 1e-10);
+  const Scalar expectedIntegral = referenceIntegral();
+  VSS_CHECK(std::abs(expectedIntegral - 1.0) <= tailBound + 1e-14);
+  VSS_CHECK(std::abs(integral - expectedIntegral) <=
+            policy.iteration.abs +
+                (policy.iteration.rel * std::abs(expectedIntegral)) +
+                tailBound);
   // A work cap is independent of the bandwidth. Even the narrow kernel
   // needs more than one reflected image evaluation for this fixture.
   const Vector narrowBandwidth(1U, 0.05);
@@ -117,24 +137,26 @@ void reflectedReference() {
       kernelDensityEstimate(x, weights, onePoint, kernel, shortSearch, limits);
   VSS_CHECK(!tailUnbounded &&
             tailUnbounded.status().code() == ErrorCode::NoConvergence);
+  Limits exhaustedBudget = limits;
+  exhaustedBudget.evaluations = 1U;
   for (const Scalar invalid : {-1.0, std::numeric_limits<Scalar>::infinity(),
                                std::numeric_limits<Scalar>::quiet_NaN()}) {
     ProbabilityPolicy bad = policy;
     bad.iteration.abs = invalid;
     const auto rejected =
-        kernelDensityEstimate(x, weights, points, kernel, bad, limits);
+        kernelDensityEstimate(x, weights, points, kernel, bad, exhaustedBudget);
     VSS_CHECK(!rejected.hasValue() &&
               rejected.status().code() == ErrorCode::InvalidTolerance);
     bad = policy;
     bad.iteration.rel = invalid;
     const auto relative =
-        kernelDensityEstimate(x, weights, points, kernel, bad, limits);
+        kernelDensityEstimate(x, weights, points, kernel, bad, exhaustedBudget);
     VSS_CHECK(!relative.hasValue() &&
               relative.status().code() == ErrorCode::InvalidTolerance);
     bad = policy;
     bad.abs_log_error = invalid;
     const auto logarithmic =
-        kernelDensityEstimate(x, weights, points, kernel, bad, limits);
+        kernelDensityEstimate(x, weights, points, kernel, bad, exhaustedBudget);
     VSS_CHECK(!logarithmic.hasValue() &&
               logarithmic.status().code() == ErrorCode::InvalidTolerance);
   }
