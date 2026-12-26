@@ -319,17 +319,17 @@ void discreteQuantiles(const Distribution& law,
                        const std::array<Scalar, 3>& masses) {
   Index first = 0U;
   Index last = masses.size() - 1U;
-  while (first < last && masses[first] == 0.0) {
+  while (first < last && masses.at(first) == 0.0) {
     ++first;
   }
-  while (last > first && masses[last] == 0.0) {
+  while (last > first && masses.at(last) == 0.0) {
     --last;
   }
   for (const Scalar p : probabilities) {
     Index expected = first;
-    Scalar cumulative = masses[first];
+    Scalar cumulative = masses.at(first);
     while (expected < last && cumulative < p) {
-      cumulative += masses[++expected];
+      cumulative += masses.at(++expected);
     }
     const auto actual = quantile(law, p, policy);
     VSS_CHECK(actual);
@@ -454,10 +454,14 @@ void continuousCompositeQuantiles() {
         if (!actual) {
           continue;
         }
-        const Scalar offset = p < threshold ? std::sqrt(2.0 * a * b * p)
-                              : p > 1.0 - threshold
-                                  ? a + b - std::sqrt(2.0 * a * b * (1.0 - p))
-                                  : std::max(a, b) * p + std::min(a, b) / 2.0;
+        Scalar offset = 0.0;
+        if (p < threshold) {
+          offset = std::sqrt(2.0 * a * b * p);
+        } else if (p > 1.0 - threshold) {
+          offset = a + b - std::sqrt(2.0 * a * b * (1.0 - p));
+        } else {
+          offset = std::max(a, b) * p + std::min(a, b) / 2.0;
+        }
         VSS_CHECK(std::abs(actual.value() - (offset - a)) <= 2e-9 * (a + b));
       }
     }
