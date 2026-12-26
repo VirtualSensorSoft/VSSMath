@@ -230,3 +230,5 @@ occurrence. Use an exact check name, a single source line, a narrow rationale,
 and the test or invariant that proves the construct is safe. Update this file
 in the same change as the source annotation.
 | tests/algorithms/test_differentiation_extensions.cpp:356 | clang-analyzer-optin.core.EnumCastOutOfRange | Invalid operation test helper | Deliberately constructs an unknown enum tag | Unary and binary validation must reject unknown tags | Reviewed |
+| include/vss/math/linear/InverseDifferential.hpp:15 | cppcoreguidelines-pro-type-member-init | Fixed-rank inverse request aggregate | Borrowed matrix and vector views have no default constructor, so the aggregate requires callers to supply them | Checked view construction and the differential's dimension validation establish valid borrowed inputs | Justified; pending PR review |
+| tests/algorithms/test_inverse_differential.cpp:326 | bugprone-exception-escape | Inverse differential test entry point | The shared assertion helper terminates the test on a failed check | The focused executable exits non-zero on assertion failure | Justified; pending PR review |
