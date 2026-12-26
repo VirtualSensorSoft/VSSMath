@@ -39,6 +39,17 @@ void checkLogReference(Scalar actual, Scalar expected) {
   }
 }
 
+void checkProbabilityReference(Scalar actual, Scalar expected) {
+  if (expected == 0.0) {
+    VSS_CHECK(actual == expected);
+    return;
+  }
+  const Scalar relative = 2e-11 * expected;
+  const Scalar tolerance =
+      expected >= 1e-280 && expected <= 1e-8 ? relative : 2e-13 + relative;
+  VSS_CHECK(std::abs(actual - expected) <= tolerance);
+}
+
 void smoothConvolutionProfiles() {
   const auto left = normal(0.0, 1.0);
   const auto right = normal(1.0, 2.0);
@@ -183,15 +194,19 @@ void singularGammaSums() {
                         tails.at(i).at(j)[1]);
       VSS_CHECK(std::abs(actual.value().density_or_mass -
                          std::exp(logDensity)) < 2e-11 * std::exp(logDensity));
-      VSS_CHECK(std::abs(actual.value().cdf - std::exp(tails.at(i).at(j)[0])) <
-                2e-11);
-      VSS_CHECK(std::abs(actual.value().survival -
-                         std::exp(tails.at(i).at(j)[1])) < 2e-11);
+      checkProbabilityReference(actual.value().cdf,
+                                std::exp(tails.at(i).at(j)[0]));
+      checkProbabilityReference(actual.value().survival,
+                                std::exp(tails.at(i).at(j)[1]));
     }
   }
 }
 
 void infiniteMixedConvolutions() {
+  auto tailPolicy = policy;
+  // The ordinary smaller-tail tolerance is stricter than the default
+  // log-error allowance, so request a correspondingly smaller remainder.
+  tailPolicy.abs_log_error = 1e-12;
   struct Reference {
     Scalar rate;
     Scalar x;
@@ -262,7 +277,7 @@ void infiniteMixedConvolutions() {
     if (!sum) {
       continue;
     }
-    const auto actual = evaluate(sum.value(), reference.x, policy);
+    const auto actual = evaluate(sum.value(), reference.x, tailPolicy);
     VSS_CHECK(actual);
     if (!actual) {
       continue;
@@ -271,12 +286,11 @@ void infiniteMixedConvolutions() {
     checkLogReference(actual.value().log_tails.log_cdf, reference.logCdf);
     checkLogReference(actual.value().log_tails.log_survival,
                       reference.logSurvival);
-    VSS_CHECK(std::abs(actual.value().density_or_mass -
-                       std::exp(reference.logDensity)) < 2e-11);
-    VSS_CHECK(std::abs(actual.value().cdf - std::exp(reference.logCdf)) <
-              2e-11);
-    VSS_CHECK(std::abs(actual.value().survival -
-                       std::exp(reference.logSurvival)) < 2e-11);
+    checkProbabilityReference(actual.value().density_or_mass,
+                              std::exp(reference.logDensity));
+    checkProbabilityReference(actual.value().cdf, std::exp(reference.logCdf));
+    checkProbabilityReference(actual.value().survival,
+                              std::exp(reference.logSurvival));
   }
   const auto count = poisson(1.0);
   const auto pole = gamma(0.5, 1.0);
@@ -295,7 +309,7 @@ void infiniteMixedConvolutions() {
   constexpr std::array<std::array<Scalar, 4>, 7> poleReferences{{
 
       {{0.0, std::numeric_limits<Scalar>::infinity(),
-        -std::numeric_limits<Scalar>::infinity(), -1.433081416722318215e-33}},
+        -std::numeric_limits<Scalar>::infinity(), 0.0}},
       {{0.9999847412109375, -2.572342054682898084, -1.171147073468269946,
         -0.3710798144059055834}},
       {{1.0, std::numeric_limits<Scalar>::infinity(), -1.171143315241040957,
@@ -318,6 +332,13 @@ void infiniteMixedConvolutions() {
     checkLogReference(actual.value().log_density_or_mass, ref[1]);
     checkLogReference(actual.value().log_tails.log_cdf, ref[2]);
     checkLogReference(actual.value().log_tails.log_survival, ref[3]);
+    if (ref[0] == 0.0) {
+      VSS_CHECK(actual.value().cdf == 0.0);
+      VSS_CHECK(actual.value().survival == 1.0);
+      VSS_CHECK(actual.value().log_tails.log_cdf ==
+                -std::numeric_limits<Scalar>::infinity());
+      VSS_CHECK(actual.value().log_tails.log_survival == 0.0);
+    }
   }
 }
 
@@ -410,6 +431,14 @@ void interiorBetaGammaCollisions() {
       checkLogReference(actual.value().log_density_or_mass, ref[0]);
       checkLogReference(actual.value().log_tails.log_cdf, ref[1]);
       checkLogReference(actual.value().log_tails.log_survival, ref[2]);
+      if (std::isinf(ref[0])) {
+        VSS_CHECK(actual.value().density_or_mass == ref[0]);
+      } else {
+        checkProbabilityReference(actual.value().density_or_mass,
+                                  std::exp(ref[0]));
+      }
+      checkProbabilityReference(actual.value().cdf, std::exp(ref[1]));
+      checkProbabilityReference(actual.value().survival, std::exp(ref[2]));
     }
   }
 }
@@ -522,19 +551,23 @@ void nestedConditionedConvolutions() {
       if (!value) {
         continue;
       }
-      VSS_CHECK(std::abs(value.value().density_or_mass - reference.density) <
-                2e-9);
-      VSS_CHECK(std::abs(value.value().cdf - reference.cdf) < 2e-9);
-      VSS_CHECK(std::abs(value.value().survival - (1.0 - reference.cdf)) <
-                2e-9);
-      VSS_CHECK(std::abs(value.value().log_density_or_mass -
-                         std::log(reference.density)) < 2e-9);
-      if (reference.cdf > 0.0 && reference.cdf < 1.0) {
-        VSS_CHECK(std::abs(value.value().log_tails.log_cdf -
-                           std::log(reference.cdf)) < 2e-9);
-        VSS_CHECK(std::abs(value.value().log_tails.log_survival -
-                           std::log1p(-reference.cdf)) < 2e-9);
+      checkProbabilityReference(value.value().density_or_mass,
+                                reference.density);
+      checkProbabilityReference(value.value().cdf, reference.cdf);
+      checkProbabilityReference(value.value().survival, 1.0 - reference.cdf);
+      if (reference.cdf == 0.0 || reference.cdf == 1.0) {
+        VSS_CHECK(value.value().cdf == reference.cdf);
+        VSS_CHECK(value.value().survival == 1.0 - reference.cdf);
       }
+      checkLogReference(value.value().log_density_or_mass,
+                        std::log(reference.density));
+      const Scalar negativeInfinity = -std::numeric_limits<Scalar>::infinity();
+      const Scalar logCdf =
+          reference.cdf == 0.0 ? negativeInfinity : std::log(reference.cdf);
+      const Scalar logSurvival =
+          reference.cdf == 1.0 ? negativeInfinity : std::log1p(-reference.cdf);
+      checkLogReference(value.value().log_tails.log_cdf, logCdf);
+      checkLogReference(value.value().log_tails.log_survival, logSurvival);
     }
   }
 }

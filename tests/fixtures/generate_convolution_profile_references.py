@@ -91,6 +91,8 @@ def count_profiles():
                 d += w*mp.exp(-t)/mp.sqrt(mp.pi*t)
                 c += w*mp.erf(mp.sqrt(t))
                 s += w*mp.erfc(mp.sqrt(t))
+        if x == 0:
+            s = mp.mpf(1)  # Exact endpoint, including the omitted count tail.
         show("Poisson + gamma", [x, mp.log(d), mp.log(c), mp.log(s)])
 
 
