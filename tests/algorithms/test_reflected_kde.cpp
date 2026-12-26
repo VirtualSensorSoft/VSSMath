@@ -96,6 +96,27 @@ void reflectedReference() {
       kernelDensityEstimate(x, weights, points, narrow, policy, insufficient);
   VSS_CHECK(!exhausted.hasValue() &&
             exhausted.status().code() == ErrorCode::NoConvergence);
+  // One observation and one evaluation require six Gaussian image terms
+  // under the certified symmetric truncation. Five must not publish a value.
+  const SampleView onePoint{
+      .rows = observations.view(), .observation_shape = {}, .valid = {}};
+  Limits imageBudget = limits;
+  imageBudget.evaluations = 6U;
+  const auto enough =
+      kernelDensityEstimate(x, weights, onePoint, narrow, policy, imageBudget);
+  VSS_CHECK(enough && enough.value().size() == 1U &&
+            std::isfinite(enough.value().at(0U)));
+  imageBudget.evaluations = 5U;
+  const auto imageExhausted =
+      kernelDensityEstimate(x, weights, onePoint, narrow, policy, imageBudget);
+  VSS_CHECK(!imageExhausted &&
+            imageExhausted.status().code() == ErrorCode::NoConvergence);
+  ProbabilityPolicy shortSearch = policy;
+  shortSearch.iteration.max_iterations = 1U;
+  const auto tailUnbounded =
+      kernelDensityEstimate(x, weights, onePoint, kernel, shortSearch, limits);
+  VSS_CHECK(!tailUnbounded &&
+            tailUnbounded.status().code() == ErrorCode::NoConvergence);
   for (const Scalar invalid : {-1.0, std::numeric_limits<Scalar>::infinity(),
                                std::numeric_limits<Scalar>::quiet_NaN()}) {
     ProbabilityPolicy bad = policy;

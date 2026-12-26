@@ -750,7 +750,7 @@ void allocationFreeFrobeniusInner() {
   const auto tensor =
       Tensor::create(tensorShape.value(), 2.0, TensorLimits{4U});
   VSS_CHECK(tensor);
-  const std::array<Extent, 2U> emptyShape{0U, 2U};
+  const std::array<Extent, 3U> emptyShape{2U, 0U, 3U};
   const auto emptyTensorShape = TensorShape::create(emptyShape);
   VSS_CHECK(emptyTensorShape);
   const auto emptyTensor =
@@ -768,7 +768,8 @@ void allocationFreeFrobeniusInner() {
   VSS_CHECK(matrixResult && matrixResult.value() == 16.0);
   VSS_CHECK(tensorResult && tensorResult.value() == 16.0);
   VSS_CHECK(emptyMatrixResult && emptyMatrixResult.value() == 0.0);
-  VSS_CHECK(emptyTensorResult && emptyTensorResult.value() == 0.0);
+  VSS_CHECK(emptyTensorResult && emptyTensorResult.value() == 0.0 &&
+            !std::signbit(emptyTensorResult.value()));
 }
 
 } // namespace
