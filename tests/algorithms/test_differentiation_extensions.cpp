@@ -615,6 +615,49 @@ void forwardAdBlocksAndFailures() {
   }
 }
 
+// A symmetric finite difference at the cusp is zero, but is not an
+// ordinary derivative. The checked dual absolute-value operation rejects it.
+void absoluteValueCuspRequiresAnExplicitSide() {
+  const Vector zero(std::array<Scalar, 1>{0.0});
+  const ScalarFunction absolute = [](ConstVectorView x) {
+    return Result<Scalar>::success(std::abs(x.at(0U)));
+  };
+  auto central = ParameterStep(1.0);
+  central.explicitStep = 0.125;
+  auto forward = central;
+  forward.lowerBound = 0.0;
+  auto backward = central;
+  backward.upperBound = 0.0;
+  struct Fixture {
+    ParameterStep step;
+    DifferenceFormula formula{DifferenceFormula::Central};
+    Scalar slope{};
+  };
+  const std::array fixtures{
+      Fixture{
+          .step = central, .formula = DifferenceFormula::Central, .slope = 0.0},
+      Fixture{
+          .step = forward, .formula = DifferenceFormula::Forward, .slope = 1.0},
+      Fixture{.step = backward,
+              .formula = DifferenceFormula::Backward,
+              .slope = -1.0}};
+  for (const Fixture& fixture : fixtures) {
+    const std::array<ParameterStep, 1> selected{fixture.step};
+    const auto gradient = numericalGradient(absolute, zero.view(), selected);
+    VSS_CHECK(gradient);
+    if (gradient) {
+      VSS_CHECK(gradient.value().formulas()[0U] == fixture.formula);
+      close(gradient.value().values().at(0U), fixture.slope);
+    }
+  }
+  Vector seed(1U);
+  seed.at(0U) = 1.0;
+  const auto ordinary = dualUnary(
+      DualUnaryOp::abs, Dual{.primal = 0.0, .tangent = std::move(seed)},
+      Limits{.elements = 100U, .bytes = 10000U, .evaluations = 1U});
+  VSS_CHECK(!ordinary && ordinary.status().code() == ErrorCode::InvalidDomain);
+}
+
 } // namespace
 
 int main() {
@@ -628,6 +671,7 @@ int main() {
   forwardAutomaticDifferentiation();
   dualOperations();
   forwardAdBlocksAndFailures();
+  absoluteValueCuspRequiresAnExplicitSide();
   return EXIT_SUCCESS;
 }
 
