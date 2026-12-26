@@ -205,7 +205,7 @@ certifyTaylorRemainder(const TaylorRemainderInput& input, Limits limits) {
       }
     }
     if (!input.intervals.empty()) {
-      result.interval_probability.emplace(k);
+      auto& probabilities = result.interval_probability.emplace(k);
       for (Index i = 0U; i < k; ++i) {
         const auto& interval = input.intervals[i];
         auto width = Rational::fromBinary64(budget, interval.upper);
@@ -225,7 +225,7 @@ certifyTaylorRemainder(const TaylorRemainderInput& input, Limits limits) {
         lower.subtract(penalty);
         auto upper = Rational::fromBinary64(budget, interval.expanded.upper);
         upper.add(penalty);
-        result.interval_probability.value().at(i) = {
+        probabilities.at(i) = {
             .lower = lowerProbability(lower, budget),
             .upper = upper.compare(Rational(budget, 1)) >= 0
                          ? 1.0
