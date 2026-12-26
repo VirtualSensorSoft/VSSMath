@@ -2607,8 +2607,9 @@ int main() {
     return 1;
   }
 
-  using InverseDifferentialFunction = Result<linear::FixedRankInverseDifferential> (*)(
-      const linear::FixedRankInverseRequest&, Limits);
+  using InverseDifferentialFunction =
+      Result<linear::FixedRankInverseDifferential> (*)(
+          const linear::FixedRankInverseRequest&, Limits);
   const InverseDifferentialFunction inverseDifferential =
       &linear::fixedRankInverseDifferential;
   Matrix inverseResponse(1U, 1U, 2.0);
@@ -2618,13 +2619,16 @@ int main() {
   inverseCovariance.at(1U, 1U) = 1.0;
   SolvePolicy inversePolicy{};
   inversePolicy.iteration.max_iterations = 64U;
-  const auto inverseResult = inverseDifferential(
-      {inverseResponse.view(), inverseObserved.view(), inverseCovariance.view(),
-       0.5, 0.0, inversePolicy}, Limits{4096U, 65536U, 0U});
+  const auto inverseResult =
+      inverseDifferential({inverseResponse.view(), inverseObserved.view(),
+                           inverseCovariance.view(), 0.5, 0.0, inversePolicy},
+                          Limits{4096U, 65536U, 0U});
   if (!require(inverseResult.hasValue() &&
                    inverseResult.value().retained_rank == 1U &&
-                   std::abs(inverseResult.value().value.at(0U) - 2.0) < 1.0e-12 &&
-                   std::abs(inverseResult.value().jacobian.at(0U, 0U) + 1.0) < 1.0e-12,
+                   std::abs(inverseResult.value().value.at(0U) - 2.0) <
+                       1.0e-12 &&
+                   std::abs(inverseResult.value().jacobian.at(0U, 0U) + 1.0) <
+                       1.0e-12,
                "installed fixed-rank inverse differential failed")) {
     return 1;
   }

@@ -12,8 +12,8 @@
 namespace vss::math::linear {
 
 /// @brief Inputs for the locally fixed-selection truncated inverse.
-struct
-    FixedRankInverseRequest final { // NOLINT(cppcoreguidelines-pro-type-member-init)
+// NOLINTBEGIN(cppcoreguidelines-pro-type-member-init)
+struct FixedRankInverseRequest final {
   /// @brief Finite m by n response matrix.
   ConstMatrixView response;
   /// @brief Finite length-m observation vector.
@@ -27,6 +27,7 @@ struct
   /// @brief Decomposition iteration and covariance validation policy.
   SolvePolicy solve;
 };
+// NOLINTEND(cppcoreguidelines-pro-type-member-init)
 
 /// @brief Value and first-order uncertainty with fixed singular-value
 /// selection.
