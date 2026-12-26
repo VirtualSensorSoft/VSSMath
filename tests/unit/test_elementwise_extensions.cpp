@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
+#include <new>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -20,6 +23,48 @@
 #include <vss/math/TensorOperations.hpp>
 #include <vss/math/TensorShape.hpp>
 #include <vss/math/Vector.hpp>
+
+namespace {
+// Test-only state for verifying the accumulator's allocation-free contract.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+std::atomic<bool> countAllocations{false};
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+std::atomic<std::size_t> observedAllocations{0U};
+} // namespace
+
+void* operator new(std::size_t size) {
+  if (countAllocations.load(std::memory_order_relaxed)) {
+    observedAllocations.fetch_add(1U, std::memory_order_relaxed);
+  }
+  // Global allocation replacement is isolated to this test executable.
+  // Mutable storage is required by the operator new contract.
+  // NOLINTNEXTLINE(misc-const-correctness,cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+  if (void* const allocation = std::malloc(size == 0U ? 1U : size)) {
+    return allocation;
+  }
+  throw std::bad_alloc{};
+}
+
+void* operator new[](std::size_t size) { return ::operator new(size); }
+
+void operator delete(void* allocation) noexcept {
+  // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+  std::free(allocation);
+}
+void operator delete[](void* allocation) noexcept {
+  // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+  std::free(allocation);
+}
+void operator delete(void* allocation, std::size_t size) noexcept {
+  static_cast<void>(size);
+  // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+  std::free(allocation);
+}
+void operator delete[](void* allocation, std::size_t size) noexcept {
+  static_cast<void>(size);
+  // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+  std::free(allocation);
+}
 
 namespace {
 
@@ -338,6 +383,26 @@ void testFrobeniusOperations() {
   VSS_CHECK(mixed.hasValue() && close(mixed.value(), 1.0, 1.0e-12));
 }
 
+void testAllocationFreeFrobeniusInner() {
+  const Matrix matrix{2U, 2U, 2.0};
+  const Tensor shaped = tensor(std::array<Extent, 2>{2U, 2U},
+                               std::array<Scalar, 4>{1.0, 2.0, 3.0, 4.0});
+  const Matrix empty{0U, 2U};
+  const Tensor emptyTensor = tensor(std::array<Extent, 2>{0U, 2U}, {});
+  observedAllocations.store(0U, std::memory_order_relaxed);
+  countAllocations.store(true, std::memory_order_relaxed);
+  const auto matrixResult = frobeniusInner(matrix.view(), matrix.view());
+  const auto tensorResult = frobeniusInner(shaped, shaped);
+  const auto emptyMatrixResult = frobeniusInner(empty.view(), empty.view());
+  const auto emptyTensorResult = frobeniusInner(emptyTensor, emptyTensor);
+  countAllocations.store(false, std::memory_order_relaxed);
+  VSS_CHECK(observedAllocations.load(std::memory_order_relaxed) == 0U);
+  VSS_CHECK(matrixResult && matrixResult.value() == 16.0);
+  VSS_CHECK(tensorResult && tensorResult.value() == 30.0);
+  VSS_CHECK(emptyMatrixResult && emptyMatrixResult.value() == 0.0);
+  VSS_CHECK(emptyTensorResult && emptyTensorResult.value() == 0.0);
+}
+
 void testReductionContractEdges() {
   const Scalar max = std::numeric_limits<Scalar>::max();
   const Scalar tiny = std::numeric_limits<Scalar>::denorm_min();
@@ -518,6 +583,7 @@ void testTensorElementwise() {
 int main() {
   testHadamardAndDivide();
   testFrobeniusOperations();
+  testAllocationFreeFrobeniusInner();
   testReductionContractEdges();
   testTensorElementwise();
 }

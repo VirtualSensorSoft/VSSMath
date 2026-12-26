@@ -2393,6 +2393,14 @@ int main() {
                "installed matrix Frobenius API failed")) {
     return 1;
   }
+  using MatrixInner = Result<Scalar> (*)(ConstMatrixView, ConstMatrixView);
+  using TensorInner = Result<Scalar> (*)(const Tensor&, const Tensor&);
+  static_assert(
+      std::is_same_v<decltype(static_cast<MatrixInner>(&frobeniusInner)),
+                     MatrixInner>);
+  static_assert(
+      std::is_same_v<decltype(static_cast<TensorInner>(&frobeniusInner)),
+                     TensorInner>);
   const auto matrixInner = frobeniusInner(matrix.view(), matrix.view());
   if (!require(matrixInner.hasValue() && matrixInner.value() == 30.0,
                "installed matrix Frobenius inner-product API failed")) {
