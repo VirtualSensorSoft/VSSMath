@@ -467,6 +467,117 @@ void continuousCompositeQuantiles() {
     }
   }
 }
+// At a mixture weight, the two tiny opposing tails determine the quantile.
+// Subtracting the rounded mixture CDF from the target loses both tails.
+void separatedNormalMixtureQuantiles() {
+  for (const Scalar scale : {0.25, 1.0, 4.0}) {
+    const auto left = normal(-40.0 * scale, scale);
+    const auto right = normal(40.0 * scale, scale);
+    VSS_CHECK(left && right);
+    if (!left || !right) {
+      continue;
+    }
+    for (const Scalar weight : {0.25, 0.5, 0.75}) {
+      const std::array<WeightedLaw, 2> terms{
+          {{.law = left.value(), .weight = weight},
+           {.law = right.value(), .weight = 1.0 - weight}}};
+      const auto law = mixture(terms, policy);
+      VSS_CHECK(law);
+      if (!law) {
+        continue;
+      }
+      for (const Scalar probability : probabilities) {
+        const auto actual = quantile(law.value(), probability, policy);
+        VSS_CHECK(actual);
+        if (!actual) {
+          continue;
+        }
+        if (probability == 0.0 || probability == 1.0) {
+          VSS_CHECK(std::isinf(actual.value()));
+          VSS_CHECK(std::signbit(actual.value()) == (probability == 0.0));
+          continue;
+        }
+        Scalar low = -60.0;
+        Scalar high = 60.0;
+        for (int step = 0; step < 100; ++step) {
+          const Scalar z = std::midpoint(low, high);
+          bool below = false;
+          if (probability == weight) {
+            const Scalar positive =
+                std::log1p(-weight) + normalLogCdf(z - 40.0);
+            const Scalar negative = std::log(weight) + normalLogCdf(-z - 40.0);
+            below = positive < negative;
+          } else if (probability <= 0.5) {
+            below = weight * normalCdf(z + 40.0) +
+                        (1.0 - weight) * normalCdf(z - 40.0) <
+                    probability;
+          } else {
+            below = weight * normalSurvival(z + 40.0) +
+                        (1.0 - weight) * normalSurvival(z - 40.0) >
+                    1.0 - probability;
+          }
+          if (below) {
+            low = z;
+          } else {
+            high = z;
+          }
+        }
+        VSS_CHECK(std::abs(actual.value() / scale - std::midpoint(low, high)) <=
+                  2e-8);
+      }
+    }
+  }
+}
+void normalCoinConvolutionQuantiles() {
+  const auto gaussian = normal(0.0, 1.0);
+  VSS_CHECK(gaussian);
+  if (!gaussian) {
+    return;
+  }
+  for (const Scalar weight : {0.25, 0.5, 0.75}) {
+    const auto coin = bernoulli(weight);
+    VSS_CHECK(coin);
+    if (!coin) {
+      continue;
+    }
+    const std::array<Distribution, 2> terms{gaussian.value(), coin.value()};
+    const auto law = finiteConvolution(terms, policy);
+    VSS_CHECK(law);
+    if (!law) {
+      continue;
+    }
+    for (const Scalar probability : probabilities) {
+      const auto actual = quantile(law.value(), probability, policy);
+      VSS_CHECK(actual);
+      if (!actual) {
+        continue;
+      }
+      if (probability == 0.0 || probability == 1.0) {
+        VSS_CHECK(std::isinf(actual.value()));
+        VSS_CHECK(std::signbit(actual.value()) == (probability == 0.0));
+        continue;
+      }
+      Scalar low = -12.0;
+      Scalar high = 13.0;
+      for (int step = 0; step < 100; ++step) {
+        const Scalar x = std::midpoint(low, high);
+        const bool below =
+            probability <= 0.5
+                ? (1.0 - weight) * normalCdf(x) + weight * normalCdf(x - 1.0) <
+                      probability
+                : (1.0 - weight) * normalSurvival(x) +
+                          weight * normalSurvival(x - 1.0) >
+                      1.0 - probability;
+        if (below) {
+          low = x;
+        } else {
+          high = x;
+        }
+      }
+      VSS_CHECK(std::abs(actual.value() - std::midpoint(low, high)) <= 2e-8);
+    }
+  }
+}
 } // namespace
 
 int main() try {
@@ -475,6 +586,8 @@ int main() try {
   convolutions();
   discreteCompositeQuantiles();
   continuousCompositeQuantiles();
+  separatedNormalMixtureQuantiles();
+  normalCoinConvolutionQuantiles();
 } catch (...) {
   return 1;
 }

@@ -4974,6 +4974,43 @@ Result<Scalar> DistributionEngine::quantile(const Distribution& law,
       return Result<bool>::failure(value.status().code(),
                                    std::string(value.status().message()));
     }
+    // At an exactly represented two-Normal mixing weight, the CDF can
+    // round to the target throughout a wide gap. Compare the opposing tails
+    // directly instead of subtracting the rounded mixture CDF from the target.
+    if (state.family == Family::mixture && state.components.size() == 2U &&
+        state.components.at(0U)->family == Family::normal &&
+        state.components.at(1U)->family == Family::normal) {
+      const Index leftIndex = state.components.at(0U)->parameters.at(0U) <=
+                                      state.components.at(1U)->parameters.at(0U)
+                                  ? 0U
+                                  : 1U;
+      const Index rightIndex = 1U - leftIndex;
+      const Scalar leftWeight = state.weights.at(leftIndex);
+      const Scalar rightWeight = state.weights.at(rightIndex);
+      const Scalar largerWeight = std::max(leftWeight, rightWeight);
+      const Scalar smallerWeight = std::min(leftWeight, rightWeight);
+      if (probability == leftWeight && smallerWeight == 1.0 - largerWeight) {
+        const auto& leftParams = state.components.at(leftIndex)->parameters;
+        const auto& rightParams = state.components.at(rightIndex)->parameters;
+        const Scalar leftZ = (x - leftParams.at(0U)) / leftParams.at(1U);
+        const Scalar rightZ = (x - rightParams.at(0U)) / rightParams.at(1U);
+        if (std::isfinite(leftZ * leftZ) && std::isfinite(rightZ * rightZ)) {
+          const auto leftTails = normalLogTails(leftZ, policy);
+          const auto rightTails = normalLogTails(rightZ, policy);
+          if (!leftTails || !rightTails) {
+            const Status& status =
+                !leftTails ? leftTails.status() : rightTails.status();
+            return Result<bool>::failure(status.code(),
+                                         std::string(status.message()));
+          }
+          const Scalar lost =
+              std::log(leftWeight) + leftTails.value().log_survival;
+          const Scalar gained =
+              std::log(rightWeight) + rightTails.value().log_cdf;
+          return Result<bool>::success(gained < lost);
+        }
+      }
+    }
     const bool compareLowerTail = probability <= 0.5;
     const Scalar targetLog =
         compareLowerTail ? std::log(probability) : std::log1p(-probability);
