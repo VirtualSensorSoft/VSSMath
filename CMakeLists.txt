@@ -96,6 +96,7 @@ add_library(vss_math STATIC
   src/covariance/Structured.cpp
   src/covariance/Diagnostics.cpp
   src/covariance/Determinant.cpp
+  src/covariance/TaylorCertificate.cpp
   src/covariance/UncertaintySummary.cpp
   src/differentiation/FiniteDifference.cpp
   src/differentiation/Hessian.cpp

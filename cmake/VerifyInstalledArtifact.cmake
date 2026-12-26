@@ -174,6 +174,7 @@ set(vss_expected_files
   include/vss/math/covariance/Propagation.hpp
   include/vss/math/covariance/Sensitivity.hpp
   include/vss/math/covariance/Structured.hpp
+  include/vss/math/covariance/TaylorCertificate.hpp
   include/vss/math/covariance/UncertaintySummary.hpp
   include/vss/math/covariance/Covariance.hpp
   include/vss/math/differentiation/FiniteDifference.hpp

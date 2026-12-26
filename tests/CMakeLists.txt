@@ -682,6 +682,10 @@ vss_math_add_algorithm_test(test_beta_evaluation_switches
                              algorithms/test_beta_evaluation_switches.cpp
                              math.probability.beta_evaluation_switches)
 
+vss_math_add_algorithm_test(test_taylor_certificate
+                             algorithms/test_taylor_certificate.cpp
+                             math.taylor_certificate)
+
 vss_math_add_algorithm_test(test_inverse_differential
                              algorithms/test_inverse_differential.cpp
                              math.inverse_differential)
