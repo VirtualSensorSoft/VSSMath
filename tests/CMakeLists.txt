@@ -674,6 +674,10 @@ vss_math_add_algorithm_test(test_joint_canonical_grid
 set_tests_properties(math.probability.joint_canonical_grid
                      PROPERTIES LABELS "statistical-qualification;ci-extended")
 
+vss_math_add_algorithm_test(test_scalar_endpoint_anchors
+                             algorithms/test_scalar_endpoint_anchors.cpp
+                             math.probability.scalar_endpoint_anchors)
+
 vss_math_add_algorithm_test(test_beta_evaluation_switches
                              algorithms/test_beta_evaluation_switches.cpp
                              math.probability.beta_evaluation_switches)
