@@ -225,11 +225,10 @@ certifyTaylorRemainder(const TaylorRemainderInput& input, Limits limits) {
         lower.subtract(penalty);
         auto upper = Rational::fromBinary64(budget, interval.expanded.upper);
         upper.add(penalty);
-        probabilities.at(i) = {
-            .lower = lowerProbability(lower, budget),
-            .upper = upper.compare(Rational(budget, 1)) >= 0
-                         ? 1.0
-                         : upperBound(upper, budget, false)};
+        probabilities.at(i) = {.lower = lowerProbability(lower, budget),
+                               .upper = upper.compare(Rational(budget, 1)) >= 0
+                                            ? 1.0
+                                            : upperBound(upper, budget, false)};
       }
     }
     return Outcome::success(std::move(result));
