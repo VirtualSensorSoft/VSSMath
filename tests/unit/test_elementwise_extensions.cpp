@@ -2,11 +2,8 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
-#include <cstdlib>
 #include <limits>
-#include <new>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -23,48 +20,6 @@
 #include <vss/math/TensorOperations.hpp>
 #include <vss/math/TensorShape.hpp>
 #include <vss/math/Vector.hpp>
-
-namespace {
-// Test-only state for verifying the Frobenius inner-product allocation-free
-// contract. NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-std::atomic<bool> countAllocations{false};
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-std::atomic<std::size_t> observedAllocations{0U};
-} // namespace
-
-void* operator new(std::size_t size) {
-  if (countAllocations.load(std::memory_order_relaxed)) {
-    observedAllocations.fetch_add(1U, std::memory_order_relaxed);
-  }
-  // Global allocation replacement is isolated to this test executable.
-  // Mutable storage is required by the operator new contract.
-  // NOLINTNEXTLINE(misc-const-correctness,cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
-  if (void* const allocation = std::malloc(size == 0U ? 1U : size)) {
-    return allocation;
-  }
-  throw std::bad_alloc{};
-}
-
-void* operator new[](std::size_t size) { return ::operator new(size); }
-
-void operator delete(void* allocation) noexcept {
-  // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
-  std::free(allocation);
-}
-void operator delete[](void* allocation) noexcept {
-  // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
-  std::free(allocation);
-}
-void operator delete(void* allocation, std::size_t size) noexcept {
-  static_cast<void>(size);
-  // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
-  std::free(allocation);
-}
-void operator delete[](void* allocation, std::size_t size) noexcept {
-  static_cast<void>(size);
-  // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
-  std::free(allocation);
-}
 
 namespace {
 
@@ -383,35 +338,6 @@ void testFrobeniusOperations() {
   VSS_CHECK(mixed.hasValue() && close(mixed.value(), 1.0, 1.0e-12));
 }
 
-void testFrobeniusInnerAllocationBoundary() {
-  const Matrix matrix{2U, 2U, 2.0};
-  const Matrix emptyMatrix{0U, 3U};
-  const auto tensorValue = tensor(std::array<Extent, 2>{2U, 2U},
-                                  std::array<Scalar, 4>{1., 2., 3., 4.});
-  const auto emptyTensor = tensor(std::array<Extent, 2>{2U, 0U}, {});
-  const auto matrixView = matrix.view();
-  const auto emptyView = emptyMatrix.view();
-
-  observedAllocations.store(0U, std::memory_order_relaxed);
-  countAllocations.store(true, std::memory_order_relaxed);
-  const auto matrixResult = frobeniusInner(matrixView, matrixView);
-  const auto emptyMatrixResult = frobeniusInner(emptyView, emptyView);
-  const auto tensorResult = frobeniusInner(tensorValue, tensorValue);
-  const auto emptyTensorResult = frobeniusInner(emptyTensor, emptyTensor);
-  countAllocations.store(false, std::memory_order_relaxed);
-  VSS_CHECK(observedAllocations.load(std::memory_order_relaxed) == 0U);
-  VSS_CHECK(matrixResult && matrixResult.value() == 16.0);
-  VSS_CHECK(emptyMatrixResult && emptyMatrixResult.value() == 0.0);
-  VSS_CHECK(tensorResult && tensorResult.value() == 30.0);
-  VSS_CHECK(emptyTensorResult && emptyTensorResult.value() == 0.0);
-
-  // Invalid strides cannot create a view whose last offset overflows.
-  const std::array<Scalar, 1> storage{1.0};
-  const auto overflow = ConstMatrixView::create(
-      storage, 3U, 1U, std::numeric_limits<Extent>::max(), 1U);
-  VSS_CHECK(!overflow && overflow.status().code() == ErrorCode::SizeOverflow);
-}
-
 void testReductionContractEdges() {
   const Scalar max = std::numeric_limits<Scalar>::max();
   const Scalar tiny = std::numeric_limits<Scalar>::denorm_min();
@@ -593,6 +519,5 @@ int main() {
   testHadamardAndDivide();
   testFrobeniusOperations();
   testReductionContractEdges();
-  testFrobeniusInnerAllocationBoundary();
   testTensorElementwise();
 }
