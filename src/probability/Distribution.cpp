@@ -2203,8 +2203,11 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
           intervalLogMass(p[3], upperZ,
                           logDifference(atX.value().log_survival,
                                         upperPair.value().log_survival));
-      tails = {.log_cdf = logLower - logNormalizer,
-               .log_survival = logUpper - logNormalizer};
+      // Normalize the smaller interval directly and derive its complement.
+      // Independently subtracting the normalizer from the larger interval
+      // can otherwise produce a positive log probability near a boundary.
+      tails = logLower <= logUpper ? lowerTail(logLower - logNormalizer)
+                                   : upperTail(logUpper - logNormalizer);
     }
     onSupport = x >= p[2] && x <= p[3];
     break;

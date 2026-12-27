@@ -2973,6 +2973,56 @@ void c059SupportEndpointRegimes() {
       }
     }
   }
+  // At a one-sided endpoint the short interval has mass f(endpoint)*dx
+  // to floating-point accuracy. Check both tails independently.
+  const auto truncated = truncatedNormal(0.0, 1.0, -1.0, 1.0).value();
+  const Scalar logEndpointDensity =
+      -0.5 - std::log(std::sqrt(2.0 * std::numbers::pi) *
+                      std::erf(1.0 / std::numbers::sqrt2));
+  for (const bool lower : {true, false}) {
+    const Scalar endpoint = lower ? -1.0 : 1.0;
+    const Scalar x = std::nextafter(endpoint, 0.0);
+    const auto value = evaluate(truncated, x, policy());
+    VSS_CHECK(value.hasValue());
+    if (value) {
+      const Scalar logSmall =
+          std::log(std::abs(x - endpoint)) + logEndpointDensity;
+      const Scalar actualSmall = lower ? value.value().log_tails.log_cdf
+                                       : value.value().log_tails.log_survival;
+      const Scalar actualLarge = lower ? value.value().log_tails.log_survival
+                                       : value.value().log_tails.log_cdf;
+      VSS_CHECK(std::abs(actualSmall - logSmall) < 2.0e-9);
+      VSS_CHECK(std::abs(actualLarge - std::log1p(-std::exp(logSmall))) <
+                1.0e-30);
+    }
+  }
+  const Scalar smallest = std::nextafter(0.0, infinity);
+  const auto gammaTail = evaluate(gamma(2.0, 1.0).value(), smallest, policy());
+  const auto weibullTail =
+      evaluate(weibull(2.0, 1.0).value(), smallest, policy());
+  VSS_CHECK(gammaTail.hasValue() && weibullTail.hasValue());
+  if (gammaTail && weibullTail) {
+    VSS_CHECK(gammaTail.value().cdf == 0.0 && weibullTail.value().cdf == 0.0);
+    VSS_CHECK(std::abs(gammaTail.value().log_tails.log_cdf -
+                       ((2.0 * std::log(smallest)) - std::numbers::ln2)) <
+              2.0e-9);
+    VSS_CHECK(std::abs(weibullTail.value().log_tails.log_cdf -
+                       (2.0 * std::log(smallest))) < 2.0e-9);
+  }
+  const auto arcsine = beta(0.5, 0.5).value();
+  for (const bool lower : {true, false}) {
+    const Scalar x = lower ? smallest : std::nextafter(1.0, 0.0);
+    const Scalar distance = lower ? x : 1.0 - x;
+    const Scalar expected =
+        std::log((2.0 / std::numbers::pi) * std::asin(std::sqrt(distance)));
+    const auto value = evaluate(arcsine, x, policy());
+    VSS_CHECK(value.hasValue());
+    if (value) {
+      const Scalar actual = lower ? value.value().log_tails.log_cdf
+                                  : value.value().log_tails.log_survival;
+      VSS_CHECK(std::abs(actual - expected) < 2.0e-9);
+    }
+  }
   // The inward neighbours of infinite endpoints are finite coordinates.
   // Their ordinary tails underflow, and the skew-normal and Poisson log
   // tails at this magnitude are themselves outside the scalar range.
