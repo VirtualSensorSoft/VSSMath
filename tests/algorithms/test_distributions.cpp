@@ -1647,9 +1647,14 @@ void c059NormalRawMomentAcceptance() {
 }
 
 void c059RawMomentRegimesAcceptance() {
+  const auto checkZerothMoment = [](const Distribution& law) {
+    const auto zeroth = rawMoment(law, 0U, policy());
+    VSS_CHECK(zeroth.hasValue() && zeroth.value() == 1.0);
+  };
   const auto shiftedNormal = normal(2.0, 3.0);
   VSS_CHECK(shiftedNormal.hasValue());
   if (shiftedNormal) {
+    checkZerothMoment(shiftedNormal.value());
     const auto secondMoment = rawMoment(shiftedNormal.value(), 2U, policy());
     VSS_CHECK(secondMoment.hasValue());
     if (secondMoment) {
@@ -1660,6 +1665,7 @@ void c059RawMomentRegimesAcceptance() {
   const auto boundaryStudent = studentT(2.0, 0.0, 1.0);
   VSS_CHECK(boundaryStudent.hasValue());
   if (boundaryStudent) {
+    checkZerothMoment(boundaryStudent.value());
     const auto secondMoment = rawMoment(boundaryStudent.value(), 2U, policy());
     VSS_CHECK(!secondMoment.hasValue());
     VSS_CHECK(secondMoment.status().code() == ErrorCode::InvalidDomain);
@@ -1668,6 +1674,7 @@ void c059RawMomentRegimesAcceptance() {
   const auto wideLognormal = lognormal(0.0, 40.0);
   VSS_CHECK(wideLognormal.hasValue());
   if (wideLognormal) {
+    checkZerothMoment(wideLognormal.value());
     const auto secondMoment = rawMoment(wideLognormal.value(), 2U, policy());
     VSS_CHECK(!secondMoment.hasValue());
     VSS_CHECK(secondMoment.status().code() == ErrorCode::NonFiniteResult);
