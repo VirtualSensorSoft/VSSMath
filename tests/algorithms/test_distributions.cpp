@@ -2750,6 +2750,39 @@ void c059TruncatedAndUnboundedAdjacentTails() {
   }
 }
 
+void c059ScaledExtremeTails() {
+  constexpr Scalar tolerance = 2.0e-9;
+  constexpr Scalar maximum = std::numeric_limits<Scalar>::max();
+  const auto f = fisherF(2.0, 4.0);
+  const auto scaled = studentT(3.0, -maximum, maximum);
+  const auto standard = studentT(3.0, 0.0, 1.0);
+  VSS_CHECK(f && scaled && standard);
+  if (!f || !scaled || !standard) {
+    return;
+  }
+  for (const Scalar x : {1.0e30, maximum}) {
+    const auto value = evaluate(f.value(), x, policy());
+    VSS_CHECK(value);
+    if (value) {
+      const Scalar logSurvival = -2.0 * std::log1p(x / 2.0);
+      VSS_CHECK(std::abs(value.value().log_tails.log_survival - logSurvival) <
+                tolerance);
+    }
+  }
+  // The unscaled subtraction overflows, while the standardized coordinate
+  // is exactly two.
+  const auto actual = evaluate(scaled.value(), maximum, policy());
+  const auto reference = evaluate(standard.value(), 2.0, policy());
+  VSS_CHECK(actual && reference);
+  if (actual && reference) {
+    VSS_CHECK(std::abs(actual.value().log_tails.log_survival -
+                       reference.value().log_tails.log_survival) < tolerance);
+    VSS_CHECK(
+        std::abs((actual.value().log_density_or_mass + std::log(maximum)) -
+                 reference.value().log_density_or_mass) < tolerance);
+  }
+}
+
 void c059SupportEndpointRegimes() {
   const auto infinity = std::numeric_limits<Scalar>::infinity();
   struct EndpointCase final {
@@ -3311,6 +3344,7 @@ int main() {
     c059PositiveSupportAdjacentTails();
     c059DiscreteSupportAdjacentTails();
     c059TruncatedAndUnboundedAdjacentTails();
+    c059ScaledExtremeTails();
     mixtureEvaluationGrid();
     convolutionEvaluationGrid();
     convolutionRegimes();

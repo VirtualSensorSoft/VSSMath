@@ -1764,7 +1764,6 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
   }
   case Family::student_t: {
     const Scalar nu = p[0];
-    const Scalar z = (x - p[1]) / p[2];
     const auto gammaNumerator = logGamma((nu + 1.0) / 2.0, policy);
     const auto gammaDenominator = logGamma(nu / 2.0, policy);
     if (!gammaNumerator || !gammaDenominator) {
@@ -1777,7 +1776,7 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
                            (0.5 * (std::log(nu) + std::log(std::numbers::pi))) -
                            std::log(p[2]);
     Scalar logScaledSquare = negativeInfinity;
-    if (z != 0.0) {
+    if (x != p[1]) {
       Scalar logDistance = std::log(std::abs(x - p[1]));
       if (!std::isfinite(logDistance)) {
         const Scalar hi = std::max(std::abs(x), std::abs(p[1]));
@@ -1789,13 +1788,12 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
     logDensity = logNorm - (((nu + 1.0) / 2.0) * softplus(logScaledSquare));
     constexpr Scalar logHalf = -std::numbers::ln2;
     Scalar smaller = logHalf;
-    if (z != 0.0) {
-      const Scalar scaledZ = std::abs(z) / std::sqrt(nu);
-      if (scaledZ < 1.0) {
+    if (x != p[1]) {
+      if (logScaledSquare < 0.0) {
         // Near the centre, nu/(nu+z^2) rounds to 1 and erases the
         // distinction between nearby CDF values. Reflect the beta identity
         // and evaluate the small complement directly instead.
-        const Scalar scaledSquare = scaledZ * scaledZ;
+        const Scalar scaledSquare = std::exp(logScaledSquare);
         const Scalar complement = scaledSquare / (1.0 + scaledSquare);
         auto betaComplement = incompleteBeta(0.5, nu / 2.0, complement, policy);
         if (!betaComplement) {
@@ -1824,8 +1822,10 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
         }
       }
     }
-    tails = z < 0.0 ? LogTailPair{smaller, logOneMinusExp(smaller)}
-                    : LogTailPair{logOneMinusExp(smaller), smaller};
+    tails = x < p[1] ? LogTailPair{.log_cdf = smaller,
+                                   .log_survival = logOneMinusExp(smaller)}
+                     : LogTailPair{.log_cdf = logOneMinusExp(smaller),
+                                   .log_survival = smaller};
     onSupport = std::isfinite(x);
     break;
   }
@@ -2518,33 +2518,36 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
     }
     const Scalar logScale = std::log(numerator) - std::log(denominator);
     const Scalar logRatio = logScale + std::log(x);
-    const Scalar transform =
-        logRatio > 0.0 ? 1.0 / (1.0 + std::exp(-logRatio))
-                       : std::exp(logRatio) / (1.0 + std::exp(logRatio));
     const Scalar logDenom = softplus(logRatio);
     const Scalar a = numerator / 2.0;
     const Scalar b = denominator / 2.0;
-    const Scalar logTransform = logRatio - logDenom;
-    // A subnormal beta argument can round by a large relative amount. In
-    // this regime I_z(a,b) = z^a / (a B(a,b)) * (1 + O(b z)).
-    // Use the logarithmic argument only when the correction is negligible.
+    const bool upper = logRatio > 0.0;
+    const Scalar logTransform = upper ? -logDenom : logRatio - logDenom;
+    const Scalar first = upper ? b : a;
+    const Scalar second = upper ? a : b;
+    LogTailPair pair;
+    // Evaluate the smaller argument directly. Its complement may round to
+    // one, and a subnormal argument may lose most of its relative precision.
     if (logTransform < std::log(std::numeric_limits<Scalar>::min()) &&
-        logTransform + std::log1p(b) <
+        logTransform + std::log1p(second) <
             std::log(std::numeric_limits<Scalar>::epsilon() / 8.0)) {
-      tails = lowerTail((a * logTransform - std::log(a)) -
-                        logBetaValue(a, b, policy));
+      pair = lowerTail((first * logTransform - std::log(first)) -
+                       logBetaValue(first, second, policy));
     } else {
-      auto pair = incompleteBeta(a, b, transform, policy);
-      if (!pair) {
+      const auto evaluated =
+          incompleteBeta(first, second, std::exp(logTransform), policy);
+      if (!evaluated) {
         return Result<TailValues>::failure(
-            pair.status().code(), std::string(pair.status().message()));
+            evaluated.status().code(), std::string(evaluated.status().message()));
       }
-      tails = pair.value();
+      pair = evaluated.value();
     }
-    logDensity = (numerator / 2.0) * logScale +
-                 (numerator / 2.0 - 1.0) * std::log(x) -
-                 ((numerator + denominator) / 2.0) * logDenom -
-                 logBetaValue(numerator / 2.0, denominator / 2.0, policy);
+    tails = upper ? LogTailPair{.log_cdf = pair.log_survival,
+                                .log_survival = pair.log_cdf}
+                  : pair;
+    logDensity = ((numerator / 2.0) * logScale) +
+                 ((numerator / 2.0 - 1.0) * std::log(x)) - ((a + b) * logDenom) -
+                 logBetaValue(a, b, policy);
     onSupport = true;
     break;
   }
