@@ -27,7 +27,9 @@ class JointMomentsEngine;
 } // namespace detail
 
 /// @brief Immutable owning multivariate normal, Student-t, or empirical law.
-/// @details The retained covariance/scale eigenspace defines intrinsic
+/// @details Coordinates retain their stored positional order. Caller labels
+///          are associated with positions externally. The retained
+///          covariance/scale eigenspace defines intrinsic
 ///          support. Views borrow from this object's immutable shared state.
 class JointDistribution final {
 public:
