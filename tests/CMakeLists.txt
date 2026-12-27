@@ -317,6 +317,9 @@ vss_math_add_algorithm_test(test_composite
 vss_math_add_algorithm_test(test_composite_construction_grid
                              algorithms/test_composite_construction_grid.cpp
                              math.probability.composite_construction_grid)
+vss_math_add_algorithm_test(test_mixture_construction_grid
+                             algorithms/test_mixture_construction_grid.cpp
+                             math.probability.mixture_construction_grid)
 vss_math_add_algorithm_test(test_nonideal_observations
                              algorithms/test_nonideal_observations.cpp
                              math.probability.nonideal_observations)

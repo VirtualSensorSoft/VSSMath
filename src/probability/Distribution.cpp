@@ -261,8 +261,14 @@ Result<Distribution> detail::DistributionFactory::composite(
         ErrorCode::NonFiniteResult, "composite weight total is not finite");
   }
   for (Scalar& weight : weights) {
+    const bool positive = weight > 0.0;
     weight =
         static_cast<Scalar>(static_cast<long double>(weight) / scaledTotal);
+    if (positive && weight == 0.0) {
+      return Result<Distribution>::failure(ErrorCode::NonFiniteResult,
+                                           "positive composite weight is below "
+                                           "representable normalization range");
+    }
   }
   auto state = std::make_shared<Distribution::State>();
   state->family = family;
