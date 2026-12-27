@@ -698,3 +698,8 @@ vss_math_add_algorithm_test(test_taylor_certificate
 vss_math_add_algorithm_test(test_inverse_differential
                              algorithms/test_inverse_differential.cpp
                              math.inverse_differential)
+
+add_test(NAME math.statistics.ratio_header_contract
+         COMMAND "${CMAKE_COMMAND}"
+           "-DHEADER=${PROJECT_SOURCE_DIR}/include/vss/math/statistics/RatioEstimate.hpp"
+           -P "${CMAKE_CURRENT_SOURCE_DIR}/check-ratio-header-contract.cmake")

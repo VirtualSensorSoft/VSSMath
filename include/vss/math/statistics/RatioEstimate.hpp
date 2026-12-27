@@ -130,6 +130,8 @@ weightedRatioDifferential(const SampleView& values, ConstVectorView weights,
 ///          composed quotient with the core finite-difference policy, and
 ///          propagates the complete covariance including cross blocks. Every
 ///          stencil must independently satisfy the strict denominator floor.
+///          Successful local propagation makes no assertion about the existence
+///          of unconditional ratio moments.
 [[nodiscard]] Result<PropagationResult>
 propagateWeightedRatio(const RatioModel& model,
                        const JointUncertaintyInput& uncertainty,

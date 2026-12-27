@@ -88,6 +88,7 @@
 #include <vss/math/statistics/Order.hpp>
 #include <vss/math/statistics/Population.hpp>
 #include <vss/math/statistics/QuantileState.hpp>
+#include <vss/math/statistics/RatioEstimate.hpp>
 #include <vss/math/statistics/Robust.hpp>
 #include <vss/math/statistics/Weighted.hpp>
 #include <vss/math/version.hpp>
@@ -1247,6 +1248,119 @@ bool verifyInstalledProbabilityAndSamplingContracts() {
   return true;
 }
 
+bool verifyInstalledPositionalMeanAndRatioFloor() {
+  using namespace vss::math;
+  using namespace vss::math::probability;
+  using namespace vss::math::statistics;
+  constexpr Limits limits{256U, 32768U, 512U};
+  const ProbabilityPolicy probabilityPolicy{
+      {1.0e-12, 1.0e-12, 32U, 256U, std::nullopt}, 256U, 1.0e-10};
+  const std::array<int, 4U> labels{40, -30, 20, 10};
+  const std::array<Scalar, 4U> location{4.0, -3.0, 2.0, 1.0};
+  const std::array<Index, 4U> permutation{2U, 0U, 3U, 1U};
+  const std::array<Scalar, 4U> direction{1.0, 2.0, -1.0, 3.0};
+  Vector center(4U), permutedCenter(4U);
+  Matrix covarianceMatrix(4U, 4U), permutedCovariance(4U, 4U);
+  for (Index i = 0U; i < 4U; ++i) {
+    center.at(i) = location.at(i);
+    permutedCenter.at(i) = location.at(permutation.at(i));
+    for (Index j = 0U; j < 4U; ++j) {
+      covarianceMatrix.at(i, j) =
+          direction.at(i) * direction.at(j) + (i == j ? 1.0 : 0.0);
+    }
+  }
+  for (Index i = 0U; i < 4U; ++i) {
+    for (Index j = 0U; j < 4U; ++j) {
+      permutedCovariance.at(i, j) =
+          covarianceMatrix.at(permutation.at(i), permutation.at(j));
+    }
+  }
+  const auto law = multivariateNormal(center.view(), covarianceMatrix.view(),
+                                      SolvePolicy{}, limits);
+  const auto permutedLaw = multivariateNormal(
+      permutedCenter.view(), permutedCovariance.view(), SolvePolicy{}, limits);
+  if (!require(law.hasValue() && permutedLaw.hasValue(),
+               "installed positional law construction failed")) {
+    return false;
+  }
+  auto meanValue = probability::mean(law.value(), probabilityPolicy, limits);
+  const auto permutedMean =
+      probability::mean(permutedLaw.value(), probabilityPolicy, limits);
+  const auto spread =
+      probability::covariance(law.value(), probabilityPolicy, limits);
+  const auto permutedSpread =
+      probability::covariance(permutedLaw.value(), probabilityPolicy, limits);
+  if (!require(meanValue.hasValue() && permutedMean.hasValue() &&
+                   spread.hasValue() && permutedSpread.hasValue(),
+               "installed positional moments failed")) {
+    return false;
+  }
+  // These small integer fixtures are exactly representable. Allow 1e-12
+  // for covariance validation and factorization roundoff.
+  const auto close = [](Scalar a, Scalar b) {
+    return std::abs(a - b) < 1.0e-12;
+  };
+  const std::array<int, 4U> expectedPermutedLabels{20, 40, 10, -30};
+  using Propagate = Result<PropagationResult> (*)(
+      const RatioModel&, const JointUncertaintyInput&, const PropagationPolicy&,
+      Limits);
+  static_assert(std::is_same_v<decltype(&propagateWeightedRatio), Propagate>);
+  const std::array<Scalar, 4U> expectedPermuted{2.0, 4.0, 1.0, -3.0};
+  for (Index i = 0U; i < 4U; ++i) {
+    if (!require(
+            labels.at(permutation.at(i)) == expectedPermutedLabels.at(i) &&
+                close(meanValue.value().at(i), location.at(i)) &&
+                close(permutedMean.value().at(i), expectedPermuted.at(i)) &&
+                close(permutedMean.value().at(i),
+                      location.at(permutation.at(i))),
+            "installed positional mean order failed")) {
+      return false;
+    }
+    for (Index j = 0U; j < 4U; ++j) {
+      if (!require(close(spread.value().at(i, j), covarianceMatrix.at(i, j)) &&
+                       close(permutedSpread.value().at(i, j),
+                             spread.value().at(permutation.at(i),
+                                               permutation.at(j))),
+                   "installed positional covariance order failed")) {
+        return false;
+      }
+    }
+  }
+  meanValue.value().at(0U) = 123.0;
+  const auto freshMean =
+      probability::mean(law.value(), probabilityPolicy, limits);
+  if (!require(freshMean.hasValue() && close(freshMean.value().at(0U), 4.0),
+               "installed mean aliases law")) {
+    return false;
+  }
+
+  const RatioModel model{.rows = 1U,
+                         .observation_shape = {},
+                         .parameter_count = 0U,
+                         .observations =
+                             [](ConstVectorView joint) {
+                               Vector value(1U);
+                               value.at(0U) = joint.at(0U);
+                               return Result<Vector>::success(std::move(value));
+                             },
+                         .weights =
+                             [](ConstVectorView joint) {
+                               Vector value(1U);
+                               value.at(0U) = joint.at(1U);
+                               return Result<Vector>::success(std::move(value));
+                             }};
+  Vector ratioCenter(2U, 1.0);
+  Matrix ratioCovariance(2U, 2U, 0.0);
+  const JointUncertaintyInput input{ratioCenter.view(), ratioCovariance.view()};
+  const PropagationPolicy policy{.method = Approximation::first_order,
+                                 .denominator_floor = 1.0,
+                                 .solve = {}};
+  const auto rejected = propagateWeightedRatio(model, input, policy, limits);
+  return require(!rejected.hasValue() &&
+                     rejected.status().code() == ErrorCode::InvalidDomain,
+                 "installed ratio denominator floor equality must fail");
+}
+
 bool verifyInstalledEmpiricalJointContract() {
   using namespace vss::math;
   using namespace vss::math::probability;
@@ -2181,6 +2295,9 @@ int main() {
     return 1;
   }
   if (!verifyInstalledProbabilityAndSamplingContracts()) {
+    return 1;
+  }
+  if (!verifyInstalledPositionalMeanAndRatioFloor()) {
     return 1;
   }
   if (!verifyInstalledEmpiricalJointContract()) {
