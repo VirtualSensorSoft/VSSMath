@@ -672,6 +672,23 @@ void emptySum() {
       VSS_CHECK(at.value().survival == (x < 0.0 ? 1.0 : 0.0));
     }
   }
+  // A depth-one law can be wrapped 31 times before the depth cap rejects it.
+  auto nested = law;
+  for (Index depth = 1U; depth < 32U; ++depth) {
+    const std::array<WeightedLaw, 1> term{
+        {{.law = nested.value(), .weight = 1.0}}};
+    auto next = mixture(term, policy, limits);
+    VSS_CHECK(next.hasValue());
+    if (!next) {
+      return;
+    }
+    nested = std::move(next);
+  }
+  const std::array<WeightedLaw, 1> overLimit{
+      {{.law = nested.value(), .weight = 1.0}}};
+  const auto rejected = mixture(overLimit, policy, limits);
+  VSS_CHECK(!rejected.hasValue() &&
+            rejected.status().code() == ErrorCode::ResourceLimit);
 }
 template <std::size_t... I>
 auto repeated(const Distribution& law, std::index_sequence<I...> /*indices*/) {
