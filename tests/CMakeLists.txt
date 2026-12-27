@@ -317,6 +317,9 @@ vss_math_add_algorithm_test(test_composite
 vss_math_add_algorithm_test(test_composite_construction_grid
                              algorithms/test_composite_construction_grid.cpp
                              math.probability.composite_construction_grid)
+vss_math_add_algorithm_test(test_finite_convolution_evaluation_grid
+                             algorithms/test_finite_convolution_evaluation_grid.cpp
+                             math.probability.finite_convolution_evaluation_grid)
 vss_math_add_algorithm_test(test_finite_convolution_construction_grid
                              algorithms/test_finite_convolution_construction_grid.cpp
                              math.probability.finite_convolution_construction_grid)
