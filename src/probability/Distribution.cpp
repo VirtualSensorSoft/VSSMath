@@ -2538,7 +2538,8 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
           incompleteBeta(first, second, std::exp(logTransform), policy);
       if (!evaluated) {
         return Result<TailValues>::failure(
-            evaluated.status().code(), std::string(evaluated.status().message()));
+            evaluated.status().code(),
+            std::string(evaluated.status().message()));
       }
       pair = evaluated.value();
     }
@@ -2546,8 +2547,8 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
                                 .log_survival = pair.log_cdf}
                   : pair;
     logDensity = ((numerator / 2.0) * logScale) +
-                 ((numerator / 2.0 - 1.0) * std::log(x)) - ((a + b) * logDenom) -
-                 logBetaValue(a, b, policy);
+                 ((numerator / 2.0 - 1.0) * std::log(x)) -
+                 ((a + b) * logDenom) - logBetaValue(a, b, policy);
     onSupport = true;
     break;
   }
