@@ -2586,6 +2586,170 @@ void c059AdjacentSupportTails() {
   }
 }
 
+// At the first positive binary64 value, ordinary probabilities can underflow.
+// The leading small-x terms below have negligible relative remainder at this
+// x and independently determine the logarithmic density and lower tail.
+void c059PositiveSupportAdjacentTails() {
+  constexpr Scalar tolerance = 2.0e-9;
+  const Scalar x = std::nextafter(0.0, 1.0);
+  const Scalar logX = std::log(x);
+  struct Case final {
+    Distribution law;
+    Scalar logTail;
+    Scalar logDensity;
+  };
+  const Scalar z = logX;
+  const Scalar inverseSquare = 1.0 / (z * z);
+  // Mills expansion at |z| > 700; the next term is below 1e-16.
+  const Scalar logNormalTail =
+      (-0.5 * z * z) - std::log(-z) - (0.5 * std::log(2.0 * std::numbers::pi)) +
+      std::log1p(-inverseSquare + (3.0 * inverseSquare * inverseSquare));
+  const std::array<Case, 5> cases{{
+      {.law = gamma(2.0, 1.0).value(),
+       .logTail = (2.0 * logX) - std::numbers::ln2,
+       .logDensity = logX},
+      {.law = chiSquare(2.0).value(),
+       .logTail = logX - std::numbers::ln2,
+       .logDensity = -std::numbers::ln2},
+      {.law = fisherF(2.0, 4.0).value(), .logTail = logX, .logDensity = 0.0},
+      {.law = weibull(2.0, 1.0).value(),
+       .logTail = 2.0 * logX,
+       .logDensity = std::numbers::ln2 + logX},
+      {.law = lognormal(0.0, 1.0).value(),
+       .logTail = logNormalTail,
+       .logDensity =
+           ((-0.5 * z * z) - logX) - (0.5 * std::log(2.0 * std::numbers::pi))},
+  }};
+  for (const auto& entry : cases) {
+    const auto value = evaluate(entry.law, x, policy());
+    VSS_CHECK(value);
+    if (value) {
+      if (!(std::abs(value.value().log_tails.log_cdf - entry.logTail) <
+            tolerance)) {
+        std::cerr << "family=" << static_cast<int>(entry.law.family())
+                  << " logcdf=" << value.value().log_tails.log_cdf
+                  << " expected=" << entry.logTail << '\n';
+      }
+      VSS_CHECK(std::abs(value.value().log_tails.log_cdf - entry.logTail) <
+                tolerance);
+      VSS_CHECK(std::abs(value.value().log_density_or_mass - entry.logDensity) <
+                tolerance);
+    }
+  }
+}
+
+void c059DiscreteSupportAdjacentTails() {
+  constexpr Scalar tolerance = 2.0e-9;
+  constexpr Scalar inf = std::numeric_limits<Scalar>::infinity();
+  struct Case final {
+    Distribution law;
+    Scalar upper;
+    Scalar lowerMass;
+    Scalar lastMass;
+  };
+  const std::array<Case, 4> cases{{
+      {.law = bernoulli(0.25).value(),
+       .upper = 1.0,
+       .lowerMass = 0.75,
+       .lastMass = 0.25},
+      {.law = binomial(2U, 0.5).value(),
+       .upper = 2.0,
+       .lowerMass = 0.25,
+       .lastMass = 0.25},
+      {.law = poisson(1.0).value(),
+       .upper = inf,
+       .lowerMass = std::exp(-1.0),
+       .lastMass = 0.0},
+      {.law = negativeBinomial(1.0, 0.5).value(),
+       .upper = inf,
+       .lowerMass = 0.5,
+       .lastMass = 0.0},
+  }};
+  for (const auto& entry : cases) {
+    for (const bool lower : {true, false}) {
+      if (!lower && !std::isfinite(entry.upper)) {
+        continue;
+      }
+      const Scalar x =
+          std::nextafter(lower ? 0.0 : entry.upper, lower ? inf : -inf);
+      const auto value = evaluate(entry.law, x, policy());
+      VSS_CHECK(value);
+      if (!value) {
+        continue;
+      }
+      const Scalar cdf = lower ? entry.lowerMass : 1.0 - entry.lastMass;
+      const Scalar survival = lower ? 1.0 - entry.lowerMass : entry.lastMass;
+      VSS_CHECK(!value.value().on_support);
+      VSS_CHECK(value.value().density_or_mass == 0.0);
+      VSS_CHECK(std::abs(value.value().log_tails.log_cdf - std::log(cdf)) <
+                tolerance);
+      VSS_CHECK(std::abs(value.value().log_tails.log_survival -
+                         std::log(survival)) < tolerance);
+    }
+  }
+}
+
+void c059TruncatedAndUnboundedAdjacentTails() {
+  constexpr Scalar tolerance = 2.0e-9;
+  constexpr Scalar inf = std::numeric_limits<Scalar>::infinity();
+  const auto truncated = truncatedNormal(0.0, 1.0, -1.0, 1.0);
+  const auto student = studentT(3.0, 0.0, 1.0);
+  const auto doubleExponential = laplace(0.0, 1.0);
+  const auto sigmoid = logistic(0.0, 1.0);
+  VSS_CHECK(truncated && student && doubleExponential && sigmoid);
+  if (!truncated || !student || !doubleExponential || !sigmoid) {
+    return;
+  }
+  for (const bool lower : {true, false}) {
+    const Scalar endpoint = lower ? -1.0 : 1.0;
+    const Scalar x = std::nextafter(endpoint, 0.0);
+    const auto value = evaluate(truncated.value(), x, policy());
+    VSS_CHECK(value);
+    if (value) {
+      // The density changes by less than one ulp over this interval.
+      const Scalar logEndpointDensity =
+          -0.5 - std::log(std::sqrt(2.0 * std::numbers::pi) *
+                          std::erf(1.0 / std::numbers::sqrt2));
+      const Scalar expectedTail =
+          std::log(std::abs(x - endpoint)) + logEndpointDensity;
+      const Scalar actualTail = lower ? value.value().log_tails.log_cdf
+                                      : value.value().log_tails.log_survival;
+      VSS_CHECK(std::abs(actualTail - expectedTail) < tolerance);
+    }
+
+    // At the nearest finite coordinate to infinity, t tails still have
+    // representable logarithms even though squaring the coordinate overflows.
+    const Scalar extreme = std::nextafter(lower ? -inf : inf, 0.0);
+    const auto t = evaluate(student.value(), extreme, policy());
+    VSS_CHECK(t);
+    if (t) {
+      const Scalar logAbs = std::log(std::abs(extreme));
+      const Scalar expectedTail =
+          std::log(2.0 * std::numbers::sqrt3 / std::numbers::pi) -
+          (3.0 * logAbs);
+      const Scalar expectedDensity =
+          std::log(6.0 * std::numbers::sqrt3 / std::numbers::pi) -
+          (4.0 * logAbs);
+      const Scalar actualTail = lower ? t.value().log_tails.log_cdf
+                                      : t.value().log_tails.log_survival;
+      VSS_CHECK(std::abs(actualTail - expectedTail) < tolerance);
+      VSS_CHECK(std::abs(t.value().log_density_or_mass - expectedDensity) <
+                tolerance);
+    }
+    for (const auto* law : {&doubleExponential.value(), &sigmoid.value()}) {
+      const auto tail = evaluate(*law, extreme, policy());
+      VSS_CHECK(tail);
+      if (tail) {
+        const Scalar expected = -std::abs(extreme);
+        const Scalar actual = lower ? tail.value().log_tails.log_cdf
+                                    : tail.value().log_tails.log_survival;
+        // The additive log(2) in the Laplace tail rounds away at this scale.
+        VSS_CHECK(actual == expected);
+      }
+    }
+  }
+}
+
 void c059SupportEndpointRegimes() {
   const auto infinity = std::numeric_limits<Scalar>::infinity();
   struct EndpointCase final {
@@ -3144,6 +3308,9 @@ int main() {
     quantilePolicyAndTailBoundaries();
     c059SupportEndpointRegimes();
     c059AdjacentSupportTails();
+    c059PositiveSupportAdjacentTails();
+    c059DiscreteSupportAdjacentTails();
+    c059TruncatedAndUnboundedAdjacentTails();
     mixtureEvaluationGrid();
     convolutionEvaluationGrid();
     convolutionRegimes();
