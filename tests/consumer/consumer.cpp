@@ -2770,6 +2770,14 @@ int main() {
                "installed low-rank approximation API failed")) {
     return 1;
   }
+  const auto excessiveRank = linear::lowRankApproximation(
+      reductionInput.view(), 3U, glsPolicy, reductionLimits);
+  if (!require(
+          !excessiveRank &&
+              excessiveRank.status().code() == ErrorCode::InvalidExtent,
+          "installed excessive approximation rank must be invalid extent")) {
+    return 1;
+  }
   Matrix sampleRows(4U, 2U);
   sampleRows.at(0U, 0U) = 2.0;
   sampleRows.at(1U, 0U) = -2.0;
