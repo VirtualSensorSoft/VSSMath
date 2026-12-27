@@ -2800,7 +2800,33 @@ void c059SupportEndpointRegimes() {
     Scalar upperDensity;
     bool discrete;
   };
-  const std::array<EndpointCase, 19> cases{{
+  const auto atoms = [] {
+    const std::array<Scalar, 2> locations{0.0, 2.0};
+    const std::array<Scalar, 2> weights{1.0, 3.0};
+    const auto locationView =
+        ConstVectorView::create(locations, locations.size());
+    const auto weightView = ConstVectorView::create(weights, weights.size());
+    return empirical(locationView.value(), weightView.value(),
+                     {.elements = 16U, .bytes = 1024U, .evaluations = 100U})
+        .value();
+  }();
+  const auto flat = uniform(-1.0, 2.0).value();
+  const std::array<WeightedLaw, 2> mixedTerms{{
+      {.law = flat, .weight = 0.5},
+      {.law = triangular(-1.0, 0.0, 2.0).value(), .weight = 0.5},
+  }};
+  const std::array<Distribution, 2> flatTerms{flat, flat};
+  const auto coin = bernoulli(0.5).value();
+  const std::array<Distribution, 2> coinTerms{coin, coin};
+  const auto clipped = truncatedDistribution(normal(0.0, 1.0).value(),
+                                             {.lower = -1.0,
+                                              .upper = 2.0,
+                                              .include_lower = true,
+                                              .include_upper = true},
+                                             policy());
+  const auto clippedMass = 0.5 * (std::erf(2.0 / std::numbers::sqrt2) +
+                                  std::erf(1.0 / std::numbers::sqrt2));
+  const std::array<EndpointCase, 24> cases{{
       {normal(0.0, 1.0).value(), -infinity, infinity, 0.0, 0.0, false},
       {studentT(3.0, 0.0, 1.0).value(), -infinity, infinity, 0.0, 0.0, false},
       {laplace(0.0, 1.0).value(), -infinity, infinity, 0.0, 0.0, false},
@@ -2825,6 +2851,38 @@ void c059SupportEndpointRegimes() {
       {binomial(2U, 0.5).value(), 0.0, 2.0, 0.25, 0.25, true},
       {poisson(1.0).value(), 0.0, infinity, std::exp(-1.0), 0.0, true},
       {negativeBinomial(1.0, 0.5).value(), 0.0, infinity, 0.5, 0.0, true},
+      {.law = atoms,
+       .lower = 0.0,
+       .upper = 2.0,
+       .lowerDensity = 0.25,
+       .upperDensity = 0.75,
+       .discrete = true},
+      {.law = mixture(mixedTerms, policy()).value(),
+       .lower = -1.0,
+       .upper = 2.0,
+       .lowerDensity = 1.0 / 6.0,
+       .upperDensity = 1.0 / 6.0,
+       .discrete = false},
+      {.law = finiteConvolution(flatTerms, policy()).value(),
+       .lower = -2.0,
+       .upper = 4.0,
+       .lowerDensity = 0.0,
+       .upperDensity = 0.0,
+       .discrete = false},
+      {.law = finiteConvolution(coinTerms, policy()).value(),
+       .lower = 0.0,
+       .upper = 2.0,
+       .lowerDensity = 0.25,
+       .upperDensity = 0.25,
+       .discrete = true},
+      {.law = clipped.value(),
+       .lower = -1.0,
+       .upper = 2.0,
+       .lowerDensity =
+           std::exp(-0.5) / (std::sqrt(2.0 * std::numbers::pi) * clippedMass),
+       .upperDensity =
+           std::exp(-2.0) / (std::sqrt(2.0 * std::numbers::pi) * clippedMass),
+       .discrete = false},
   }};
   for (const auto& entry : cases) {
     for (const bool lower : {true, false}) {
@@ -2853,6 +2911,29 @@ void c059SupportEndpointRegimes() {
       if (!std::isfinite(endpoint)) {
         VSS_CHECK(at.value().cdf == (lower ? 0.0 : 1.0));
         VSS_CHECK(at.value().survival == (lower ? 1.0 : 0.0));
+        const auto adjacent =
+            evaluate(entry.law, std::nextafter(endpoint, 0.0), policy());
+        VSS_CHECK(adjacent.hasValue());
+        if (adjacent) {
+          VSS_CHECK(adjacent.value().on_support);
+          VSS_CHECK(adjacent.value().density_or_mass == 0.0);
+          VSS_CHECK(adjacent.value().cdf == (lower ? 0.0 : 1.0));
+          VSS_CHECK(adjacent.value().survival == (lower ? 1.0 : 0.0));
+          if (entry.law.family() == Family::student_t) {
+            const auto expected =
+                std::log(2.0 * std::numbers::sqrt3 / std::numbers::pi) -
+                (3.0 * std::log(std::numeric_limits<Scalar>::max()));
+            const auto actual = lower ? adjacent.value().log_tails.log_cdf
+                                      : adjacent.value().log_tails.log_survival;
+            VSS_CHECK(std::abs(actual - expected) < 1.0e-10);
+          }
+          if (entry.law.family() == Family::fisher_f) {
+            const auto expected =
+                -2.0 * std::log1p(std::numeric_limits<Scalar>::max() / 2.0);
+            VSS_CHECK(std::abs(adjacent.value().log_tails.log_survival -
+                               expected) < 1.0e-10);
+          }
+        }
         continue;
       }
       if (!(lower && entry.discrete)) {
@@ -2891,6 +2972,31 @@ void c059SupportEndpointRegimes() {
         }
       }
     }
+  }
+  // The inward neighbours of infinite endpoints are finite coordinates.
+  // Their ordinary tails underflow, and the skew-normal and Poisson log
+  // tails at this magnitude are themselves outside the scalar range.
+  const Scalar largest = std::numeric_limits<Scalar>::max();
+  const auto skew = skewNormal(0.0, 1.0, 1.0).value();
+  for (const Scalar x : {-largest, largest}) {
+    const auto value = evaluate(skew, x, policy());
+    VSS_CHECK(value.hasValue());
+    if (value) {
+      VSS_CHECK(value.value().on_support);
+      VSS_CHECK(value.value().density_or_mass == 0.0);
+      VSS_CHECK(value.value().cdf == (x < 0.0 ? 0.0 : 1.0));
+      VSS_CHECK(value.value().survival == (x < 0.0 ? 1.0 : 0.0));
+      VSS_CHECK((x < 0.0 ? value.value().log_tails.log_cdf
+                         : value.value().log_tails.log_survival) == -infinity);
+    }
+  }
+  const auto counts = evaluate(poisson(1.0).value(), largest, policy());
+  VSS_CHECK(counts.hasValue());
+  if (counts) {
+    VSS_CHECK(counts.value().on_support);
+    VSS_CHECK(counts.value().density_or_mass == 0.0);
+    VSS_CHECK(counts.value().cdf == 1.0 && counts.value().survival == 0.0);
+    VSS_CHECK(counts.value().log_tails.log_survival == -infinity);
   }
   const auto gaussian = normal(0.0, 1.0).value();
   const auto tail = evaluate(gaussian, 40.0, policy());

@@ -1831,6 +1831,19 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
   }
   case Family::skew_normal: {
     const Scalar z = (x - p[0]) / p[1];
+    // The skew density is bounded by twice the normal density. Beyond
+    // this conservative threshold even the smaller log tail is outside
+    // the scalar range, so quadrature cannot recover a representable value.
+    if (std::isfinite(z) &&
+        std::abs(z) > 2.0 * std::sqrt(std::numeric_limits<Scalar>::max())) {
+      logDensity = negativeInfinity;
+      tails =
+          z < 0.0
+              ? LogTailPair{.log_cdf = negativeInfinity, .log_survival = 0.0}
+              : LogTailPair{.log_cdf = 0.0, .log_survival = negativeInfinity};
+      onSupport = std::isfinite(x);
+      break;
+    }
     const Scalar az = p[2] * z;
     if (!std::isfinite(z) || !std::isfinite(az)) {
       return Result<TailValues>::failure(
@@ -2364,6 +2377,22 @@ Result<TailValues> DistributionEngine::evaluate(const Distribution& law,
     }
     const Scalar k = std::floor(x);
     const bool integerCoordinate = x == k;
+    // For k > rate, the Poisson upper tail is bounded by a geometric
+    // series starting at the next mass. Use a conservative Stirling bound
+    // to recognize log probabilities outside the scalar range before
+    // evaluating logGamma(k + 1), which can itself overflow.
+    if (k > rate) {
+      const Scalar decay = std::log(k) - std::log(rate) - 2.0;
+      if (decay > 0.0 && k > std::numeric_limits<Scalar>::max() / decay) {
+        return Result<TailValues>::success(
+            {.density_or_mass = 0.0,
+             .log_density_or_mass = negativeInfinity,
+             .cdf = 1.0,
+             .survival = 0.0,
+             .log_tails = {.log_cdf = 0.0, .log_survival = negativeInfinity},
+             .on_support = integerCoordinate});
+      }
+    }
     auto gammaPair = incompleteGamma(k + 1.0, rate, policy);
     if (!gammaPair) {
       return Result<TailValues>::failure(
