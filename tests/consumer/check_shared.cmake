@@ -1,0 +1,17 @@
+# Verify the installed ELF object and its development and SONAME links.
+foreach(link IN ITEMS libvss_math.so libvss_math.so.1)
+  if(NOT IS_SYMLINK "${vss_install}/lib/${link}")
+    message(FATAL_ERROR "Missing shared library link: ${link}")
+  endif()
+  file(REAL_PATH "${vss_install}/lib/${link}" resolved)
+  if(NOT resolved STREQUAL vss_library)
+    message(FATAL_ERROR "Shared library link resolves to ${resolved}")
+  endif()
+endforeach()
+find_program(vss_readelf NAMES readelf REQUIRED)
+execute_process(COMMAND "${vss_readelf}" -d "${vss_library}"
+  RESULT_VARIABLE elf_result OUTPUT_VARIABLE elf_dynamic)
+if(NOT elf_result EQUAL 0 OR NOT elf_dynamic MATCHES "SONAME.*libvss_math.so.1")
+  message(FATAL_ERROR "Shared library SONAME is missing or incorrect")
+endif()
+file(WRITE "${vss_evidence}/shared-elf.txt" "${elf_dynamic}")

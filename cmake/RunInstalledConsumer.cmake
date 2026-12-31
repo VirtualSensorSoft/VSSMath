@@ -31,6 +31,7 @@ execute_process(
           "-DVSS_MATH_PRODUCER_BUILD_DIR=${VSS_MATH_PRODUCER_BUILD_DIR}"
           "-DVSS_MATH_CONSUMER_SCRATCH=${VSS_MATH_CONSUMER_SCRATCH}/consumer-build"
           "-DVSS_MATH_EVIDENCE_DIR=${vss_evidence}"
+          "-DVSS_MATH_SHARED=${VSS_MATH_SHARED}"
           -P "${VSS_MATH_SOURCE_DIR}/cmake/VerifyInstalledArtifact.cmake"
   RESULT_VARIABLE verify_result
   OUTPUT_VARIABLE verify_stdout
