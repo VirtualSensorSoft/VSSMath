@@ -233,8 +233,7 @@ set(vss_expected_files
   share/doc/VirtualSensorMath/THIRD_PARTY_NOTICES.md
   lib/cmake/VirtualSensorMath/VirtualSensorMathConfig.cmake
   lib/cmake/VirtualSensorMath/VirtualSensorMathConfigVersion.cmake
-  lib/cmake/VirtualSensorMath/VirtualSensorMathTargets.cmake
-  lib/libvss_math.a)
+  lib/cmake/VirtualSensorMath/VirtualSensorMathTargets.cmake)
 file(GLOB vss_config_fragments LIST_DIRECTORIES false
   RELATIVE "${vss_install}"
   "${vss_install}/lib/cmake/VirtualSensorMath/VirtualSensorMathTargets-*.cmake")
@@ -249,6 +248,17 @@ if(NOT vss_config_fragment MATCHES
   message(FATAL_ERROR
     "installed configuration export fragment is not a supported Debug/Release file: "
     "${vss_config_fragment}")
+endif()
+if(VSS_MATH_SHARED)
+  list(APPEND vss_expected_files lib/libvss_math.so lib/libvss_math.so.1
+    lib/libvss_math.so.0.2.0)
+  set(vss_library "${vss_install}/lib/libvss_math.so.0.2.0")
+  set(vss_target_type SHARED_LIBRARY)
+  include("${VSS_MATH_SOURCE_DIR}/tests/consumer/check_shared.cmake")
+else()
+  list(APPEND vss_expected_files lib/libvss_math.a)
+  set(vss_library "${vss_install}/lib/libvss_math.a")
+  set(vss_target_type STATIC_LIBRARY)
 endif()
 list(APPEND vss_expected_files "${vss_config_fragment}")
 list(SORT vss_expected_files)
@@ -295,7 +305,7 @@ if(NOT vss_targets MATCHES "VirtualSensorSoft::math")
   message(FATAL_ERROR "installed targets file lacks VirtualSensorSoft::math")
 endif()
 
-set(vss_archive "${vss_install}/lib/libvss_math.a")
+set(vss_archive "${vss_library}")
 if(vss_config_fragment MATCHES "-release\\.cmake$")
   find_program(vss_strings NAMES strings)
   if(NOT vss_strings)
@@ -348,6 +358,7 @@ vss_run("consumer configure"
   "${CMAKE_COMMAND}" -S "${vss_consumer_source}" -B "${vss_consumer_build}"
   "-DCMAKE_PREFIX_PATH=${vss_install}"
   "-DVSS_EXPECTED_PREFIX=${vss_install}"
+  "-DVSS_EXPECTED_TARGET_TYPE=${vss_target_type}"
   "-DVSS_PACKAGE_IDENTITY_FILE=${vss_evidence}/consumer-package-identity.txt"
   -DCMAKE_FIND_USE_PACKAGE_REGISTRY=FALSE
   -DCMAKE_FIND_USE_PACKAGE_ROOT_PATH=FALSE

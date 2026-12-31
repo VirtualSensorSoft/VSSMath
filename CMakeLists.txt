@@ -10,6 +10,7 @@ include(cmake/VssMathFormatting.cmake)
 include(cmake/VssMathCoverage.cmake)
 include(cmake/CollectToolVersions.cmake)
 
+option(BUILD_SHARED_LIBS "Build shared libraries" OFF)
 option(VSS_MATH_BUILD_DOCS "Build API documentation with normal builds" ON)
 option(VSS_MATH_ENABLE_SANITIZERS "Enable address and undefined sanitizers" OFF)
 option(VSS_MATH_BUILD_BENCHMARKS "Build performance benchmark executable" OFF)
@@ -30,7 +31,7 @@ configure_file(
 
 vss_math_add_format_check()
 
-add_library(vss_math STATIC
+add_library(vss_math
   src/Error.cpp
   src/Matrix.cpp
   src/Polynomial.cpp
@@ -158,7 +159,14 @@ add_library(VirtualSensorSoft::math ALIAS vss_math)
 
 set_target_properties(vss_math PROPERTIES
   EXPORT_NAME math
+  VERSION "${PROJECT_VERSION}"
+  SOVERSION 1
+  POSITION_INDEPENDENT_CODE ON
   CXX_EXTENSIONS OFF)
+
+if(NOT DEFINED CMAKE_INSTALL_RPATH)
+  set_target_properties(vss_math PROPERTIES INSTALL_RPATH "$ORIGIN")
+endif()
 
 target_compile_features(vss_math PUBLIC cxx_std_20)
 target_include_directories(vss_math
@@ -187,6 +195,7 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
   if(NOT VSS_MATH_ENABLE_SANITIZERS AND NOT VSS_MATH_ENABLE_COVERAGE)
     add_test(NAME math.installed_consumer
       COMMAND "${CMAKE_COMMAND}"
+        "-DVSS_MATH_SHARED=${BUILD_SHARED_LIBS}"
         "-DVSS_MATH_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
         "-DVSS_MATH_PRODUCER_BUILD_DIR=${CMAKE_BINARY_DIR}"
         "-DVSS_MATH_CONSUMER_SCRATCH=${CMAKE_BINARY_DIR}/installed-consumer"
@@ -224,8 +233,9 @@ write_basic_package_version_file(
 
 install(TARGETS vss_math
   EXPORT VirtualSensorMathTargets
-  ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-  COMPONENT Development
+  LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT Development
+  RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT Development
+  ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT Development
   INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 install(DIRECTORY include/
   DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
